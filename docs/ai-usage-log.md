@@ -74,3 +74,21 @@ Course requirement: record what AI wrote and what the student decided.
   bridged only hits <= 0.5 s apart; tests updated.
 - beat_this installed (student approved): 424 beats, 106 downbeats, 4/4,
   median IBI 0.500 s → 120 BPM (librosa on the mix had estimated ≈117.5 BPM).
+
+## 2026-10-29 — WebGPU / MLS-MPM migration, step 0–1
+
+**Student decided**
+- Migrate to WebGPU with an MLS-MPM 3D liquid (task doc `docs/tasks/2026-10-28-webgpu-mpm-migration.md`).
+- Connect the public GitHub repo, commit the WebGL2 version as baseline (tag `webgl2-baseline`), work on branch `webgpu-mpm`.
+
+**AI (Claude Code) implemented**
+- Step 0: verified no audio / derived data / `.env` in the commit, committed, tagged and pushed.
+- Step 1: `web/sandbox/mpm.html` + `mpm.js`, a port of the three.js r186 MLS-MPM example (MIT) without
+  gravity, with per-layer home springs on a static onion layout, key-triggered kick / snare / spin
+  forces (smooth envelopes, speed limit), live tuning via the three.js Inspector, a GPU-readback
+  divergence monitor with auto-reset, and benchmark / stress scripts (`test/mpm-bench.mjs`,
+  `test/mpm-stress.mjs`). Results reported to the student.
+- Student decided after step 1: liquid feel OK for now; 131k particles, 1 substep; per-layer
+  liquidity as proposed by AI (bass most liquid, piano stiffest, vocals medium, halo loose).
+  AI applied these as sandbox defaults, shrank particles to fix halo occlusion, and made the
+  rest density self-calibrate from the home layout.
