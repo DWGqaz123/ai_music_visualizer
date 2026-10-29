@@ -161,7 +161,7 @@ async function main() {
   }
 
   // exposed for automated checks
-  window.soundscape = { player, sampler, drumTrack, piano, sim, view, drumDots, computeFrame: (t) => computeFrame(t, { sampler, beats, drumTrack, params, bassPitchMedian }) };
+  window.soundscape = { backend: 'webgl2', scene, player, sampler, drumTrack, piano, sim, view, drumDots, computeFrame: (t) => computeFrame(t, { sampler, beats, drumTrack, params, bassPitchMedian }) };
 
   say('');
   status.remove();

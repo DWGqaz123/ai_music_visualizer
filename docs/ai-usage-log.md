@@ -92,3 +92,8 @@ Course requirement: record what AI wrote and what the student decided.
   liquidity as proposed by AI (bass most liquid, piano stiffest, vocals medium, halo loose).
   AI applied these as sandbox defaults, shrank particles to fix halo occlusion, and made the
   rest density self-calibrate from the home layout.
+- Step 2: AI ported the renderer to WebGPU in a parallel entry (`webgpu.html`, `src/webgpu/`): TSL compute
+  for the offset spring-damper, TSL ports of home(t) / piano disc / envelopes, the same simplex noise in WGSL,
+  instanced sprites, clip-space drum dots, TSL bloom. Found and fixed a TSL pitfall (`t.mix(a, b)` means
+  mix(a, b, t)) and calibrated background colour and bloom strength so WebGL2 and WebGPU screenshots match
+  (~0.01/255 mean difference). Unit tests, e2e pause/seek checks (both backends) and build pass.

@@ -129,4 +129,18 @@ export class ParticleSim {
       for (const rt of v.renderTargets) this.gpu.renderTexture(this.zero, rt);
     }
   }
+
+  // max |offset| and |velocity| over all particles (for automated checks)
+  async readMax() {
+    const n = this.size;
+    const buf = new Float32Array(n * n * 4);
+    const res = {};
+    for (const [k, v] of [['offset', this.offVar], ['velocity', this.velVar]]) {
+      this.renderer.readRenderTargetPixels(this.gpu.getCurrentRenderTarget(v), 0, 0, n, n, buf);
+      let m = 0;
+      for (let i = 0; i < buf.length; i += 4) m = Math.max(m, Math.hypot(buf[i], buf[i + 1], buf[i + 2]));
+      res[k] = m;
+    }
+    return res;
+  }
 }

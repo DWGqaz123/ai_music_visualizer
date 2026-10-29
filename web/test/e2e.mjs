@@ -1,7 +1,8 @@
 // End-to-end check in real Chrome (WebGL2 + Web Audio):
 //   - page loads without console errors
 //   - 3 pause/resume cycles: position frozen while paused, continuous after resume
-//   - 3 seeks: sim offset/velocity cleared on seek (no leftover shockwave), clock lands on target
+//   - 3 seeks: sim offset/velocity cleared on seek (no leftover motion), clock lands on target
+// Works for both entries: index.html (WebGL2) and webgpu.html (WebGPU).
 //   - screenshots at a few musical moments
 // Usage: node test/e2e.mjs [url] [outDir]
 
@@ -15,7 +16,7 @@ mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({
   channel: 'chrome',
   headless: true,
-  args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],
+  args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu'],
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const errors = [];
@@ -34,29 +35,10 @@ const check = (name, ok, detail = '') => {
 };
 const wait = (ms) => page.waitForTimeout(ms);
 const pos = () => page.evaluate(() => window.soundscape.player.position());
-// max |offset| and |velocity| across all particles, read back from the GPU
-const simMax = () =>
-  page.evaluate(() => {
-    const { sim } = window.soundscape;
-    const r = sim.renderer;
-    const n = sim.size;
-    const buf = new Float32Array(n * n * 4);
-    const res = {};
-    for (const [k, v] of [['offset', sim.offVar], ['velocity', sim.velVar]]) {
-      r.readRenderTargetPixels(sim.gpu.getCurrentRenderTarget(v), 0, 0, n, n, buf);
-      let m = 0;
-      for (let i = 0; i < buf.length; i += 4) m = Math.max(m, Math.hypot(buf[i], buf[i + 1], buf[i + 2]));
-      res[k] = m;
-    }
-    return res;
-  });
+// max |offset| and |velocity| across all particles, read back from the GPU (both backends)
+const simMax = () => page.evaluate(() => window.soundscape.sim.readMax());
 
-const gl = await page.evaluate(() => {
-  const g = window.soundscape.sim.renderer.getContext();
-  const ext = g.getExtension('WEBGL_debug_renderer_info');
-  return ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown';
-});
-console.log('GPU:', gl);
+console.log('backend:', await page.evaluate(() => window.soundscape.backend));
 await page.screenshot({ path: `${out}/00-loaded.png` });
 
 // --- 3 pause/resume cycles, starting inside the drum section ---
