@@ -1,0 +1,76 @@
+# AI usage log
+
+Course requirement: record what AI wrote and what the student decided.
+
+## 2026-10-28 — M1 setup (bass core + drum shockwave)
+
+**Student decided**
+- Scope and visual direction (DESIGN.md): two songs, onion-layer particle body,
+  M1 = bass core + drum shockwave only.
+- Use local git only for now; M1 demo excerpt = 0:00–1:00.
+
+**AI (Claude Code) implemented**
+- `analysis/`: uv project; `separate.py` (Demucs htdemucs_6s via Python API +
+  residual stem), `features.py` (RMS→dB→0–1, one-pole envelopes, STFT bands,
+  centroid, pYIN, piano CQT chroma + circle-of-fifths DFT, FM phase),
+  `events.py` (spectral-flux onsets, drum low/high bands, beats),
+  `export.py`, `report.py`, `sync_check.py`.
+- `web/`: Vite + three; StemPlayer (AudioContext master clock with output-latency
+  compensation), FeatureSampler, EventTrack, BeatGrid, GPGPU spring-damper sim,
+  point-sprite renderer + bloom, debug HUD, transport bar; unit + browser tests.
+- Engineering choices made by AI (open for review): stem audio exported as
+  16-bit WAV excerpt; drum shockwave = radial push + travelling ripple on the shell;
+  bass AM carrier period = 2 beats from the beat grid; simplex curl noise for the
+  core flow; placeholder colours.
+
+**Findings reported to student (need listening / decisions)**
+- guitar stem ≈ −39 dB, 96 % energy in 60–250 Hz → likely bleed, provisionally
+  merged into `other`.
+- residual ≈ −29 dB, mostly 250 Hz–4 kHz.
+- Piano chroma on the piano stem confirms the B♭ ↔ E♭ oscillation; tonal
+  direction (fifths DFT k=1) is stable → piano layer v2 looks viable; register
+  split is weakly differentiated.
+- Student decided: piano + bass from BS-Roformer-SW, drums further split with
+  DrumSep, harmony/karaoke split deferred until the vocal layer exists. AI added
+  `analysis/separation/` (separate uv env for python-audio-separator, because it
+  pins an older rotary-embedding-torch than beat_this needs), made the residual
+  config-dependent, and switched drum event fields to DrumSep pieces.
+- Student decided: use MVSEP (online, student's API key) for as many stems as
+  possible. AI wrote `analysis/separation/mvsep.py` (API client),
+  `analysis/ingest_mvsep.py` (gain correction), ran Mega 53-stem as a diagnosis
+  (no guitar; acoustic piano; strings/orchestral percussion from 49 s), and
+  switched bass/drums/drum pieces/vocals to MVSEP, piano kept on SW, other =
+  remainder, guitar dropped.
+- Student decided: consolidate final stems, delete superseded ones (keep Mega 53
+  diagnosis + accompaniment), and make drums a separate layer of percussive dots
+  across the screen driven by individual drum pieces. AI wrote `finalize.py`
+  (songs/<id>/final/ with drums/<piece>.wav + provenance), per-piece onset lists
+  in events.py, verified features unchanged (max diff 0.0) before deleting.
+- Student decided: piano layer data from transcription. AI ran Transkun (MVSEP)
+  on final/piano.wav, wrote `transcription.py` (notes JSON, pedal-aware piano
+  roll, validation) and MIDI-derived channels in features.py. Validation: 100 %
+  of audio piano onsets matched by a MIDI onset (≤ 50 ms), chroma correlation
+  median 0.82, tonal direction within one fifth in 95 % of frames; audio flux
+  onsets lag MIDI starts by ~30 ms.
+- Student decided: build the piano layer now, re-split registers, drive it with
+  MIDI. AI chose the split from the note histogram (48/60, natural left/right-hand
+  gap), implemented PianoTrack (pedal-aware activation per ring x fifths sector),
+  disc home(t), sector brightness with |T|-controlled edges, tonal pointer bump,
+  hammer pulses via the spring-damper sim, HUD piano strip, layer toggle keys,
+  and unit tests.
+- Student decided: delete the temporary white drum shell, start the real drum
+  layer with a different colour per drum piece and larger dots. AI removed the
+  shell code, wrote DrumDots (screen-space dot per drum-piece onset, hashed
+  fixed position, pop + exponential fade), proposed the colour/size table, and
+  added per-piece onset parameters after finding crash re-triggering every
+  0.1 s in the chorus (267 -> 27 crash onsets).
+- Student decided: same drum piece in the same region, consecutive hits in a
+  row with a sticky afterglow. AI implemented per-piece rows (cymbals top,
+  kick/snare/toms bottom), column-per-hit layout, a dim envelope tail and
+  bridge dots between consecutive hits, as a pure layout function with tests.
+- Student decided: random placement inside a bounded area per piece (not one
+  direction), shorter afterglow. AI replaced rows with per-piece regions and a
+  bounded random walk (reflecting edges), cut the tail to 12 % / tau <= 0.6 s, and
+  bridged only hits <= 0.5 s apart; tests updated.
+- beat_this installed (student approved): 424 beats, 106 downbeats, 4/4,
+  median IBI 0.500 s → 120 BPM (librosa on the mix had estimated ≈117.5 BPM).

@@ -1,0 +1,20 @@
+# audio & derived data — never publish
+songs/
+*.flac
+*.wav
+*.mp3
+
+# python
+.venv/
+__pycache__/
+*.pyc
+
+# node
+node_modules/
+web/dist/
+web/public/songs
+
+.DS_Store
+
+# secrets
+.env

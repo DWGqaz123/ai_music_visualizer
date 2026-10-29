@@ -1,0 +1,16 @@
+[project]
+name = "soundscape-separation"
+version = "0.1.0"
+description = "Extra stem separation (RoFormer / DrumSep via python-audio-separator), isolated from the analysis env"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "audio-separator[cpu]==0.47.1",
+    "soundfile",
+    "numpy<2.3",
+    "audioread>=3.1.0",
+    "librosa>=0.11.0",
+    "requests>=2.34.2",
+]
+
+[tool.uv]
+package = false
