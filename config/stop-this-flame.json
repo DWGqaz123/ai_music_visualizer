@@ -44,6 +44,16 @@
       "pitch": {
         "fmin": 30,
         "fmax": 300
+      },
+      "spectrum": {
+        "midiLo": 24,
+        "bandSemis": 2,
+        "bands": 24,
+        "spanDb": 36,
+        "env": {
+          "attack": 0.015,
+          "release": 0.15
+        }
       }
     },
     {

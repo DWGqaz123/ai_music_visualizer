@@ -7,7 +7,9 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export class SceneGPU {
-  constructor(container) {
+  // view: { position, target } of the camera (default: the WebGL2 baseline view)
+  constructor(container, view = { position: [0, 1.5, 5.0], target: [0, 0, 0] }) {
+    this.view = view;
     this.renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', requiredLimits: { maxStorageBuffersInVertexStage: 2 } });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -18,8 +20,8 @@ export class SceneGPU {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 100);
-    this.camera.position.set(0, 1.5, 5.0);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.resetView();
     this.controls.enableDamping = true;
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.25;
@@ -54,8 +56,8 @@ export class SceneGPU {
   }
 
   resetView() {
-    this.camera.position.set(0, 1.5, 5.0);
-    this.controls.target.set(0, 0, 0);
+    this.camera.position.fromArray(this.view.position);
+    this.controls.target.fromArray(this.view.target);
   }
 
   render() {

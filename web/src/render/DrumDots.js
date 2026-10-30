@@ -21,23 +21,29 @@ function hash01(a, b) {
   return x - Math.floor(x);
 }
 
-// bounded random walk inside region [x0, x1, y0, y1] (NDC); `step` is a fraction
-// of the region size. Returns one [x, y] per hit.
+// bounded random walk inside region [x0, x1, y0, y1] (NDC) or [x0, x1, y0, y1, z0, z1]
+// (world, 3D garden); `step` is a fraction of the region size. Returns one [x, y(, z)] per hit.
 export function regionWalk(count, region, step, seed) {
-  const [x0, x1, y0, y1] = region;
+  const dims = region.length / 2;
   const out = [];
-  let u = 0.5;
-  let v = 0.5;
+  const u = new Array(dims).fill(0.5);
+  const reflect = (x) => (x < 0 ? -x : x > 1 ? 2 - x : x); // reflect at the edges
   for (let n = 0; n < count; n++) {
     if (n > 0) {
       const a = 2 * Math.PI * hash01(seed, n);
       const r = step * (0.6 + 0.4 * hash01(n, seed + 0.5));
-      u += r * Math.cos(a);
-      v += r * Math.sin(a);
-      if (u < 0) u = -u; else if (u > 1) u = 2 - u; // reflect at the edges
-      if (v < 0) v = -v; else if (v > 1) v = 2 - v;
+      if (dims === 3) {
+        const z = 2 * hash01(seed + 0.25, n) - 1; // uniform direction on the sphere
+        const s = Math.sqrt(1 - z * z);
+        u[0] = reflect(u[0] + r * s * Math.cos(a));
+        u[1] = reflect(u[1] + r * s * Math.sin(a));
+        u[2] = reflect(u[2] + r * z);
+      } else {
+        u[0] = reflect(u[0] + r * Math.cos(a));
+        u[1] = reflect(u[1] + r * Math.sin(a));
+      }
     }
-    out.push([x0 + u * (x1 - x0), y0 + v * (y1 - y0)]);
+    out.push(u.map((v, d) => region[2 * d] + v * (region[2 * d + 1] - region[2 * d])));
   }
   return out;
 }
@@ -52,7 +58,7 @@ export class DrumDotTrack {
       const xy = regionWalk(hits.length, cfg.region, cfg.step, pieceIndex + 1);
       const life = attack + Math.max(5 * cfg.tau, 3 * cfg.tailTau);
       hits.forEach((e, n) => {
-        this.events.push({ t: e.t, strength: e.strength, piece: name, n, x: xy[n][0], y: xy[n][1], life, cfg });
+        this.events.push({ t: e.t, strength: e.strength, piece: name, n, x: xy[n][0], y: xy[n][1], z: xy[n][2] ?? 0, life, cfg });
       });
     });
     this.events.sort((a, b) => a.t - b.t);
@@ -91,7 +97,7 @@ export function layoutDots(track, p, t) {
     const s = Math.min(d.strength, 1.5);
     const pop = 1 + p.pop * Math.exp(-d.age / p.popTau); // percussive overshoot at the hit
     return {
-      piece: d.piece, n: d.n, t: d.t, x: d.x, y: d.y, color: d.cfg.color,
+      piece: d.piece, n: d.n, t: d.t, x: d.x, y: d.y, z: d.z, color: d.cfg.color,
       size: d.cfg.size * (0.6 + 0.4 * s) * pop,
       alpha: d.env * Math.min(1, 0.35 + 0.65 * s),
     };
@@ -105,7 +111,7 @@ export function layoutDots(track, p, t) {
       for (let k = 1; k <= p.bridges; k++) {
         const f = k / (p.bridges + 1);
         bridges.push({
-          x: prev.x + (d.x - prev.x) * f, y: prev.y + (d.y - prev.y) * f, color: d.color,
+          x: prev.x + (d.x - prev.x) * f, y: prev.y + (d.y - prev.y) * f, z: prev.z + (d.z - prev.z) * f, color: d.color,
           size: Math.min(prev.size, d.size) * p.bridgeSize,
           alpha: Math.min(prev.alpha, d.alpha) * p.bridgeAlpha,
         });

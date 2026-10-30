@@ -104,6 +104,7 @@ export function createUniforms(params) {
     discWidth: uniform(params.discWidth),
     discThickness: uniform(params.discThickness),
     discTilt: uniform(params.discTilt),
+    discLift: uniform(params.discLift ?? 0), // disc centre height (garden: rings float above the record)
     discSpin: uniform(params.discSpin),
     sectorOffset: uniform(0),
     tonalAngle: uniform(0),
@@ -175,7 +176,7 @@ export function shaderLib(U) {
       const r = U.discRadii.element(int(b4.y.add(0.5))).add(b4.z.mul(U.discWidth));
       const d = angDiff(a, U.tonalAngle).div(U.pointerWidth);
       const h = b4.w.mul(U.discThickness).add(U.pointerLift.mul(U.tonalMag).mul(exp(d.mul(d).negate())));
-      out.assign(tiltDisc(vec3(r.mul(cos(a)), h, r.mul(sin(a)))));
+      out.assign(tiltDisc(vec3(r.mul(cos(a)), h, r.mul(sin(a)))).add(vec3(0, U.discLift, 0)));
     }).ElseIf(role.equal(int(ROLE_CORE)), () => {
       const base = b4.xyz;
       const p = base.mul(U.coreRadius).mul(U.coreScale).toVar();

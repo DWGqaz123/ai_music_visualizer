@@ -1,0 +1,181 @@
+// WebGPU / TSL renderers for the floating garden (see gardenState.js for the
+// mappings). Neon style: emissive geometry on the dark background, bloom does
+// the glow. All per-frame inputs come from pure functions of song time.
+
+import * as THREE from 'three/webgpu';
+import {
+  Fn, abs, atan, cos, float, fract, max, mix, normalLocal, normalView, positionGeometry, positionLocal,
+  positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, vec2, vec3, vec4,
+} from 'three/tsl';
+import { layoutDots } from '../render/DrumDots.js';
+import { GARDEN, mountainColumns, mountainFrame } from './gardenState.js';
+
+// ---------- bass: spectrum mountain ----------
+export class SpectrumMountain {
+  constructor(bands, m = GARDEN.mountain) {
+    this.m = m;
+    this.cols = mountainColumns(m, bands);
+    const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); // base at y = 0, scaled in y
+    const mat = new THREE.MeshBasicNodeMaterial();
+    mat.colorNode = Fn(() => {
+      // bright edges and top, dim faces; instance colour (rgb x glow) multiplies this
+      const e = max(abs(uv().x.sub(0.5)), abs(uv().y.sub(0.5))).mul(2);
+      const edge = smoothstep(0.8, 0.97, e);
+      const top = smoothstep(0.5, 0.9, normalLocal.y);
+      const grad = positionLocal.y.mul(0.7).add(0.3);
+      return vec4(vec3(float(0.16).add(edge.mul(1.3)).add(top.mul(0.45))).mul(grad), 1);
+    })();
+    this.mesh = new THREE.InstancedMesh(geo, mat, this.cols.length);
+    this.mesh.frustumCulled = false;
+    this.color = new THREE.Color().fromArray(m.color);
+    this.tmp = { m4: new THREE.Matrix4(), c: new THREE.Color(), out: {} };
+    this.cols.forEach((_, k) => this.mesh.setColorAt(k, this.color));
+  }
+
+  update(levels) {
+    const { m4, c, out } = this.tmp;
+    const f = mountainFrame(this.cols, levels, this.m, out);
+    this.cols.forEach((col, k) => {
+      m4.makeScale(this.m.width, f.height[k], this.m.width).setPosition(col.x, 0, col.z);
+      this.mesh.setMatrixAt(k, m4);
+      // dim when the band is quiet, white-hot at full level
+      const g = f.glow[k];
+      c.copy(this.color).multiplyScalar(0.25 + 1.1 * g).lerp(new THREE.Color(1, 0.9, 0.75), 0.35 * g * g);
+      this.mesh.setColorAt(k, c);
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
+    return f;
+  }
+}
+
+// ---------- record base ----------
+export class RecordBase {
+  constructor(r = GARDEN.record, accent = GARDEN.mountain.color) {
+    this.r = r;
+    this.pulse = uniform(0);
+    this.bass = uniform(0);
+    const accentC = vec3(...accent);
+    const mat = new THREE.MeshBasicNodeMaterial();
+    mat.colorNode = Fn(() => {
+      const p = positionLocal;
+      const rad = vec2(p.x, p.z).length();
+      const th = atan(p.z, p.x);
+      // top face: grooves with a sheen that turns with the record, label, beat ticks on the rim
+      const groove = pow(cos(rad.mul(r.grooves * 2 * Math.PI)).mul(0.5).add(0.5), 3);
+      const sheen = pow(abs(cos(th)), 5);
+      const vinyl = vec3(0.012, 0.012, 0.02).add(vec3(0.45, 0.5, 0.8).mul(groove.mul(float(0.012).add(sheen.mul(0.05))).mul(this.bass.mul(1.5).add(0.5))));
+      const inLabel = smoothstep(r.labelRadius + 0.005, r.labelRadius - 0.005, rad);
+      const notch = smoothstep(0.02, 0.0, abs(p.z)).mul(smoothstep(0.05, 0.08, rad)).mul(p.x.greaterThan(0).select(1, 0));
+      const label = accentC.mul(float(0.12).add(this.pulse.mul(0.25))).add(vec3(1).mul(notch.mul(0.6)));
+      const quarter = float(Math.PI / 2);
+      const tickD = abs(fract(th.div(quarter).add(0.5)).sub(0.5)).mul(quarter).mul(rad);
+      const tick = smoothstep(0.022, 0.008, tickD).mul(smoothstep(r.radius - 0.1, r.radius - 0.05, rad));
+      const topCol = mix(vinyl, label, inLabel).add(accentC.mul(tick.mul(float(0.25).add(this.pulse.mul(1.4)))));
+      // rim
+      const rimCol = vec3(0.35, 0.4, 0.9).mul(float(0.03).add(this.bass.mul(0.1)));
+      return vec4(mix(rimCol, topCol, smoothstep(0.3, 0.7, abs(normalLocal.y))), 1);
+    })();
+    this.mesh = new THREE.Mesh(new THREE.CylinderGeometry(r.radius, r.radius, r.thickness, 192, 1), mat);
+    this.mesh.position.y = -r.thickness / 2;
+  }
+
+  update({ angle, pulse }, bassEnv) {
+    this.mesh.rotation.y = -angle;
+    this.pulse.value = pulse;
+    this.bass.value = bassEnv;
+  }
+}
+
+// ---------- drums: 3D orbs ----------
+export class DrumOrbs {
+  constructor(track, params) {
+    this.track = track;
+    this.params = params;
+    this.cap = params.capacity * (1 + params.bridges);
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    // solid glowing core with a brighter fresnel rim, so the orbs read as spheres
+    const f = float(1).sub(abs(normalView.dot(positionViewDirection)));
+    mat.colorNode = vec4(vec3(float(0.6).add(f.mul(f).mul(1.9))), 1);
+    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 28, 18), mat, this.cap);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.mesh.renderOrder = 10;
+    this.m4 = new THREE.Matrix4();
+    this.c = new THREE.Color();
+    this.mesh.setColorAt(0, this.c); // allocates instanceColor
+  }
+
+  get visible() {
+    return this.mesh.visible;
+  }
+
+  set visible(v) {
+    this.mesh.visible = v;
+  }
+
+  update(t) {
+    const all = layoutDots(this.track, this.params, t).slice(-this.cap);
+    all.forEach((d, i) => {
+      // shrink a little while fading so the afterglow does not stay a big ghost
+      const s = d.size * (0.55 + 0.45 * Math.min(1, d.alpha));
+      this.m4.makeScale(s, s, s).setPosition(d.x, d.y, d.z);
+      this.mesh.setMatrixAt(i, this.m4);
+      this.mesh.setColorAt(i, this.c.setRGB(d.color[0] * d.alpha, d.color[1] * d.alpha, d.color[2] * d.alpha));
+    });
+    this.mesh.count = all.length;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceColor.needsUpdate = true;
+    return all;
+  }
+}
+
+// ---------- vocals: offset floating ring ----------
+export class VocalRing {
+  constructor(v = GARDEN.vocal) {
+    this.v = v;
+    this.amps = uniformArray([0, 0, 0, 0, 0, 0], 'float');
+    this.phase = uniform(0);
+    this.level = uniform(0);
+    this.env = uniform(0);
+    const R = v.radius;
+    const mat = new THREE.MeshBasicNodeMaterial();
+    // torus in local xy; move each vertex's ring point along the radius (contour harmonics k = 2..7
+    // driven by the six AS bands) and out of plane, and scale the tube with the vocal level
+    mat.positionNode = Fn(() => {
+      const p = positionGeometry; // undeformed torus vertex
+      const u = atan(p.y, p.x);
+      const d = vec3(cos(u), sin(u), 0);
+      const tubeOff = p.sub(d.mul(R)).div(0.1); // unit tube offset (geometry tube = 0.1 < R)
+      const radial = float(0).toVar();
+      const lift = float(0).toVar();
+      for (let k = 0; k < 6; k++) {
+        const a = this.amps.element(k);
+        const h = k + 2;
+        const ph = this.phase.mul(k % 2 ? -(1 + 0.3 * k) : 1 + 0.3 * k);
+        radial.addAssign(a.mul(cos(u.mul(h).add(ph).add(k * 1.7))));
+        lift.addAssign(a.mul(sin(u.mul(h - 1).sub(ph).add(k * 0.9))));
+      }
+      const tube = float(v.tube).add(this.level.mul(v.tubeLevel));
+      return d.mul(radial.mul(v.wave).add(1).mul(R)).add(vec3(0, 0, lift.mul(v.wave * 0.6 * R))).add(tubeOff.mul(tube));
+    })();
+    const col = vec3(...v.color);
+    mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))), 1);
+    // tilted ring inside a group that turns slowly around the vertical garden axis
+    this.ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.1, 12, 480), mat);
+    this.ring.frustumCulled = false;
+    this.ring.rotation.set(...v.tilt);
+    this.mesh = new THREE.Group();
+    this.mesh.add(this.ring);
+  }
+
+  update(f) {
+    for (let k = 0; k < 6; k++) this.amps.array[k] = f.amps[k];
+    this.phase.value = f.phase;
+    this.level.value = f.level;
+    this.env.value = f.env;
+    const [x, y, z] = this.v.center;
+    this.mesh.position.set(x, y + f.lift, z);
+    this.mesh.rotation.y = f.spin;
+  }
+}

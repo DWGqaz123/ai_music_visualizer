@@ -18,3 +18,4 @@ web/public/songs
 
 # secrets
 .env
+web/e2e-out/

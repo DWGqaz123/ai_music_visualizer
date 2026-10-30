@@ -97,3 +97,25 @@ Course requirement: record what AI wrote and what the student decided.
   instanced sprites, clip-space drum dots, TSL bloom. Found and fixed a TSL pitfall (`t.mix(a, b)` means
   mix(a, b, t)) and calibrated background colour and bloom strength so WebGL2 and WebGPU screenshots match
   (~0.01/255 mean difference). Unit tests, e2e pause/seek checks (both backends) and build pass.
+
+## 2026-10-29 — Floating garden (visual direction D)
+
+**Student decided**
+- New concept: a floating 3D garden — cuboid mountain driven by bass, piano rings kept as they are,
+  a record-like base, drums as 3D spheres anywhere in space, vocals as one separate offset floating ring.
+- From AI's options: pause MPM and use solid geometry; spectrum mountain (bands by distance from the
+  centre); neon glow on dark background; record rotation locked to the beat.
+
+**AI (Claude Code) implemented**
+- `analysis/features.py`: bass CQT spectrum channels `spec_0..23` (2 semitones per band from MIDI 24,
+  shared dB range, one-pole envelope); config `spectrum` block.
+- `web/garden.html`, `src/main-garden.js`, `src/garden/gardenState.js` (pure mappings + parameters),
+  `src/garden/GardenGPU.js` (instanced cuboid mountain, record shader, 3D drum orbs, TSL-deformed vocal torus);
+  3D option for the drum region walk; `discLift` for the piano disc; camera view option in SceneGPU.
+- AI choices open for review: column layout / heights, record grooves and beat ticks, orb regions and sizes,
+  vocal ring position / tilt / contour harmonics, all brightness levels.
+- Tests: `test/garden.test.js`; e2e pause/seek checks pass on garden.html and still on webgpu.html.
+- Student tuning after the first look: vocal ring 2x larger and centred on the garden axis, turning
+  slowly around it (30 s per turn), light purple; drum orbs 1.5x larger and brighter; fewer mountain
+  columns (349 -> 161) and the outer ring mapped to bands that the bass actually plays (AI measured
+  triggered columns with `test/garden-activity.mjs`: outer 30 % -> 50 %).

@@ -186,6 +186,26 @@ def midi_piano(ch, sid, song_id, sr, hop, chroma_cfg, cfg, resolved):
     ch.add(sid, "midi_density", zero_phase_one_pole(starts / dt, dt, 0.5), unit="notes/s (smoothed 0.5 s)")
 
 
+def bass_spectrum(ch, sid, y, sr, hop, cfg, gate_db, resolved):
+    """Log-frequency spectrum for the spectrum mountain: CQT semitone bins from
+    midiLo, summed into `bands` groups of `bandSemis` semitones. One shared dB range
+    over all bands (so the spectral shape survives), then a one-pole envelope."""
+    dt = hop / sr
+    n_bins = cfg["bands"] * cfg["bandSemis"]
+    C = np.abs(librosa.cqt(y, sr=sr, hop_length=hop, fmin=librosa.midi_to_hz(cfg["midiLo"]),
+                           n_bins=n_bins, bins_per_octave=12)) ** 2
+    C = fit_length(C, ch.frames)
+    P = C.reshape(cfg["bands"], cfg["bandSemis"], -1).sum(axis=1)
+    db = power_to_db(P)
+    floor, ceil = auto_db_range(db.ravel(), gate_db, span_max=cfg["spanDb"])
+    e = cfg["env"]
+    resolved["spectrum"] = {**cfg, "dbRange": [floor, ceil], "transform": "CQT power, shared dB range, one-pole"}
+    for k in range(cfg["bands"]):
+        lo = cfg["midiLo"] + k * cfg["bandSemis"]
+        ch.add(sid, f"spec_{k}", one_pole(db_map(db[k], floor, ceil), dt, e["attack"], e["release"]),
+               unit="0-1", midi=[lo, lo + cfg["bandSemis"]], dbRange=[floor, ceil])
+
+
 def fm_phase(ch, sid, centroid, dt, cfg, resolved):
     """FM orbit phase phi[m] = sum 2*pi*(f0 + df*centroid[m])*dt, accumulated offline."""
     f = cfg["f0Hz"] + cfg["deltaHz"] * centroid
@@ -242,6 +262,9 @@ def main(song_id: str) -> None:
         if "transcription" in stem:
             print(f"[{sid}] transcription")
             midi_piano(ch, sid, song_id, sr, hop, stem["chroma"], stem["transcription"], resolved)
+        if "spectrum" in stem:
+            print(f"[{sid}] spectrum")
+            bass_spectrum(ch, sid, y, sr, hop, stem["spectrum"], gate_db, resolved)
         if "fm" in stem:
             cent = ch.data[next(m["index"] for m in ch.meta if m["stem"] == sid and m["name"] == "centroid")]
             fm_phase(ch, sid, cent, hop / sr, stem["fm"], resolved)

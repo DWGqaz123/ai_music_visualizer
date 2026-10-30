@@ -41,6 +41,7 @@ npx vite            # http://localhost:5322/
 Entries (branch `webgpu-mpm`):
 - `index.html` — WebGL2 version (also tagged `webgl2-baseline`, the fallback for the interim check)
 - `webgpu.html` — WebGPU / TSL port of the same scene (needs Chrome, Edge or Safari 26+)
+- `garden.html` — floating 3D garden (current visual direction; keys 1–5 = mountain / drums / piano / vocals / record)
 - `sandbox/mpm.html` — standalone MLS-MPM liquid sandbox (K / S / R / H / G keys)
 
 Keys: space = play/pause, ←/→ = seek ±5 s, H = HUD, R = reset camera,
