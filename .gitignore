@@ -19,3 +19,7 @@ web/public/songs
 # secrets
 .env
 web/e2e-out/
+
+# cover art (copyrighted, keep out of the public repo)
+/stop-this-flame-celeste.jpg
+*cover*.jpg

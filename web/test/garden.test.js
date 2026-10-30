@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { regionWalk } from '../src/render/DrumDots.js';
-import { GARDEN, bandAt, mountainColumns, mountainFrame, orbPieces, recordFrame } from '../src/garden/gardenState.js';
+import { GARDEN, SummitBall, bandAt, mountainColumns, mountainFrame, orbPieces, recordFrame } from '../src/garden/gardenState.js';
 import { DEFAULT_PARAMS } from '../src/sim/params.js';
 
 describe('spectrum mountain', () => {
@@ -59,5 +59,38 @@ describe('record and drum orbs', () => {
     const p = orbPieces(DEFAULT_PARAMS.drumDots);
     expect(p.kick.color).toEqual(DEFAULT_PARAMS.drumDots.pieces.kick.color);
     expect(p.kick.region).toHaveLength(6);
+  });
+});
+
+describe('summit ball', () => {
+  it('rests on a still surface', () => {
+    const b = new SummitBall(() => 0.4);
+    b.reset(10);
+    expect(b.y).toBeCloseTo(0.4 + GARDEN.ball.radius, 6);
+    expect(b.v).toBeCloseTo(0, 6);
+  });
+
+  it('a sudden rise throws it, then it falls back and settles', () => {
+    const surf = (t) => (t < 1 ? 0.2 : t < 1.03 ? 0.2 + (t - 1) * 15 : 0.65);
+    const b = new SummitBall(surf);
+    b.reset(0);
+    let top = 0;
+    for (let t = 0; t < 4; t += 1 / 60) {
+      b.step(t);
+      top = Math.max(top, b.air);
+    }
+    const g = GARDEN.ball;
+    expect(top).toBeGreaterThan(0.2);
+    expect(top).toBeLessThanOrEqual((g.maxLaunch ** 2) / (2 * g.gravity) + 1e-6);
+    expect(b.air).toBeLessThan(1e-3); // settled on the new summit
+  });
+
+  it('a seek gives the same state as continuous playback (after warm-up)', () => {
+    const surf = (t) => 0.3 + 0.2 * Math.max(0, Math.sin(t * 7)) ** 8;
+    const a = new SummitBall(surf);
+    for (let t = 0; t <= 20; t += 1 / 60) a.step(t);
+    const b = new SummitBall(surf);
+    b.reset(a.t);
+    expect(Math.abs(b.y - a.y)).toBeLessThan(1e-3);
   });
 });

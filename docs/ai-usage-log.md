@@ -119,3 +119,14 @@ Course requirement: record what AI wrote and what the student decided.
   slowly around it (30 s per turn), light purple; drum orbs 1.5x larger and brighter; fewer mountain
   columns (349 -> 161) and the outer ring mapped to bands that the bass actually plays (AI measured
   triggered columns with `test/garden-activity.mjs`: outer 30 % -> 50 %).
+- Student tried the album cover printed on the record (picture disc with grooves) and rejected it; reverted.
+- Student decided: play the whole song instead of the 0:00–1:00 excerpt. AI made `excerpt.end: null`
+  mean the whole song in export.py and re-exported the stems (209.4 s; reconstruction error −77 dB).
+- Student decided: a small ball on the summit, thrown up by the bass and falling naturally, always spinning.
+  AI implemented `SummitBall` (rides the highest central columns, launch = surface speed capped at 2.6 m/s,
+  gravity 5, soft bounce, 4 s re-simulation after a seek) and a gridded glowing sphere; `test/ball-stats.mjs`
+  measures it over the song (≈ 0.9 hops/s, 28 % of the time in the air, p90 hop 0.47).
+- Student tuning: summit ball tried as beeswax amber, then blue wax, then back to the glowing grid in blue;
+  grid lines turn dark as the ball brightens in flight so the grid always shows; spin-axis tilt direction
+  chosen by the student from AI's close-up comparison. Vocal ring also turns around a horizontal axis
+  (45 s per turn); vertical turn slowed to 90 s.

@@ -8,8 +8,8 @@ import { BeatGrid } from './data/BeatGrid.js';
 import { EventTrack } from './data/EventTrack.js';
 import { FeatureSampler } from './data/FeatureSampler.js';
 import { PianoTrack } from './data/PianoTrack.js';
-import { DrumOrbs, RecordBase, SpectrumMountain, VocalRing } from './garden/GardenGPU.js';
-import { GARDEN, orbPieces, recordFrame, vocalFrame } from './garden/gardenState.js';
+import { DrumOrbs, RecordBase, SpectrumMountain, SummitBallView, VocalRing } from './garden/GardenGPU.js';
+import { GARDEN, SummitBall, bandAt, columnHeight, orbPieces, recordFrame, vocalFrame } from './garden/gardenState.js';
 import { DrumDotTrack } from './render/DrumDots.js';
 import { computeFrame, computePiano } from './sim/frameState.js';
 import { buildLayout } from './sim/layout.js';
@@ -22,7 +22,7 @@ import { SceneGPU } from './webgpu/SceneGPU.js';
 import { applyFrameUniforms, createUniforms } from './webgpu/tslCommon.js';
 
 const SONG = new URLSearchParams(location.search).get('song') ?? 'stop-this-flame';
-const LAYERS = ['mountain', 'drums', 'piano', 'vocals', 'record']; // keys 1..5
+const LAYERS = ['mountain', 'drums', 'piano', 'vocals', 'record', 'ball']; // keys 1..6
 const SEEK_JUMP = 0.1;
 
 function median(arr) {
@@ -76,13 +76,29 @@ async function main() {
 
   const mountain = new SpectrumMountain(bands);
   const record = new RecordBase();
+
+  // summit ball: the ground under it is the highest of the central columns
+  const summitCols = mountain.cols.filter((c) => Math.hypot(c.x, c.z) <= GARDEN.ball.footprint);
+  const bandLv = new Float32Array(bands);
+  const summitHeight = (t) => {
+    let h = 0;
+    for (const c of summitCols) {
+      const i = Math.min(bands - 2, Math.floor(c.band));
+      bandLv[i] = sampler.sample('bass', `spec_${i}`, t);
+      bandLv[i + 1] = sampler.sample('bass', `spec_${i + 1}`, t);
+      h = Math.max(h, columnHeight(c, bandAt(bandLv, c.band)));
+    }
+    return h;
+  };
+  const ball = new SummitBall(summitHeight);
+  const ballView = new SummitBallView();
   const vocal = new VocalRing();
   const pieces = orbPieces(params.drumDots);
   const pieceOnsets = Object.fromEntries(Object.keys(pieces).map((name) => [name, events.onsets[`drums/${name}`] ?? []]));
   const orbs = new DrumOrbs(new DrumDotTrack(pieceOnsets, pieces, params.drumDots), params.drumDots);
-  scene.scene.add(mountain.mesh, record.mesh, vocal.mesh, orbs.mesh);
+  scene.scene.add(mountain.mesh, record.mesh, vocal.mesh, orbs.mesh, ballView.mesh);
 
-  const objects = { mountain: mountain.mesh, drums: orbs.mesh, piano: view.sprites, vocals: vocal.mesh, record: record.mesh };
+  const objects = { mountain: mountain.mesh, drums: orbs.mesh, piano: view.sprites, vocals: vocal.mesh, record: record.mesh, ball: ballView.mesh };
   const hud = new Hud(app, { sampler, drumTrack });
   const controls = new Controls(app, player, {
     onToggleHud: () => hud.toggle(),
@@ -119,10 +135,13 @@ async function main() {
     const f = applyFrame(t);
     if (needsReset || dt < 0 || dt > SEEK_JUMP) {
       sim.reset();
+      ball.reset(t);
       needsReset = false;
     } else if (dt > 0) {
       sim.step(lastT, t);
+      ball.step(t);
     }
+    ballView.update(t, ball);
     lastT = t;
     U.time.value = t;
     sim.updateRenderData();
@@ -134,7 +153,7 @@ async function main() {
 
   // exposed for automated checks
   window.soundscape = {
-    backend: 'webgpu-garden', scene, player, sampler, drumTrack, piano, sim, view, mountain, record, vocal, orbs,
+    backend: 'webgpu-garden', scene, player, sampler, drumTrack, piano, sim, view, mountain, record, vocal, orbs, ball,
     drumDots: orbs,
     computeFrame: (t) => computeFrame(t, { sampler, beats, drumTrack, params, bassPitchMedian }),
   };

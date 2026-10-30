@@ -19,6 +19,19 @@ export const GARDEN = {
     maxBand: 15, // outermost band: higher bands (> MIDI 54) are rarely active in the bass stem
     color: [1.0, 0.42, 0.16],
   },
+  // ball on the summit of the mountain (world units, seconds)
+  ball: {
+    radius: 0.09,
+    footprint: 0.21, // columns within this distance of the axis carry the ball (centre + 2 rings, so it is never sunk)
+    gravity: 5.0, // floaty
+    maxLaunch: 2.6, // m/s cap on the throw (max hop ~ v^2 / 2g = 0.68)
+    restitution: 0.35,
+    substep: 1 / 480,
+    warmup: 4, // s re-simulated after a seek
+    spin: 1.6, // rad/s self rotation, always
+    spinTilt: 0.45, // rad, tilt of the spin axis
+    color: [0.3, 0.62, 1.0], // blue
+  },
   record: {
     radius: 1.55,
     thickness: 0.05,
@@ -34,7 +47,8 @@ export const GARDEN = {
     tube: 0.008, // tube radius when silent
     tubeLevel: 0.018, // extra tube radius at full level
     wave: 0.05, // contour amplitude per AS band (fraction of radius)
-    spin: (2 * Math.PI) / 30, // rad/s turn of the tilted ring around the garden axis (30 s per turn)
+    spin: (2 * Math.PI) / 90, // rad/s turn of the tilted ring around the garden axis (90 s per turn)
+    tumble: (2 * Math.PI) / 45, // rad/s turn around the horizontal axis (45 s per turn)
     waveSpeed: 0.25, // rad/s phase drift of the contour harmonics
     pitchLift: 0.012, // ring height per semitone from the median vocal pitch
     color: [0.72, 0.58, 1.0], // light purple
@@ -90,16 +104,70 @@ export function bandAt(levels, b) {
   return levels[i] * (1 - f) + levels[i + 1] * f;
 }
 
+// height of one column for a band level s
+export const columnHeight = (c, s, m = GARDEN.mountain) => c.rest + m.specHeight * s * (0.55 + 0.45 * c.shape);
+
 // column heights and brightness for one frame of spectrum levels (0..1 per band)
 export function mountainFrame(cols, levels, m = GARDEN.mountain, out = { height: null, glow: null }) {
   out.height ??= new Float32Array(cols.length);
   out.glow ??= new Float32Array(cols.length);
   cols.forEach((c, k) => {
     const s = bandAt(levels, c.band);
-    out.height[k] = c.rest + m.specHeight * s * (0.55 + 0.45 * c.shape);
+    out.height[k] = columnHeight(c, s, m);
     out.glow[k] = s;
   });
   return out;
+}
+
+// Ball on the summit: rests on the highest central column, is carried up when
+// the columns rise (so a sudden bass peak throws it), then flies and falls under
+// gravity and bounces softly. State is integrated in small fixed substeps; after
+// a seek it is rebuilt by re-simulating the last `warmup` seconds from rest, so
+// any song time gives (nearly) the same picture.
+export class SummitBall {
+  // surface(t) -> summit height under the ball at song time t
+  constructor(surface, b = GARDEN.ball) {
+    this.surface = surface;
+    this.b = b;
+    this.reset(0);
+  }
+
+  reset(t) {
+    const t0 = Math.max(0, t - this.b.warmup);
+    this.t = t0;
+    this.ground = this.surface(t0);
+    this.y = this.ground + this.b.radius;
+    this.v = 0;
+    this.step(t);
+  }
+
+  step(t1) {
+    const { gravity, maxLaunch, restitution, radius, substep } = this.b;
+    const n = Math.ceil((t1 - this.t) / substep);
+    if (n <= 0) return this;
+    const h = (t1 - this.t) / n;
+    for (let i = 1; i <= n; i++) {
+      const g1 = this.surface(this.t + h * i);
+      const vs = (g1 - this.ground) / h; // surface speed
+      this.ground = g1;
+      this.v -= gravity * h;
+      this.y += this.v * h;
+      const floor = g1 + radius;
+      if (this.y <= floor) {
+        this.y = floor;
+        // bounce softly, or ride the rising surface (that is what launches it)
+        const bounce = -this.v * restitution;
+        this.v = Math.min(maxLaunch, Math.max(bounce > 0.05 ? bounce : 0, vs));
+      }
+    }
+    this.t = t1;
+    return this;
+  }
+
+  // height above the resting position (for glow)
+  get air() {
+    return this.y - this.ground - this.b.radius;
+  }
 }
 
 // record rotation (rad) and beat pulse (1 at each beat, decays within the beat)
@@ -116,5 +184,5 @@ export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal) {
   const conf = sampler.sample('vocals', 'pitch_conf', t);
   const semis = Math.max(-12, Math.min(12, pitch - pitchMedian)) * Math.min(1, conf * 1.5) * level;
   const amps = [1, 2, 3, 4, 5, 6].map((k) => sampler.sample('vocals', `as_a${k}`, t) * level);
-  return { level, env, semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin };
+  return { level, env, semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin, tumble: t * v.tumble };
 }

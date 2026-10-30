@@ -6,7 +6,7 @@
     "sampleRate": 44100,
     "excerpt": {
       "start": 0.0,
-      "end": 60.0
+      "end": null
     }
   },
   "analysis": {

@@ -49,6 +49,41 @@ export class SpectrumMountain {
   }
 }
 
+// ---------- summit ball ----------
+export class SummitBallView {
+  constructor(b = GARDEN.ball) {
+    this.b = b;
+    this.air = uniform(0);
+    const col = vec3(...b.color);
+    const mat = new THREE.MeshBasicNodeMaterial();
+    // glowing meridians and latitude lines in the ball's own frame, so the spin is visible
+    mat.colorNode = Fn(() => {
+      const p = positionLocal.normalize();
+      const lon = fract(atan(p.z, p.x).div(2 * Math.PI).mul(8));
+      const lat = fract(p.y.mul(2.5).add(0.5));
+      const line = max(smoothstep(0.1, 0.0, abs(lon.sub(0.5)).sub(0.4).negate()), smoothstep(0.08, 0.0, abs(lat.sub(0.5)).sub(0.42).negate()));
+      const rim = float(1).sub(abs(normalView.dot(positionViewDirection)));
+      // the body brightens in flight; the grid goes from bright lines on a dim body to dark lines
+      // on a bright body, so it always shows
+      const g = this.air;
+      const body = float(0.07).add(rim.mul(rim).mul(0.25)).add(g.mul(0.55));
+      const lit = col.mul(body.add(line.mul(0.55)));
+      const dark = col.mul(body.mul(line.mul(0.8).oneMinus()));
+      return vec4(mix(lit, dark, smoothstep(0.1, 0.6, g)), 1);
+    })();
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(b.radius, 40, 24), mat);
+    this.mesh = new THREE.Group(); // positioned on the summit, tilted spin axis
+    this.mesh.add(this.ball);
+    this.mesh.rotation.z = b.spinTilt; // meridian tops lean left from the default view
+  }
+
+  update(t, ball) {
+    this.mesh.position.set(0, ball.y, 0);
+    this.ball.rotation.y = t * this.b.spin;
+    this.air.value = Math.min(1, ball.air / 0.3);
+  }
+}
+
 // ---------- record base ----------
 export class RecordBase {
   constructor(r = GARDEN.record, accent = GARDEN.mountain.color) {
@@ -161,12 +196,15 @@ export class VocalRing {
     })();
     const col = vec3(...v.color);
     mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))), 1);
-    // tilted ring inside a group that turns slowly around the vertical garden axis
+    // tilted ring inside groups that turn slowly around the vertical garden axis and a horizontal one
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.1, 12, 480), mat);
     this.ring.frustumCulled = false;
     this.ring.rotation.set(...v.tilt);
+    // second turn around a horizontal axis (90 deg to the vertical one), nested inside the first
+    this.tumble = new THREE.Group();
+    this.tumble.add(this.ring);
     this.mesh = new THREE.Group();
-    this.mesh.add(this.ring);
+    this.mesh.add(this.tumble);
   }
 
   update(f) {
@@ -177,5 +215,6 @@ export class VocalRing {
     const [x, y, z] = this.v.center;
     this.mesh.position.set(x, y + f.lift, z);
     this.mesh.rotation.y = f.spin;
+    this.tumble.rotation.x = f.tumble;
   }
 }

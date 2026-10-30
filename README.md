@@ -20,7 +20,7 @@ uv run python ingest_mvsep.py stop-this-flame   # MVSEP gain correction -> stems
 uv run python finalize.py stop-this-flame   # chosen stems -> songs/<id>/final/ (+ drums/<piece>.wav), config points there
 uv run python features.py stop-this-flame   # -> songs/<id>/features/{features.f32, manifest.json}
 uv run python events.py   stop-this-flame   # -> songs/<id>/features/events.json (onsets, beats)
-uv run python export.py   stop-this-flame   # excerpt stems + residual for the browser -> songs/<id>/web/*.wav
+uv run python export.py   stop-this-flame   # stems for the browser (config audio.excerpt; end null = whole song) -> songs/<id>/web/*.wav
 uv run python report.py   stop-this-flame   # inspection plots -> docs/research/<id>-*.png
 ```
 
@@ -41,7 +41,7 @@ npx vite            # http://localhost:5322/
 Entries (branch `webgpu-mpm`):
 - `index.html` — WebGL2 version (also tagged `webgl2-baseline`, the fallback for the interim check)
 - `webgpu.html` — WebGPU / TSL port of the same scene (needs Chrome, Edge or Safari 26+)
-- `garden.html` — floating 3D garden (current visual direction; keys 1–5 = mountain / drums / piano / vocals / record)
+- `garden.html` — floating 3D garden (current visual direction; keys 1–6 = mountain / drums / piano / vocals / record / ball)
 - `sandbox/mpm.html` — standalone MLS-MPM liquid sandbox (K / S / R / H / G keys)
 
 Keys: space = play/pause, ←/→ = seek ±5 s, H = HUD, R = reset camera,

@@ -23,7 +23,8 @@ def main(song_id: str) -> None:
     out.mkdir(exist_ok=True)
 
     mix, sr = sf.read(song_dir(song_id) / "original.flac", dtype="float32", always_2d=True)
-    a, b = int(round(ex["start"] * sr)), int(round(ex["end"] * sr))
+    a = int(round(ex["start"] * sr))
+    b = len(mix) if ex.get("end") is None else int(round(ex["end"] * sr))  # end null = whole song
     total = np.zeros_like(mix[a:b])
     files = []
     def write(name, seg):
