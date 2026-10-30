@@ -130,3 +130,6 @@ Course requirement: record what AI wrote and what the student decided.
   grid lines turn dark as the ball brightens in flight so the grid always shows; spin-axis tilt direction
   chosen by the student from AI's close-up comparison. Vocal ring also turns around a horizontal axis
   (45 s per turn); vertical turn slowed to 90 s.
+- Student decided: drum orbs get a struck-surface ripple, then smaller orbs. AI added camera-facing ripple
+  rings (2 per hit, 0.08 s apart, ease-out growth to 3.6x the orb radius over 0.6 s, `rippleLayout` + tests)
+  and scaled orb sizes by 0.7.

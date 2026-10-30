@@ -53,14 +53,17 @@ export const GARDEN = {
     pitchLift: 0.012, // ring height per semitone from the median vocal pitch
     color: [0.72, 0.58, 1.0], // light purple
   },
+  // ripples from each drum hit: `count` rings, `delay` s apart, expanding from the orb surface
+  // to (1 + spread) x its radius over `life` s, fading as they grow
+  ripple: { count: 2, delay: 0.08, life: 0.6, spread: 2.6, alpha: 0.9, width: 0.07 },
   // world-space regions [x0, x1, y0, y1, z0, z1] around the garden; size = orb radius
   orbs: {
-    ride: { region: [-2.3, -0.7, 0.8, 2.0, -1.3, 1.3], step: 0.16, size: 0.075 },
-    crash: { region: [-1.1, 1.1, 1.7, 2.5, -1.2, 0.8], step: 0.22, size: 0.255 },
-    hh: { region: [0.7, 2.3, 0.8, 2.0, -1.3, 1.3], step: 0.13, size: 0.068 },
-    snare: { region: [-2.3, -0.8, -0.9, 0.5, -1.3, 1.3], step: 0.17, size: 0.15 },
-    kick: { region: [-1.2, 1.2, -1.0, -0.3, -0.6, 1.6], step: 0.2, size: 0.195 },
-    toms: { region: [0.8, 2.3, -0.9, 0.5, -1.3, 1.3], step: 0.17, size: 0.135 },
+    ride: { region: [-2.3, -0.7, 0.8, 2.0, -1.3, 1.3], step: 0.16, size: 0.052 },
+    crash: { region: [-1.1, 1.1, 1.7, 2.5, -1.2, 0.8], step: 0.22, size: 0.178 },
+    hh: { region: [0.7, 2.3, 0.8, 2.0, -1.3, 1.3], step: 0.13, size: 0.048 },
+    snare: { region: [-2.3, -0.8, -0.9, 0.5, -1.3, 1.3], step: 0.17, size: 0.105 },
+    kick: { region: [-1.2, 1.2, -1.0, -0.3, -0.6, 1.6], step: 0.2, size: 0.136 },
+    toms: { region: [0.8, 2.3, -0.9, 0.5, -1.3, 1.3], step: 0.17, size: 0.095 },
   },
   camera: { position: [0, 1.9, 4.9], target: [0, 0.4, 0] },
 };
@@ -185,4 +188,24 @@ export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal) {
   const semis = Math.max(-12, Math.min(12, pitch - pitchMedian)) * Math.min(1, conf * 1.5) * level;
   const amps = [1, 2, 3, 4, 5, 6].map((k) => sampler.sample('vocals', `as_a${k}`, t) * level);
   return { level, env, semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin, tumble: t * v.tumble };
+}
+
+// ripple rings for the visible drum orbs at time t (bridges have no hit time and get none).
+// Each ring: centre, radius, alpha (0..1), colour.
+export function rippleLayout(dots, t, r = GARDEN.ripple) {
+  const out = [];
+  for (const d of dots) {
+    if (d.t === undefined) continue;
+    for (let j = 0; j < r.count; j++) {
+      const p = (t - d.t - j * r.delay) / r.life;
+      if (p < 0 || p >= 1) continue;
+      const ease = 1 - (1 - p) ** 3; // fast out, slow settle: a struck surface
+      out.push({
+        x: d.x, y: d.y, z: d.z, color: d.color,
+        radius: d.size * (1 + r.spread * ease),
+        alpha: r.alpha * (1 - p) ** 2 * (j === 0 ? 1 : 0.55),
+      });
+    }
+  }
+  return out;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { regionWalk } from '../src/render/DrumDots.js';
-import { GARDEN, SummitBall, bandAt, mountainColumns, mountainFrame, orbPieces, recordFrame } from '../src/garden/gardenState.js';
+import { GARDEN, SummitBall, bandAt, mountainColumns, mountainFrame, orbPieces, recordFrame, rippleLayout } from '../src/garden/gardenState.js';
 import { DEFAULT_PARAMS } from '../src/sim/params.js';
 
 describe('spectrum mountain', () => {
@@ -92,5 +92,27 @@ describe('summit ball', () => {
     const b = new SummitBall(surf);
     b.reset(a.t);
     expect(Math.abs(b.y - a.y)).toBeLessThan(1e-3);
+  });
+});
+
+describe('drum ripples', () => {
+  const dot = { t: 10, x: 1, y: 2, z: 3, size: 0.1, color: [1, 0, 0] };
+  const R = GARDEN.ripple;
+
+  it('rings grow from the orb and fade, the second starts later', () => {
+    expect(rippleLayout([dot], 9.99)).toHaveLength(0);
+    const a = rippleLayout([dot], 10.01);
+    expect(a).toHaveLength(1);
+    const b = rippleLayout([dot], 10 + R.delay + 0.1);
+    expect(b).toHaveLength(2);
+    expect(b[0].radius).toBeGreaterThan(b[1].radius);
+    const late = rippleLayout([dot], 10 + R.life * 0.9)[0];
+    expect(late.radius).toBeGreaterThan(a[0].radius);
+    expect(late.alpha).toBeLessThan(a[0].alpha);
+    expect(rippleLayout([dot], 10 + R.life + R.delay * R.count)).toHaveLength(0);
+  });
+
+  it('bridge dots get no ripples', () => {
+    expect(rippleLayout([{ ...dot, t: undefined }], 10.1)).toHaveLength(0);
   });
 });
