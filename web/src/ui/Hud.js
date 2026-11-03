@@ -1,7 +1,9 @@
 // Debug HUD: song time, FPS, audio latency, stem envelope curves around the
-// playhead, drum events (low = red up, high = violet down) and a sync box
-// that lights with the same drum envelope the particles use — for checking
-// audio/visual alignment in screen recordings.
+// playhead, drum events (low = red up, high = violet down), the piano rings' sectors and a sync box
+// that lights with the drum envelope (frameState.drumSync) — for checking audio/visual alignment in
+// screen recordings (analysis/sync_check.py).
+
+const STORE_KEY = 'soundscape-hud'; // 'hidden' when the listener closed it (this browser)
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const WINDOW_BEFORE = 3.0;
@@ -15,11 +17,31 @@ export class Hud {
     this.canvas.className = 'hud';
     container.appendChild(this.canvas);
     this.ctx = this.canvas.getContext('2d');
+    // close button on the HUD, and a small button to bring it back while it is hidden (H also toggles)
+    this.closeBtn = document.createElement('button');
+    this.closeBtn.className = 'hud-close';
+    this.closeBtn.textContent = '×';
+    this.closeBtn.title = '隐藏监控 (H)';
+    this.closeBtn.setAttribute('aria-label', '隐藏监控');
+    this.openBtn = document.createElement('button');
+    this.openBtn.className = 'hud-open';
+    this.openBtn.textContent = '监控';
+    this.openBtn.title = '显示监控 (H)';
+    container.append(this.closeBtn, this.openBtn);
+    this.closeBtn.addEventListener('click', () => this.toggle());
+    this.openBtn.addEventListener('click', () => this.toggle());
     this.visible = true;
     this.fps = 0;
     this.lastFrame = performance.now();
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    let hidden = false;
+    try {
+      hidden = localStorage.getItem(STORE_KEY) === 'hidden';
+    } catch {
+      // storage blocked: shown
+    }
+    this.show(!hidden);
   }
 
   resize() {
@@ -31,11 +53,25 @@ export class Hud {
     this.canvas.style.width = `${this.w}px`;
     this.canvas.style.height = `${this.h}px`;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // bottom-right corner of the HUD (the top edge is under the song switcher on mid-size screens)
+    this.closeBtn.style.left = `${16 + this.w - 30}px`;
+    this.closeBtn.style.top = `${16 + this.h - 30}px`;
   }
 
   toggle() {
-    this.visible = !this.visible;
-    this.canvas.style.display = this.visible ? '' : 'none';
+    this.show(!this.visible);
+    try {
+      localStorage.setItem(STORE_KEY, this.visible ? 'shown' : 'hidden');
+    } catch {
+      // storage blocked: not remembered
+    }
+  }
+
+  show(on) {
+    this.visible = on;
+    this.canvas.style.display = on ? '' : 'none';
+    this.closeBtn.hidden = !on;
+    this.openBtn.hidden = on;
   }
 
   // 3 rings x 12 circle-of-fifths sectors, tonal pointer underneath
@@ -65,7 +101,7 @@ export class Hud {
     g.font = '12px ui-monospace, Menlo, monospace';
   }
 
-  draw({ t, state, latency, sync, coreScale, piano }) {
+  draw({ t, state, latency, sync, piano }) {
     const now = performance.now();
     const dtMs = now - this.lastFrame;
     this.lastFrame = now;
@@ -84,7 +120,6 @@ export class Hud {
     if (last) {
       g.fillText(`drum #${last.index} @ ${last.t.toFixed(3)}  +${((t - last.t) * 1000).toFixed(0)} ms  low ${last.low.toFixed(2)} high ${last.high.toFixed(2)}`, 10, 34);
     }
-    g.fillText(`core scale ${coreScale.toFixed(3)}`, 10, 50);
 
     // sync box (top-right): brightness = drum shock envelope
     const v = Math.min(1, sync);

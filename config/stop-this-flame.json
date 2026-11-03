@@ -25,7 +25,6 @@
       "id": "bass",
       "role": "core",
       "source": "final/bass",
-      "share": 0.2,
       "dbRange": "auto",
       "env": {
         "fast": {
@@ -60,7 +59,6 @@
       "id": "drums",
       "role": "dots",
       "source": "final/drums",
-      "share": 0,
       "dbRange": "auto",
       "env": {
         "fast": {
@@ -123,7 +121,6 @@
       "id": "piano",
       "role": "disc",
       "source": "final/piano",
-      "share": 0.2,
       "dbRange": "auto",
       "env": {
         "fast": {
@@ -159,7 +156,6 @@
       "id": "vocals",
       "role": "ribbon",
       "source": "final/vocals",
-      "share": 0.2,
       "dbRange": "auto",
       "env": {
         "fast": {
@@ -184,7 +180,6 @@
       "id": "other",
       "role": "halo",
       "source": "final/other",
-      "share": 0.28,
       "dbRange": "auto",
       "env": {
         "fast": {
@@ -199,10 +194,6 @@
       "onset": {
         "delta": 0.15,
         "minIntervalMs": 150
-      },
-      "fm": {
-        "f0Hz": 0.03,
-        "deltaHz": 0.12
       }
     }
   ],

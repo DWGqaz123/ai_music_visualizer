@@ -21,7 +21,7 @@ function save(key, values) {
 }
 
 export class TunePanel {
-  constructor(container, { title, storageKey, sliders: items }) {
+  constructor(container, { title, storageKey, sliders: items, open = false }) {
     const sliders = items.filter((s) => !s.section);
     this.storageKey = storageKey;
     this.sliders = sliders;
@@ -34,7 +34,7 @@ export class TunePanel {
     toggle.title = '亮度调节 (T)';
     const box = document.createElement('div');
     box.className = 'tune';
-    box.hidden = true;
+    box.hidden = !open;
     box.innerHTML = `<div class="tune-head"><span>${title}</span><button class="tune-reset">自动</button></div>`;
     this.rows = [];
     for (const s of items) {
@@ -58,15 +58,27 @@ export class TunePanel {
     }
     container.append(toggle, box);
     this.box = box;
+    this.toggleBtn = toggle;
 
     toggle.addEventListener('click', () => (box.hidden = !box.hidden));
     box.querySelector('.tune-reset').addEventListener('click', () => {
       for (const s of sliders) this.set(s, s.auto ?? s.value);
     });
-    window.addEventListener('keydown', (e) => {
+    this.onKey = (e) => {
       if (e.code === 'KeyT' && !(e.target instanceof HTMLInputElement && e.target.type !== 'range')) box.hidden = !box.hidden;
-    });
+    };
+    window.addEventListener('keydown', this.onKey);
     for (const s of sliders) this.set(s, saved[s.key] ?? s.auto ?? s.value);
+  }
+
+  get open() {
+    return !this.box.hidden;
+  }
+
+  dispose() {
+    window.removeEventListener('keydown', this.onKey);
+    this.toggleBtn.remove();
+    this.box.remove();
   }
 
   set(s, v) {

@@ -30,7 +30,7 @@ export class Controls {
     });
     this.seek.addEventListener('change', async () => {
       this.dragging = false;
-      await player.seek(Number(this.seek.value));
+      await this.player.seek(Number(this.seek.value));
     });
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
@@ -39,12 +39,24 @@ export class Controls {
         this.toggle();
       } else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
         e.preventDefault();
-        player.seek(player.position() + (e.code === 'ArrowRight' ? 5 : -5));
+        this.player.seek(this.player.position() + (e.code === 'ArrowRight' ? 5 : -5));
       } else if (e.code === 'KeyH') onToggleHud();
       else if (e.code === 'KeyR') onResetView();
       else if (/^Digit[1-9]$/.test(e.code)) onToggleLayer?.(Number(e.code.slice(5)) - 1);
     });
-    player.on(() => this.sync());
+    this.dur = bar.querySelector('.dur');
+    this.unlisten = player.on(() => this.sync());
+  }
+
+  // drive another player (song change in the same page)
+  setPlayer(player) {
+    this.unlisten?.();
+    this.player = player;
+    this.seek.max = String(player.duration);
+    this.dur.textContent = fmt(player.duration);
+    this.unlisten = player.on(() => this.sync());
+    this.sync();
+    this.update();
   }
 
   toggle() {

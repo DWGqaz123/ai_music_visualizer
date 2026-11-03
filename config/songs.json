@@ -1,0 +1,6 @@
+{
+  "songs": [
+    { "id": "stop-this-flame", "title": "Stop This Flame", "artist": "Celeste", "year": 2019, "bpm": 120, "duration": 209.4, "colors": ["#ff9a3d", "#3d6bff"] },
+    { "id": "love-never-felt-so-good", "title": "Love Never Felt So Good", "version": "DM Classic Radio Mix", "artist": "Michael Jackson", "year": 2014, "bpm": 120, "duration": 251.0, "colors": ["#ffd25e", "#b46cff"] }
+  ]
+}

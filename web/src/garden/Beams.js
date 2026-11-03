@@ -12,7 +12,7 @@ import { DEFAULT_PARAMS } from '../sim/params.js';
 import { GARDEN, RECORD_BOTTOM, beamsAt } from './gardenState.js';
 
 export const BEAM_PIECES = ['kick', 'snare', 'toms', 'hh', 'ride', 'crash'];
-const COLORS = DEFAULT_PARAMS.drumDots.pieces;
+const COLORS = DEFAULT_PARAMS.drums;
 const CAP = 48; // beams per piece on screen at once
 
 // texture of a beam (brightness 0..~1.5) from: along (0 bottom .. 1 top), around (0..1), its length,
@@ -104,15 +104,15 @@ export class Beams {
     this.tmp = { m4: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), s: new THREE.Vector3() };
   }
 
-  // track: gardenState.BeamTrack; on(piece): whether the piece is shown; azimuth: the camera's orbit
+  // track: gardenState.BeamTrack; on: whether the drums are shown (heard); azimuth: the camera's orbit
   // angle (the beams keep their place in the view, sector 90 deg = towards the camera)
-  update(track, t, on = () => true, azimuth = 0) {
+  update(track, t, on = true, azimuth = 0) {
     const { m4, q, p, s } = this.tmp;
     this.root.rotation.y = azimuth;
     this.time.value = t;
-    const { beams, ripples, glows } = beamsAt(track, t);
+    const { beams, ripples, glows } = on ? beamsAt(track, t) : { beams: [], ripples: [], glows: [] };
     for (const pc of this.pieces) {
-      const list = on(pc.piece) ? beams.filter((x) => x.piece === pc.piece).slice(-CAP) : [];
+      const list = beams.filter((x) => x.piece === pc.piece).slice(-CAP);
       list.forEach((x, i) => {
         const len = x.y1 - x.y0;
         p.set(x.x, x.y0, x.z);
@@ -124,7 +124,7 @@ export class Beams {
       pc.mesh.instanceMatrix.needsUpdate = true;
       pc.info.needsUpdate = true;
     }
-    const rl = ripples.filter((r) => on(r.piece)).slice(-CAP * 6);
+    const rl = ripples.slice(-CAP * 6);
     const rg = this.gain.value / this.b.gain; // ripples follow the overall gain (1 at the default)
     rl.forEach((r, i) => {
       p.set(r.x, 0.001, r.z);
@@ -137,7 +137,7 @@ export class Beams {
     this.ripples.count = rl.length;
     this.ripples.instanceMatrix.needsUpdate = true;
     this.rippleCol.needsUpdate = true;
-    const gl = glows.filter((g) => on(g.piece)).slice(-this.gcap);
+    const gl = glows.slice(-this.gcap);
     gl.forEach((g, i) => {
       this.gPos.array.set([g.x, g.y, g.z], i * 3);
       this.gSize.array[i] = g.size;

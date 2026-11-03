@@ -1,0 +1,259 @@
+// Plays one song from its compressed mix; single stems are loaded only when needed (solo / mute).
+//
+// Tracks: 'mix' plus one per stem, each AudioBufferSourceNode -> GainNode -> master -> destination.
+// While no stem is soloed or muted only the mix plays. Changing a stem loads the stems that must be
+// heard (solo: just those; mute: all the others), then at one scheduled audio-clock time starts
+// them and fades the mix out (and back the other way), 30 ms crossfade. The stems sum to the mix
+// (export.py checks it, and that every compressed file has 0 lag), so nothing jumps.
+// AudioContext time is the master clock, as in StemPlayer:
+//   song time t = (ctx.currentTime - startCtxTime) + offset + excerptStart - outputLatency
+// Same interface as StemPlayer (time, position, play, pause, seek, on, duration, latency, playing),
+// plus master volume (fadeTo), stems (setStem) and dispose().
+
+const START_LEAD = 0.05; // schedule slightly ahead so all sources share one start time
+const XFADE = 0.03;
+
+async function decode(ctx, url, signal) {
+  const r = await fetch(url, { signal });
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return ctx.decodeAudioData(await r.arrayBuffer());
+}
+
+export class SongPlayer {
+  // base: songs/<id>/web/ (with audio.json from analysis/export.py)
+  static async load(ctx, base, { excerptStart = 0, signal } = {}) {
+    const info = await fetch(`${base}/audio.json`, { signal }).then((r) => r.json());
+    const c = info.compressed;
+    if (c) {
+      const mix = await decode(ctx, `${base}/${c.mix}`, signal);
+      const stems = Object.fromEntries(Object.entries(c.stems).map(([id, f]) => [id, `${base}/${f}`]));
+      return new SongPlayer(ctx, { mix, stems, excerptStart });
+    }
+    // older export without compressed files: every stem (wav) is loaded and plays, no mix
+    const stems = Object.fromEntries(info.files.map((f) => [f.replace(/\.wav$/, ''), `${base}/${f}`]));
+    const buffers = Object.fromEntries(await Promise.all(Object.entries(stems).map(async ([id, u]) => [id, await decode(ctx, u, signal)])));
+    return new SongPlayer(ctx, { stems, buffers, excerptStart });
+  }
+
+  constructor(ctx, { mix = null, stems, buffers = {}, excerptStart = 0 }) {
+    this.ctx = ctx;
+    this.excerptStart = excerptStart;
+    this.master = ctx.createGain();
+    this.master.connect(ctx.destination);
+    this.stemIds = Object.keys(stems);
+    this.stemUrls = stems;
+    this.state = Object.fromEntries(this.stemIds.map((id) => [id, { mute: false, solo: false }]));
+    this.tracks = new Map(); // name -> { buffer, gain, src, on }
+    if (mix) this.addTrack('mix', mix);
+    for (const [id, b] of Object.entries(buffers)) this.addTrack(id, b);
+    this.hasMix = !!mix;
+    this.duration = Math.min(...[...this.tracks.values()].map((tr) => tr.buffer.duration));
+    this.loading = new Map(); // stem id -> promise of its buffer
+    this.abort = new AbortController();
+    this.playing = false;
+    this.offset = 0; // excerpt-relative seconds, valid while paused
+    this.startCtxTime = 0;
+    this.listeners = new Set();
+    this.wanted = this.wantedGains();
+  }
+
+  addTrack(name, buffer) {
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(this.master);
+    this.tracks.set(name, { buffer, gain, src: null });
+  }
+
+  get latency() {
+    return this.ctx.outputLatency || this.ctx.baseLatency || 0;
+  }
+
+  // excerpt-relative playback position of what is currently audible
+  position() {
+    if (!this.playing) return this.offset;
+    const p = this.ctx.currentTime - this.startCtxTime + this.offset - this.latency;
+    return Math.min(Math.max(p, this.offset), this.duration);
+  }
+
+  // absolute song time (feature/event timeline)
+  time() {
+    return this.excerptStart + this.position();
+  }
+
+  // ---- stems ----
+
+  // which tracks should be heard: the mix while nothing is changed, else the chosen stems
+  wantedGains() {
+    const ids = this.stemIds;
+    const solo = ids.filter((id) => this.state[id].solo);
+    const changed = solo.length > 0 || ids.some((id) => this.state[id].mute);
+    const g = {};
+    if (this.hasMix && !changed) {
+      g.mix = 1;
+      return g;
+    }
+    for (const id of ids) g[id] = (solo.length ? this.state[id].solo : true) && !this.state[id].mute ? 1 : 0;
+    return g;
+  }
+
+  loadStem(id) {
+    if (this.tracks.has(id)) return Promise.resolve();
+    if (!this.loading.has(id)) {
+      this.loading.set(id, decode(this.ctx, this.stemUrls[id], this.abort.signal).then((b) => {
+        if (!this.tracks.has(id)) this.addTrack(id, b);
+      }));
+    }
+    return this.loading.get(id);
+  }
+
+  // change one stem: { mute?, solo? }. Resolves once the change is audible (stems loaded).
+  setStem(id, change) {
+    return this.setStems({ [id]: change });
+  }
+
+  // change several stems at once: { id: { mute?, solo? } } (one load, one crossfade)
+  async setStems(changes) {
+    for (const [id, change] of Object.entries(changes)) if (this.state[id]) Object.assign(this.state[id], change);
+    const wanted = this.wantedGains();
+    await Promise.all(Object.entries(wanted).filter(([, g]) => g > 0).map(([name]) => (name === 'mix' ? null : this.loadStem(name))));
+    if (this.disposed) return;
+    this.wanted = this.wantedGains(); // the state may have changed again while loading
+    this.apply();
+    this.emit('stems');
+  }
+
+  // whether the stem is heard right now (follows the applied state, not one still loading)
+  audible(id) {
+    return this.wanted.mix > 0 || (this.wanted[id] ?? 0) > 0;
+  }
+
+  isLoaded(id) {
+    return this.tracks.has(id);
+  }
+
+  // bring the playing sources in line with `wanted`, at one scheduled time
+  apply() {
+    if (!this.playing) {
+      for (const [name, tr] of this.tracks) tr.gain.gain.value = this.wanted[name] ?? 0;
+      return;
+    }
+    const when = this.ctx.currentTime + START_LEAD;
+    const bufOff = when - this.startCtxTime + this.offset; // buffer position heard at `when` (before latency)
+    for (const [name, tr] of this.tracks) {
+      const want = (this.wanted[name] ?? 0) > 0;
+      const g = tr.gain.gain;
+      if (want && !tr.src) {
+        tr.src = this.startSource(tr, when, bufOff);
+        g.cancelScheduledValues(0);
+        g.setValueAtTime(0, when);
+        g.linearRampToValueAtTime(1, when + XFADE);
+      } else if (!want && tr.src) {
+        const src = tr.src;
+        tr.src = null;
+        g.cancelScheduledValues(0);
+        g.setValueAtTime(1, when);
+        g.linearRampToValueAtTime(0, when + XFADE);
+        src.onended = null;
+        src.stop(when + XFADE);
+      }
+    }
+  }
+
+  startSource(tr, when, bufOff) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = tr.buffer;
+    src.connect(tr.gain);
+    src.start(when, Math.min(bufOff, tr.buffer.duration));
+    src.onended = () => {
+      if (src === tr.src && this.playing && this.position() >= this.duration - 0.05) {
+        this.stopSources();
+        this.playing = false;
+        this.offset = this.duration;
+        this.emit('ended');
+      }
+    };
+    return src;
+  }
+
+  // ---- transport ----
+
+  async play() {
+    if (this.playing || this.disposed) return;
+    if (this.ctx.state !== 'running') await this.ctx.resume();
+    if (this.offset >= this.duration - 0.01) this.offset = 0;
+    const when = this.ctx.currentTime + START_LEAD;
+    for (const [name, tr] of this.tracks) {
+      const want = (this.wanted[name] ?? 0) > 0;
+      tr.gain.gain.cancelScheduledValues(0);
+      tr.gain.gain.value = want ? 1 : 0;
+      if (want) tr.src = this.startSource(tr, when, this.offset);
+    }
+    this.startCtxTime = when;
+    this.playing = true;
+    this.emit('play');
+  }
+
+  pause() {
+    if (!this.playing) return;
+    this.offset = this.position();
+    this.stopSources();
+    this.playing = false;
+    this.emit('pause');
+  }
+
+  async seek(pos) {
+    const wasPlaying = this.playing;
+    if (wasPlaying) {
+      this.stopSources();
+      this.playing = false;
+    }
+    this.offset = Math.min(Math.max(pos, 0), this.duration);
+    this.emit('seek');
+    if (wasPlaying) await this.play();
+  }
+
+  stopSources() {
+    for (const tr of this.tracks.values()) {
+      if (!tr.src) continue;
+      tr.src.onended = null;
+      try {
+        tr.src.stop();
+      } catch {
+        /* already stopped */
+      }
+      tr.src.disconnect();
+      tr.src = null;
+    }
+  }
+
+  // master volume ramp (song change fades)
+  fadeTo(value, sec) {
+    const g = this.master.gain;
+    const now = this.ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(value, now + sec);
+  }
+
+  // stop, cancel stem downloads and let go of every buffer and node
+  dispose() {
+    this.disposed = true;
+    this.abort.abort();
+    this.stopSources();
+    this.playing = false;
+    for (const tr of this.tracks.values()) tr.gain.disconnect();
+    this.tracks.clear();
+    this.loading.clear();
+    this.master.disconnect();
+    this.listeners.clear();
+  }
+
+  on(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  emit(type) {
+    for (const fn of this.listeners) fn(type, this);
+  }
+}

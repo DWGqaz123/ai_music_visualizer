@@ -7,10 +7,8 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        webgl2: resolve(import.meta.dirname, 'index.html'),
-        webgpu: resolve(import.meta.dirname, 'webgpu.html'),
+        index: resolve(import.meta.dirname, 'index.html'),
         garden: resolve(import.meta.dirname, 'garden.html'),
-        mpm: resolve(import.meta.dirname, 'sandbox/mpm.html'),
       },
     },
   },

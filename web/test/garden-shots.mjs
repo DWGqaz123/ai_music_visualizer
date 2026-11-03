@@ -1,5 +1,5 @@
 // Garden screenshots at fixed times with chosen layers hidden.
-// Usage: node test/garden-shots.mjs <outDir> <t1,t2,...> [hiddenKeys e.g. "125"] [bloom 0/1] [query e.g. cam=bob]
+// Usage: node test/garden-shots.mjs <outDir> <t1,t2,...> [hiddenKeys e.g. "125"] [bloom 0/1] [query e.g. song=<id>]
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 

@@ -1,7 +1,7 @@
 # Soundscape
 
-CMU 15-322 Intro to Computer Music final project: a stem-driven GPGPU particle
-visualizer for two hand-tuned songs. Design: [DESIGN.md](DESIGN.md).
+CMU 15-322 Intro to Computer Music final project: a stem-driven 3D "floating garden"
+visualizer (WebGPU) for hand-tuned songs. Design: [DESIGN.md](DESIGN.md).
 
 Audio files are **not** in the repository (`songs/` is git-ignored). Put your own
 copy of the song at `songs/<id>/original.flac`.
@@ -11,7 +11,6 @@ copy of the song at `songs/<id>/original.flac`.
 ```sh
 cd analysis
 uv sync
-uv run python separate.py stop-this-flame   # htdemucs_6s -> songs/<id>/stems/*.wav
 (cd separation && uv sync && \
  uv run python separate_extra.py stop-this-flame sw && \
  uv run python separate_extra.py stop-this-flame drumsep)   # BS-Roformer-SW, DrumSep (separate env)
@@ -20,7 +19,7 @@ uv run python ingest_mvsep.py stop-this-flame   # MVSEP gain correction -> stems
 uv run python finalize.py stop-this-flame   # chosen stems -> songs/<id>/final/ (+ drums/<piece>.wav), config points there
 uv run python features.py stop-this-flame   # -> songs/<id>/features/{features.f32, manifest.json}
 uv run python events.py   stop-this-flame   # -> songs/<id>/features/events.json (onsets, beats)
-uv run python export.py   stop-this-flame   # stems for the browser (config audio.excerpt; end null = whole song) -> songs/<id>/web/*.wav
+uv run python export.py   stop-this-flame   # browser audio: mix.m4a + <stem>.m4a (AAC, lag-checked) and WAVs -> songs/<id>/web/
 uv run python report.py   stop-this-flame   # inspection plots -> docs/research/<id>-*.png
 ```
 
@@ -38,28 +37,25 @@ npx vite            # http://localhost:5322/
 
 `web/public/songs/<id>/{features,web}` are symlinks into `songs/`.
 
-Entries (branch `webgpu-mpm`):
-- `index.html` — WebGL2 version (also tagged `webgl2-baseline`, the fallback for the interim check)
-- `webgpu.html` — WebGPU / TSL port of the same scene (needs Chrome, Edge or Safari 26+)
-- `garden.html` — floating 3D garden (current visual direction; `?cam=bob` = camera drifting with the beat; keys 1–6 = mountain / drums / piano / vocals / record / ball; Z X C V B N = kick / snare / hh / ride / crash / toms beams)
-- `sandbox/mpm.html` — standalone MLS-MPM liquid sandbox (K / S / R / H / G keys)
+`garden.html` (the root URL redirects there; needs Chrome, Edge or Safari 26+). `?song=<id>` picks
+the song; songs are listed in `config/songs.json` and change in place (song switcher at the top).
+The stem strip above the transport bar mutes a stem (click) or solos it (double-click); the
+「调节」 panel (T) tunes brightness.
 
-Keys: space = play/pause, ←/→ = seek ±5 s, H = HUD, R = reset camera,
-1 / 2 / 3 = toggle bass / drums / piano layer.
+Keys: space = play/pause, ←/→ = seek ±5 s, H = HUD, T = brightness panel, R = reset camera,
+1–6 = toggle mountain / drums / piano / vocals / record / ball.
+
+Earlier directions (WebGL2 particle "onion": tag `webgl2-baseline`; its WebGPU port and the MLS-MPM
+sandbox) were removed from the tree; they are in the git history.
 
 ## Tests
 
 ```sh
 cd web
-npx vitest run                  # data layer, clock, pause/seek logic, frame purity
-node test/e2e.mjs               # real Chrome: 3 pause/resume, 3 seeks (GPU state read back), screenshots
-node test/e2e.mjs http://localhost:5322/webgpu.html   # same checks on the WebGPU entry
-node test/frames.mjs 30.2 12 out  # burst screenshots while playing
-node test/compare-backends.mjs out 20.4 52.0   # WebGL2 vs WebGPU screenshots at the same times
-node test/garden-seek.mjs out      # garden: same picture after seeks from different positions
-node test/garden-record.mjs out 40 60   # garden: video of 0:40-1:00 (no audio)
-node test/mpm-bench.mjs out       # MPM sandbox: fps table for 32k-262k particles x 1/2/4 substeps
-node test/mpm-stress.mjs out      # MPM sandbox: maximum impulses, divergence and recovery
+npx vitest run                  # data layer, piano, garden mappings, song-change fall
+node test/garden-seek.mjs out      # same picture after seeks from different positions
+node test/garden-shots.mjs out 12,47 '' 1 song=<id>   # screenshots at fixed times
+node test/garden-record.mjs out 40 60   # video of 0:40-1:00 (no audio)
 ```
 
 ### A/V sync check (Requirement 5)

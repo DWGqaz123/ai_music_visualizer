@@ -75,11 +75,12 @@ export class SummitBallView {
     this.mesh = new THREE.Group(); // positioned on the summit, tilted spin axis
     this.mesh.add(this.ball);
     this.mesh.rotation.z = b.spinTilt; // meridian tops lean left from the default view
+    this.spinOffset = 0; // added to the spin angle (keeps the spin continuous across a song change)
   }
 
   update(t, ball) {
     this.mesh.position.set(0, ball.y, 0);
-    this.ball.rotation.y = t * this.b.spin;
+    this.ball.rotation.y = t * this.b.spin + this.spinOffset;
     this.air.value = Math.min(1, ball.air / 0.3);
   }
 }
@@ -108,7 +109,7 @@ export class RecordBase {
       const tickD = abs(fract(th.div(quarter).add(0.5)).sub(0.5)).mul(quarter).mul(rad);
       const tick = smoothstep(0.022, 0.008, tickD).mul(smoothstep(r.radius - 0.1, r.radius - 0.05, rad));
       const topCol = mix(vinyl, label, inLabel).add(accentC.mul(tick.mul(float(0.25).add(this.pulse.mul(1.4)))));
-      // underside: dark, with a glowing edge ring (the drum waterfall hangs from it)
+      // underside: dark, with a glowing edge ring
       const edgeRing = smoothstep(r.radius - 0.08, r.radius - 0.01, rad);
       const bottomCol = vec3(0.012, 0.012, 0.02).add(vec3(0.35, 0.4, 0.9).mul(edgeRing.mul(0.2)));
       const rimCol = vec3(0.35, 0.4, 0.9).mul(float(0.03).add(this.bass.mul(0.1)));
@@ -181,3 +182,43 @@ export class VocalRing {
   }
 }
 
+
+// ---------- song change: light streaks rushing past while the ball falls ----------
+// Thin vertical lines at fixed scene heights (so they rush up past the falling camera), wrapped into
+// a band round the camera target; length grows with the fall speed. `alpha` fades the whole set.
+export class FallStreaks {
+  constructor(n = 220, span = 18, seed = 7) {
+    this.n = n;
+    this.span = span;
+    this.alpha = uniform(0);
+    let s = seed;
+    const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    this.base = Array.from({ length: n }, () => {
+      const a = 2 * Math.PI * rand();
+      const r = 0.7 + 4.3 * Math.sqrt(rand());
+      return [r * Math.cos(a), span * rand(), r * Math.sin(a), 0.4 + 0.6 * rand()];
+    });
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const along = uv().y;
+    mat.colorNode = vec4(vec3(0.55, 0.65, 1.0).mul(smoothstep(0, 0.5, along).mul(smoothstep(1, 0.5, along))).mul(this.alpha).mul(0.6), 1);
+    this.mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.006, 0.006, 1, 4, 1, true), mat, n);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.m4 = new THREE.Matrix4();
+  }
+
+  // centre: the camera target (the band of streaks surrounds it)
+  update(centerY, speed, alpha, cx = 0, cz = 0) {
+    this.alpha.value = alpha;
+    this.mesh.visible = alpha > 0.001;
+    if (!this.mesh.visible) return;
+    const len = 0.25 + Math.abs(speed) * 0.09;
+    const { span } = this;
+    this.base.forEach(([x, y, z, k], i) => {
+      const wy = centerY - span / 2 + ((((y - centerY) % span) + span) % span);
+      this.m4.makeScale(1, len * k, 1).setPosition(cx + x, wy, cz + z);
+      this.mesh.setMatrixAt(i, this.m4);
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}

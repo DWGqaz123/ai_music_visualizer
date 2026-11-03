@@ -1,5 +1,7 @@
 # Soundscape — Coding Agent Handoff
 
+> **历史文档**：这是项目开始时的交接说明，描述的是最初的方案（Demucs 分轨、粒子“洋葱”等）。之后的设计变化（MVSEP 分轨、悬浮花园、同页换歌等）和当前的代码结构以 [DESIGN.md](DESIGN.md) 和 [README.md](README.md) 为准。
+
 > 写给接手开发的 coding agent。你没有看过之前的讨论，这份文档就是全部背景。
 > 与用户交流请用**中文**；代码、标识符和提交信息用英文。
 

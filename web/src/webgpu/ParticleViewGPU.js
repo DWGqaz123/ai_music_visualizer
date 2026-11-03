@@ -1,6 +1,5 @@
-// Instanced sprites for all particles; position, size and colour come from the
-// render-data buffers written by ParticleSimGPU.renderKernel. Same soft round
-// shape and additive blending as the WebGL2 point sprites.
+// Instanced sprites for the piano ring particles; position, size and colour come from the
+// render-data buffers written by ParticleSimGPU.renderKernel. Soft round shape, additive blending.
 
 import * as THREE from 'three/webgpu';
 import { Fn, dot, instanceIndex, uniform, uv, varying, vec4 } from 'three/tsl';

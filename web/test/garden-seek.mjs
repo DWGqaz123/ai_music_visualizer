@@ -1,4 +1,4 @@
-// Drum disc after seeks: the same song time must give the same picture whatever the
+// Garden after seeks: the same song time must give the same picture whatever the
 // previous position was (all drum effects are pure functions of t; the ball re-simulates).
 // Usage: node test/garden-seek.mjs [outDir]
 import { spawnSync } from 'node:child_process';

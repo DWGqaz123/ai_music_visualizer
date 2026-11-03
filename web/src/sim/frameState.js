@@ -1,5 +1,5 @@
-// Pure per-frame mapping: song time t -> all uniform values. No hidden state,
-// so any t (after pause, seek, reload) produces the same picture inputs.
+// Pure per-frame mappings: song time t -> piano ring inputs and the HUD sync box. No hidden state, so
+// any t (after pause, seek, reload) gives the same values.
 
 import { eventEnvelope } from '../data/EventTrack.js';
 
@@ -35,41 +35,10 @@ export function computePiano(t, { sampler, piano, params }) {
   };
 }
 
-export function computeFrame(t, { sampler, beats, drumTrack, params, bassPitchMedian }) {
-  const p = params;
-  const bassLevel = sampler.sample('bass', 'level', t);
-  const bassFast = sampler.sample('bass', 'env_fast', t);
-  const bassSlow = sampler.sample('bass', 'env_slow', t);
-  const pitch = sampler.sample('bass', 'pitch_midi', t);
-  const conf = sampler.sample('bass', 'pitch_conf', t);
-
-  // AM breathing: A(t) = A0 * (1 + m * env(t)), carrier locked to the beat grid
-  const carrier = 0.5 - 0.5 * Math.cos((2 * Math.PI * beats.beatPos(t)) / p.breathBeats);
-  const coreScale = 1 + p.breathA0 * (1 + p.breathM * bassSlow) * carrier;
-
-  const semis = Math.max(-12, Math.min(12, pitch - bassPitchMedian)) * Math.min(1, conf * 1.5) * bassLevel;
-
-  const events = drumTrack.recent(t, p.maxEvents);
-  // recent kicks (drum events' `low` field = DrumSep kick) for the drums -> core coupling
-  const ev = {
-    t: new Array(p.maxEvents).fill(-1e4),
-    low: new Array(p.maxEvents).fill(0),
-  };
+// brightness of the HUD sync box: the drum envelope of the recent drum events (attack / decay from
+// params), each weighted by its low band (kick). Used to check audio/visual sync in recordings.
+export function drumSync(t, drumTrack, params) {
   let sync = 0;
-  events.forEach((e, i) => {
-    ev.t[i] = e.t;
-    ev.low[i] = Math.min(e.low, 1.5);
-    sync += ev.low[i] * eventEnvelope(t - e.t, p.drumAttack, p.drumTau);
-  });
-
-  return {
-    coreScale,
-    coreLevel: bassLevel,
-    coreEnv: bassFast,
-    coreLift: semis * p.pitchLift,
-    coreHue: semis * 0.03,
-    flowAmp: p.flowAmp + p.flowAmpEnv * bassFast,
-    events: ev,
-    sync,
-  };
+  for (const e of drumTrack.recent(t, params.maxEvents)) sync += Math.min(e.low, 1.5) * eventEnvelope(t - e.t, params.drumAttack, params.drumTau);
+  return sync;
 }

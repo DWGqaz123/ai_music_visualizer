@@ -1,21 +1,20 @@
-// WebGPU version of src/render/Scene.js: WebGPURenderer + TSL post-processing
-// (scene pass -> bloom, added back on top like UnrealBloomPass).
+// WebGPURenderer, camera with orbit controls, and TSL post-processing (scene pass -> bloom, added
+// back on top) with a master exposure.
 
 import * as THREE from 'three/webgpu';
-import { pass } from 'three/tsl';
+import { pass, uniform } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { uniform } from 'three/tsl';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export class SceneGPU {
-  // view: { position, target } of the camera (default: the WebGL2 baseline view)
-  constructor(container, view = { position: [0, 1.5, 5.0], target: [0, 0, 0] }) {
+  // view: { position, target, autoRotate? } of the camera
+  constructor(container, view) {
     this.view = view;
     this.renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', requiredLimits: { maxStorageBuffersInVertexStage: 2 } });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    // The WebGL2 version clears with 0x020206 interpreted as *linear* and then sRGB-encodes the
-    // output, which gives the blue-grey (22, 22, 42) background the student approved; match it.
+    // 0x020206 as *linear*, sRGB-encoded on output: the blue-grey (22, 22, 42) background the
+    // student approved
     this.renderer.setClearColor(new THREE.Color().setRGB(2 / 255, 2 / 255, 6 / 255, THREE.LinearSRGBColorSpace), 1);
     container.appendChild(this.renderer.domElement);
 
@@ -24,11 +23,10 @@ export class SceneGPU {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.resetView();
     this.controls.enableDamping = true;
-    this.controls.autoRotate = view.autoRotate ?? true; // the garden keeps a fixed view (its drum disc faces the camera)
+    this.controls.autoRotate = view.autoRotate ?? true;
     this.controls.autoRotateSpeed = 0.25;
 
-    // Visually equivalent to the WebGL2 UnrealBloomPass(strength 0.7, radius 0.5, threshold 0.05):
-    // the TSL bloom node needs 3x the strength (measured: screenshots then match to ~0.01/255).
+    // bloom(strength 2.1, radius 0.5, threshold 0.05); strength is live (tuning panel)
     this.post = new THREE.RenderPipeline(this.renderer);
     const scenePass = pass(this.scene, this.camera);
     const color = scenePass.getTextureNode('output');
@@ -43,7 +41,8 @@ export class SceneGPU {
     await this.renderer.init();
   }
 
-  // world size of a point that the WebGL2 version drew as `pointSize * pixelRatio * 4 / depth` device px
+  // world sprite size per unit point size (a point of `pointSize` is pointSize * pixelRatio * 4 / depth
+  // device px)
   pointSizeK(pointSize) {
     return (pointSize * 8 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / window.innerHeight;
   }

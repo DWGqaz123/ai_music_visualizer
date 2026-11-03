@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BeatGrid } from '../src/data/BeatGrid.js';
 import { EventTrack, eventEnvelope } from '../src/data/EventTrack.js';
 import { FeatureSampler } from '../src/data/FeatureSampler.js';
-import { computeFrame } from '../src/sim/frameState.js';
+import { drumSync } from '../src/sim/frameState.js';
 import { DEFAULT_PARAMS } from '../src/sim/params.js';
 
 const FEAT = new URL('../../songs/stop-this-flame/features/', import.meta.url);
@@ -65,37 +65,23 @@ describe('BeatGrid', () => {
   });
 });
 
-describe('computeFrame on real Stop This Flame data', () => {
-  const { sampler, events } = loadReal();
-  const ctx = {
-    sampler,
-    beats: new BeatGrid(events.beats.beats),
-    drumTrack: new EventTrack(events.onsets.drums, { minStrength: DEFAULT_PARAMS.drumMinStrength }),
-    params: DEFAULT_PARAMS,
-    bassPitchMedian: 40,
-  };
+describe('HUD sync box (drumSync) on real Stop This Flame data', () => {
+  const { events } = loadReal();
+  const drumTrack = new EventTrack(events.onsets.drums, { minStrength: DEFAULT_PARAMS.drumMinStrength });
+  const sync = (t) => drumSync(t, drumTrack, DEFAULT_PARAMS);
 
   it('is a pure function of t (seek / pause safe)', () => {
-    const a = computeFrame(37.123, ctx);
-    computeFrame(5, ctx);
-    computeFrame(59, ctx);
-    expect(computeFrame(37.123, ctx)).toEqual(a);
+    const a = sync(37.123);
+    sync(5);
+    sync(59);
+    expect(sync(37.123)).toBe(a);
   });
 
-  it('has no drum response before the drums enter, and one right after an event', () => {
-    expect(computeFrame(5, ctx).sync).toBe(0);
-    const ev = ctx.drumTrack.events.find((e) => e.t > 30 && e.low > 0.5);
-    expect(computeFrame(ev.t - 0.001, ctx).sync).toBeLessThan(computeFrame(ev.t + 0.02, ctx).sync);
+  it('is dark before the drums enter, and lights right after an event', () => {
+    expect(sync(5)).toBe(0);
+    const ev = drumTrack.events.find((e) => e.t > 30 && e.low > 0.5);
+    expect(sync(ev.t - 0.001)).toBeLessThan(sync(ev.t + 0.02));
     // within one 60 fps frame of the event the envelope is already at its peak region
-    expect(computeFrame(ev.t + 1 / 60, ctx).sync).toBeGreaterThan(0.4 * ev.low);
-  });
-
-  it('breathing scale stays in range and the core is silent in the intro', () => {
-    for (let t = 0; t < 60; t += 0.37) {
-      const f = computeFrame(t, ctx);
-      expect(f.coreScale).toBeGreaterThanOrEqual(1);
-      expect(f.coreScale).toBeLessThan(1 + DEFAULT_PARAMS.breathA0 * (1 + DEFAULT_PARAMS.breathM) + 1e-6);
-    }
-    expect(computeFrame(4, ctx).coreLevel).toBe(0);
+    expect(sync(ev.t + 1 / 60)).toBeGreaterThan(0.4 * ev.low);
   });
 });

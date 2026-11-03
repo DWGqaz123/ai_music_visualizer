@@ -206,14 +206,6 @@ def bass_spectrum(ch, sid, y, sr, hop, cfg, gate_db, resolved):
                unit="0-1", midi=[lo, lo + cfg["bandSemis"]], dbRange=[floor, ceil])
 
 
-def fm_phase(ch, sid, centroid, dt, cfg, resolved):
-    """FM orbit phase phi[m] = sum 2*pi*(f0 + df*centroid[m])*dt, accumulated offline."""
-    f = cfg["f0Hz"] + cfg["deltaHz"] * centroid
-    phi = np.cumsum(2 * np.pi * f * dt)
-    resolved["fm"] = cfg
-    ch.add(sid, "fm_phase", phi, unit="rad (unwrapped)", f0Hz=cfg["f0Hz"], deltaHz=cfg["deltaHz"])
-
-
 def piece_levels(ch, sid, song_id, stem, sr, hop, n_fft, gate_db):
     """Sub-stem (e.g. DrumSep kick/snare/hh) level + fast envelope, named <piece>_level etc."""
     dt = hop / sr
@@ -265,9 +257,6 @@ def main(song_id: str) -> None:
         if "spectrum" in stem:
             print(f"[{sid}] spectrum")
             bass_spectrum(ch, sid, y, sr, hop, stem["spectrum"], gate_db, resolved)
-        if "fm" in stem:
-            cent = ch.data[next(m["index"] for m in ch.meta if m["stem"] == sid and m["name"] == "centroid")]
-            fm_phase(ch, sid, cent, hop / sr, stem["fm"], resolved)
         if "pieces" in stem:
             print(f"[{sid}] pieces")
             resolved["pieces"] = piece_levels(ch, sid, song_id, stem, sr, hop, n_fft, gate_db)

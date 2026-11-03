@@ -322,3 +322,121 @@ viewer can tune brightness by hand. (Student also raised the density power to 0.
 - Student: the panel should cover the whole image, not only the drums. Added a master exposure on the final image
   (SceneGPU), brightness uniforms for the mountain, record, ball, vocal ring and piano particles (their existing
   exposure); the panel now has sections 整体 / 各元素 / 鼓件. Checked in headless Chrome.
+
+**Student decided:** add a polished song switcher to the garden page.
+
+**AI (Claude Code) did**
+- `config/songs.json` (song index: title, artist, version, year, BPM, duration, two accent colours) and
+  `web/src/ui/SongSwitcher.js`: a frosted pill at the top centre with the current song and a spinning mini vinyl
+  (CSS, in the song's colours; no cover art since the repo is public); it opens a list of song cards with year /
+  BPM / duration and a "now playing" indicator. Choosing a song fades the screen out and reloads with ?song=; the
+  page fades in once the scene runs. Narrow screens: the pill moves to the left. Checked in headless Chrome
+  (desktop and 390 px wide), switching loads the other song.
+
+**Student decided:** a song change animation: the ball jumps, bounces forward, falls, and lands exactly on the
+centre of the next song's island.
+
+**AI (Claude Code) did**
+- `web/src/garden/transition.js` (pure poses, tested): leave = ballistic jump forward and down with the camera
+  following part of the way, stems fade out, screen fades; arrive (`?arrive=1`) = camera comes down with the ball
+  falling from rest, landing on the summit exactly when the camera is home, two restitution bounces, record flash.
+  Same gravity in both halves. The animation clock advances at most 1/30 s per frame so the shader-compile stall
+  on a new page does not skip the arrival. Checked frame by frame in headless Chrome; 47 tests pass.
+
+**Student decided:** change songs in the same page (no reload) with one continuous fall; play a compressed mix and
+load single stems only when needed, keeping solo / mute possible later.
+
+**AI (Claude Code) did**
+- `analysis/export.py`: mix.m4a and <stem>.m4a (AAC 192k), each decoded again and cross-correlated with its source
+  (lag must be 0 samples). Measured in Chrome first: AAC 0 samples, Opus/WebM 22, so AAC.
+- `web/src/audio/SongPlayer.js`: plays the mix; `setStem(id, {solo, mute})` downloads only the stems that must be
+  heard and crossfades (30 ms) at one scheduled audio-clock time; master volume; `dispose()` (stops, aborts
+  downloads, releases buffers). StemPlayer kept for the other pages.
+- `main-garden.js` split into built-once (scene, materials, particle simulation from the piano stem alone, so the
+  same for every song) and per-song (`loadSong` / `dispose`); Controls.setPlayer, TunePanel.dispose; the switcher
+  calls back instead of reloading; back / forward buttons change songs in place.
+- `transition.js` rewritten as `SongFall` (stepped): jump, fall at capped speed while the next song loads, swap the
+  island once the old one is out of view, land on the summit centre; camera on a spring while leaving and on a
+  planned braking curve (cubic Hermite) on arrival (fixes an overshoot found in the timeline). `FallStreaks`.
+- Checked: 49 tests; headless Chrome frame sheet of the switch; the new song starts at the landing; stems solo /
+  mute; JS heap flat over 8 switches (47-52 MB); seek check PASS (PSNR >= 53.7 dB).
+
+**Student decided:** the islands are a staircase towards the viewer, not on one vertical line: the ball bounces
+straight forward and falls onto the next island in front and below; the view is closer than usual while falling
+and pulls back to the usual view as the ball lands.
+
+**AI (Claude Code) did**
+- `SongFall`: forward travel of one `step` (2.6) along the camera's level view direction (eased, never back), the
+  next island placed under the ball at that step; camera distance eases to 0.55x while leaving and back to 1x on
+  the arrival (timed with the landing); streaks follow the camera target. Tests updated (50 pass); frame sheet in
+  headless Chrome; the camera ends exactly at the usual view.
+- Student: streaks off for now (switch `streaks` in TRANSITION); the camera pulls back only after the landing and
+  takes 1 s (`pullBack`), so the view is fully back 1 s into the new song. Tests updated (50 pass).
+
+**Student decided:** per-stem mute on the page.
+
+**AI (Claude Code) did**
+- `web/src/ui/StemMixer.js` + styles: a strip of chips above the transport bar (one per stem of the current song,
+  colour dot = the element showing it), click = mute / unmute through `SongPlayer.setStem`, pulsing dot while the
+  stems download, "恢复全部"; mutes carry over to the next song by stem id. Checked in headless Chrome: muting
+  vocals plays bass+drums+piano+other, adding drums drops it, the next song keeps both muted, reset goes back to
+  the mix; phone width wraps.
+
+**Student decided:** the picture follows the mutes; double-click a stem to solo it, double-click again to end.
+
+**AI (Claude Code) did**
+- `SongPlayer.setStems` (several changes, one load and one crossfade) and `audible(id)` (follows the applied
+  state). StemMixer: click waits 250 ms for a possible double-click; solo is exclusive and unmutes the stem;
+  soloed / silent chip styles; mutes and solo carry over to the next song.
+- main-garden: elements of stems not heard fade (0.25 s) to a 6 % ghost (bass mountain, drum beams, piano rings,
+  vocal ring), multiplied with the tuning sliders; the ball ignores kicks while the drums are not heard.
+  Checked in headless Chrome (mute vocals, solo piano, solo drums, end solo keeps the vocals muted, reset).
+- Student: no half-transparent ghost; a muted stem's element should simply rest, like the stem being silent.
+  Replaced the fade with a gated view of the data: features of stems not heard read 0, the piano gets no notes,
+  the drums drop no beams, the summit under the ball is flat; brightness unchanged. Checked in headless Chrome
+  (solo piano: mountain down, no beams, vocal ring still, ball back on the summit).
+
+**Student decided:** the HUD (top left) can be hidden; the ball does not spin while falling, only after it lands.
+
+**AI (Claude Code) did**
+- Hud: × button at its bottom-right corner (the top edge sits under the song switcher on mid-size screens; found
+  by the click test) and a small 「监控」 button to bring it back (under the switcher on phones); H still toggles;
+  remembered in this browser. All three pages get it.
+- SummitBallView.spinOffset: the angle is frozen during the fall and the spin resumes from it at the landing
+  (continuous, driven by the new song's time). Checked in headless Chrome.
+
+**Student decided:** the song title and the stem chips change only when the ball lands, with a 3D carousel turn
+(the previous one turns up and away).
+
+**AI (Claude Code) did**
+- SongSwitcher.setCurrent(id, {animate}) and StemMixer.setPlayer(player, {animate}): the old face is kept above the
+  new one and both run CSS keyframes (perspective, rotateX +-80 deg, 0.45 / 0.55 s; chips staggered 35 ms; reduced
+  motion: no turn). StemMixer.carry() applies the carried mutes / solo at the island swap so the stems load during
+  the fall; chips are disabled while falling. Checked: UI stays on the old song until the landing; frames of the
+  turn captured by holding the animations at 150 / 330 / 560 ms.
+- Student: switch the title and chips halfway down (at the island swap), and nothing of the new song may show
+  before the turn (the first version put the new content in at once and turned both). Now two steps: the old face
+  turns away in place, then the new one is put in and turns in; the URL changes with the new title. Checked with a
+  per-frame log in headless Chrome: old turns away at 1.93 s, new title + URL at 2.42 s, new chips at 2.52 s,
+  landing ~2.6 s.
+- Student: a hitch in the fall at the page change. Per-frame log in headless Chrome: at the swap frame the ball
+  moved on but the camera stood still for one frame (the arrival curve started at that frame, progress 0), so
+  the ball jumped 0.165 down on screen. Fix: the curve starts from the previous frame. New test (second
+  difference of the ball's screen height across the swap < 0.02; the old code gives 0.175). 51 tests pass.
+
+**Student decided:** remove code of abandoned designs and debugging, keep the brightness tuning; delete the old
+two pages, the MPM sandbox and the Demucs script (asked and confirmed).
+
+**AI (Claude Code) did**
+- Module graph of the entries to find what only the old pages used; deleted index.html / webgpu.html, main.js,
+  main-webgpu.js, render/*, sim/ParticleSim.js, sim/glsl.js, webgpu/DrumDotsGPU.js, audio/StemPlayer.js, their tests
+  (drumdots, player, e2e, compare-backends, frames), sandbox/mpm.*, mpm-bench / mpm-stress, the MPM task doc,
+  analysis/separate.py; root index.html now redirects to garden.html; vite config builds the garden only.
+- Shared modules cut to the garden: ParticleSimGPU / tslCommon only the piano rings (no core, curl noise, kick
+  coupling, per-stem roles), layout.buildRingLayout, params without core / drum-dot settings (`drums` table),
+  frameState.drumSync for the HUD sync box (sync_check.py measures that box).
+- Garden debug code: ?cam=bob, Z-N drum keys + console.log, unused kick.maxStrength, stale comments, ball-stats /
+  garden-activity scripts. Analysis: fm_phase feature and config `fm` / `share`; features regenerated.
+- Checked: 37 tests; seek check PASS; screenshots before / after at the same times differ only in the piano ring
+  particles (0.06-0.18 % of pixels; the ring layout no longer draws the old per-particle seed); song change, solo
+  and root redirect in headless Chrome without errors. README updated; HANDOFF marked as historical.

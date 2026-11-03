@@ -141,3 +141,546 @@ body {
   color: var(--muted);
   text-align: right;
 }
+
+/* ---------- song switcher ---------- */
+.sw-fade {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  z-index: 20;
+}
+
+.sw-fade.clear {
+  opacity: 0;
+}
+
+.sw {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  max-width: calc(100vw - 32px);
+}
+
+.sw-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(14, 14, 24, 0.55);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  color: var(--fg);
+  cursor: pointer;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.sw.busy {
+  pointer-events: none;
+  opacity: 0.6;
+  transition: opacity 0.3s;
+}
+
+.sw-pill {
+  position: relative;
+  perspective: 500px;
+}
+
+.sw-face {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  transform-style: preserve-3d;
+  transform-origin: 50% 50% -16px;
+}
+
+/* the previous song's face turning away in place; the new one is put in afterwards */
+.sw-face.carousel-out {
+  animation: carousel-out 0.45s cubic-bezier(0.5, 0, 0.75, 0) both;
+}
+
+.sw-face.carousel-in {
+  animation: carousel-in 0.55s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+}
+
+/* 3D carousel: the old face turns up and away, the new one comes up from below */
+@keyframes carousel-out {
+  from { transform: none; opacity: 1; }
+  to { transform: translateY(-70%) rotateX(80deg); opacity: 0; }
+}
+
+@keyframes carousel-in {
+  from { transform: translateY(70%) rotateX(-80deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sw-face.carousel-out,
+  .sw-face.carousel-in,
+  .mixer-face.carousel-out > *,
+  .mixer-face.carousel-in > * {
+    animation: none;
+  }
+}
+
+.sw-pill:hover,
+.sw.open .sw-pill {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(20, 20, 34, 0.7);
+}
+
+.sw-now {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.sw-now .sw-title,
+.sw-info .sw-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.sw-now .sw-artist {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.sw-chev {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.25s ease;
+}
+
+.sw.open .sw-chev {
+  transform: rotate(180deg);
+}
+
+/* mini vinyl in the song's colours */
+.sw-vinyl {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 3px),
+    conic-gradient(from 30deg, #0b0b12, #1c1c2a 20%, #0b0b12 45%, #1c1c2a 70%, #0b0b12);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 14px -2px var(--c1);
+}
+
+.sw-label {
+  position: absolute;
+  inset: 32%;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--c1), var(--c2));
+}
+
+.sw-label::after {
+  content: '';
+  position: absolute;
+  inset: 40%;
+  border-radius: 50%;
+  background: #05050a;
+}
+
+.sw-vinyl.spin {
+  animation: sw-spin 4s linear infinite;
+}
+
+@keyframes sw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* list */
+.sw-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  width: min(380px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: rgba(12, 12, 22, 0.72);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -6px) scale(0.98);
+  transform-origin: top center;
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s 0.2s;
+}
+
+.sw.open .sw-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0) scale(1);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.sw-head {
+  padding: 6px 10px 8px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sw-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.18s;
+}
+
+.sw-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sw-item.is-current {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c1) 16%, transparent), color-mix(in srgb, var(--c2) 10%, transparent));
+  cursor: default;
+}
+
+.sw-item .sw-vinyl {
+  width: 44px;
+  height: 44px;
+}
+
+.sw-num {
+  width: 18px;
+  flex: none;
+  font: 11px ui-monospace, Menlo, monospace;
+  color: var(--muted);
+}
+
+.sw-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sw-meta {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sw-tags {
+  display: flex;
+  gap: 6px;
+}
+
+.sw-tags span {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
+  font: 10px ui-monospace, Menlo, monospace;
+  color: #b8b8c8;
+}
+
+/* "now playing" bars */
+.sw-eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  flex: none;
+}
+
+.sw-eq i {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--c1);
+  transform-origin: bottom;
+  animation: sw-eq 0.9s ease-in-out infinite;
+}
+
+.sw-eq i:nth-child(2) {
+  animation-delay: -0.3s;
+  background: color-mix(in srgb, var(--c1) 50%, var(--c2));
+}
+
+.sw-eq i:nth-child(3) {
+  animation-delay: -0.6s;
+  background: var(--c2);
+}
+
+@keyframes sw-eq {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sw-vinyl.spin,
+  .sw-eq i {
+    animation: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .sw {
+    left: 16px;
+    transform: none;
+    max-width: calc(100vw - 110px);
+  }
+
+  .sw-menu {
+    left: 0;
+    transform: translate(0, -6px) scale(0.98);
+    transform-origin: top left;
+  }
+
+  .sw.open .sw-menu {
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+/* ---------- stem mute strip ---------- */
+.mixer {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 74px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  font: 12px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  pointer-events: none;
+}
+
+.mixer > * {
+  pointer-events: auto;
+}
+
+.mixer-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  perspective: 700px;
+}
+
+.mixer-face {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  transform-style: preserve-3d;
+}
+
+/* the previous song's row turning away; the new one is put in afterwards */
+.mixer-face.carousel-out,
+.mixer.turning .mixer-face {
+  pointer-events: none;
+}
+
+.mixer-face.carousel-out > *,
+.mixer-face.carousel-in > * {
+  animation: carousel-out 0.45s cubic-bezier(0.5, 0, 0.75, 0) both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+  transform-origin: 50% 50% -14px;
+}
+
+.mixer-face.carousel-in > * {
+  animation-name: carousel-in;
+  animation-duration: 0.55s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.25, 1);
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+
+.mixer.busy .mixer-face {
+  pointer-events: none;
+}
+
+.mixer-head {
+  margin-right: 2px;
+  line-height: 28px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.mixer-chip,
+.mixer-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(14, 14, 24, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  transition: opacity 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.mixer-chip:hover,
+.mixer-reset:hover {
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.mixer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 8px var(--c);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.mixer-chip.muted {
+  opacity: 0.5;
+  background: rgba(14, 14, 24, 0.35);
+}
+
+.mixer-chip.muted span {
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.5);
+}
+
+.mixer-chip.muted .mixer-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--c);
+}
+
+.mixer-chip.loading .mixer-dot {
+  animation: mixer-pulse 0.8s ease-in-out infinite;
+}
+
+@keyframes mixer-pulse {
+  50% { transform: scale(0.5); opacity: 0.4; }
+}
+
+.mixer-reset {
+  padding-left: 11px;
+  color: var(--muted);
+}
+
+.mixer-reset[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mixer-chip.loading .mixer-dot {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+.mixer-solo {
+  display: none;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--c);
+  color: #0b0b12;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.mixer-chip.soloed {
+  border-color: var(--c);
+  background: color-mix(in srgb, var(--c) 18%, rgba(14, 14, 24, 0.6));
+  box-shadow: 0 0 14px -4px var(--c);
+}
+
+.mixer-chip.soloed .mixer-solo {
+  display: inline-block;
+}
+
+.mixer-chip.silent {
+  opacity: 0.4;
+}
+
+.mixer-chip.silent .mixer-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--c);
+}
+
+/* ---------- HUD close / open ---------- */
+.hud-close,
+.hud-open {
+  position: fixed;
+  z-index: 5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(14, 14, 24, 0.6);
+  color: var(--muted);
+  cursor: pointer;
+  font: 12px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.hud-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.hud-open {
+  left: 16px;
+  top: 16px;
+  padding: 5px 11px;
+  border-radius: 999px;
+}
+
+.hud-close:hover,
+.hud-open:hover {
+  color: var(--fg);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.hud-close[hidden],
+.hud-open[hidden] {
+  display: none;
+}
+
+/* narrow screens: the song switcher sits top left, the HUD button goes under it */
+@media (max-width: 560px) {
+  .hud-open {
+    top: 66px;
+  }
+}

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { EventTrack } from '../src/data/EventTrack.js';
 import { DEFAULT_PARAMS } from '../src/sim/params.js';
 import {
-  BeamTrack, GARDEN, SummitBall, bandAt, densityDim, barPos, beamSpots, beamsAt, cameraBob, kickImpulse, kickPeakTime, mountainColumns,
+  BeamTrack, GARDEN, SummitBall, bandAt, densityDim, barPos, beamSpots, beamsAt, kickImpulse, kickPeakTime, mountainColumns,
   mountainFrame, recordFrame,
 } from '../src/garden/gardenState.js';
 
@@ -82,7 +82,7 @@ describe('summit ball', () => {
   });
 });
 
-const DEFAULT_MIN = Object.fromEntries(Object.entries(DEFAULT_PARAMS.drumDots.pieces).map(([p, v]) => [p, v.minStrength]));
+const DEFAULT_MIN = Object.fromEntries(Object.entries(DEFAULT_PARAMS.drums).map(([p, v]) => [p, v.minStrength]));
 
 describe('drum beams', () => {
   const K = GARDEN.drums.kick;
@@ -206,13 +206,6 @@ describe('drum beams', () => {
     expect(r[3]).toEqual(r[0]);
     expect(r[4]).toEqual(r[1]);
     expect(r[0].beams.length).toBeGreaterThan(0);
-  });
-
-  it('camera bob is locked to the beat grid', () => {
-    const c = GARDEN.camera;
-    expect(cameraBob(0).cam).toBeCloseTo(0);
-    expect(cameraBob(c.bob.beats / 4).cam).toBeCloseTo(c.bob.cam);
-    expect(cameraBob(c.bob.beats).cam).toBeCloseTo(0);
   });
 
   it('kick throws the resting ball, capped', () => {

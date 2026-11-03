@@ -4,7 +4,7 @@
 //   piano  -> the existing 3-ring disc (particles), floating around the mountain
 //   record -> base disc, rotation locked to the beat grid
 //   drums  -> beams of light falling from the sky round the record, landing on a plane just below it
-//             with a ripple; thickness / colour / texture per drum piece, runs of hits in a row (one track of 16 slots per piece, one turn = one bar)
+//             with a ripple; thickness / colour / texture per drum piece, runs of hits in a row
 
 import { eventEnvelope } from '../data/EventTrack.js';
 
@@ -58,7 +58,7 @@ export const GARDEN = {
     pitchLift: 0.012, // ring height per semitone from the median vocal pitch
     color: [0.72, 0.58, 1.0], // light purple
   },
-  // drum disc (start values, tuned by eye). Times in s, lengths in world units.
+  // drums (tuned by eye). Times in s, lengths in world units.
   drums: {
     // Every drum hit is a beam of light falling from the sky (y = `sky`) at `fallSpeed`, timed to land
     // exactly at the hit on an invisible plane `drop` below the record's underside (so it starts falling
@@ -100,7 +100,6 @@ export const GARDEN = {
     // damper) hit by the kick: width x (1 + throb x h(tau) / h_max), h(tau) = e^(-zeta w tau) sin(w_d tau),
     // w = 2 pi f, w_d = w sqrt(1 - zeta^2)
     kick: {
-      maxStrength: 1.5,
       freq: 8, // Hz: first maximum ~27 ms after the hit
       zeta: 0.25, // damping ratio: 2-3 rebounds, settled in ~0.4 s
       throb: 0.6,
@@ -108,10 +107,9 @@ export const GARDEN = {
       ballImpulseMax: 1.5,
     },
   },
-  // `bob` = the optional alternative: camera height drifts up and down, locked to the beat (period in beats)
   // the original view (above the record, looking slightly down on the garden), pulled back ~1.35x so
   // the beams on the sides are in the frame
-  camera: { position: [0, 2.4, 6.6], target: [0, 0.4, 0], bob: { beats: 32, cam: 0.8, target: 0.35 } },
+  camera: { position: [0, 2.4, 6.6], target: [0, 0.4, 0] },
 };
 
 function hash01(a, b) {
@@ -269,12 +267,6 @@ export function kickPeakTime(k = GARDEN.drums.kick) {
   const w = 2 * Math.PI * k.freq;
   const wd = w * Math.sqrt(1 - k.zeta * k.zeta);
   return Math.atan2(wd, k.zeta * w) / wd;
-}
-
-// optional camera bob: height offsets of camera and target, locked to the beat grid
-export function cameraBob(beatPos, c = GARDEN.camera) {
-  const s = Math.sin((2 * Math.PI * beatPos) / c.bob.beats);
-  return { cam: c.bob.cam * s, target: c.bob.target * s };
 }
 
 // continuous bar count from the downbeat list (bar i starts at downbeats[i]; extrapolated
