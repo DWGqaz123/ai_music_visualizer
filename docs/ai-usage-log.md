@@ -440,3 +440,6 @@ two pages, the MPM sandbox and the Demucs script (asked and confirmed).
 - Checked: 37 tests; seek check PASS; screenshots before / after at the same times differ only in the piano ring
   particles (0.06-0.18 % of pixels; the ring layout no longer draws the old per-particle seed); song change, solo
   and root redirect in headless Chrome without errors. README updated; HANDOFF marked as historical.
+- Bug (student): with the bass muted the ball sank into the mountain. The ball's ground returned 0, but the
+  columns keep their rest height when silent; it now uses level 0 per band, i.e. the same rest height the mountain
+  shows. Checked in headless Chrome: ball bottom never below the summit top (0.305) after muting.

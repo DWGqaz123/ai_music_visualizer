@@ -73,13 +73,14 @@ async function loadSong(id, ctx, mountain) {
   // summit ball: the ground under it is the highest of the central columns
   const summitCols = mountain.cols.filter((c) => Math.hypot(c.x, c.z) <= GARDEN.ball.footprint);
   const bandLv = new Float32Array(bands);
+  // (bass not heard: the columns stand at their rest height, as the mountain shows them)
   const summitHeight = (t) => {
-    if (!player.audible('bass')) return 0; // bass not heard: the summit is flat
+    const heard = player.audible('bass');
     let h = 0;
     for (const c of summitCols) {
       const i = Math.min(bands - 2, Math.floor(c.band));
-      bandLv[i] = sampler.sample('bass', `spec_${i}`, t);
-      bandLv[i + 1] = sampler.sample('bass', `spec_${i + 1}`, t);
+      bandLv[i] = heard ? sampler.sample('bass', `spec_${i}`, t) : 0;
+      bandLv[i + 1] = heard ? sampler.sample('bass', `spec_${i + 1}`, t) : 0;
       h = Math.max(h, columnHeight(c, bandAt(bandLv, c.band)));
     }
     return h;
