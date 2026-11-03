@@ -59,8 +59,8 @@ export class SongSwitcher {
         <span class="sw-now"><span class="sw-title">${esc(cur.title)}</span><span class="sw-artist">${esc(cur.artist)}</span></span></span>
         <svg class="sw-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      <div class="sw-menu" role="listbox" aria-label="选择歌曲">
-        <div class="sw-head">曲目 · ${songs.length}</div>
+      <div class="sw-menu" role="listbox" aria-label="Choose a song">
+        <div class="sw-head">Tracks · ${songs.length}</div>
         ${songs
           .map(
             (s, i) => `
@@ -72,7 +72,7 @@ export class SongSwitcher {
               <span class="sw-meta">${esc(s.artist)}${s.version ? ` · ${esc(s.version)}` : ''}</span>
               <span class="sw-tags">${s.year ? `<span>${s.year}</span>` : ''}${s.bpm ? `<span>${s.bpm} BPM</span>` : ''}${s.duration ? `<span>${fmt(s.duration)}</span>` : ''}</span>
             </span>
-            ${s.id === this.current ? '<span class="sw-eq" aria-label="正在播放"><i></i><i></i><i></i></span>' : ''}
+            ${s.id === this.current ? '<span class="sw-eq" aria-label="Now playing"><i></i><i></i><i></i></span>' : ''}
           </button>`,
           )
           .join('')}

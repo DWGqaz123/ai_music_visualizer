@@ -3,7 +3,8 @@
 //   double-click: solo the stem (only it is heard); double-click again ends the solo
 // A click waits DOUBLE_MS to make sure it is not the first half of a double-click. The player plays
 // the mix until something changes, then downloads the stems it needs (the chip's dot pulses
-// meanwhile) and crossfades to them. "恢复全部" clears mutes and solo. Mutes and the solo carry over
+// meanwhile) and crossfades to them. "Unmute all" clears mutes and solo; while nothing is changed
+// "Mute all" mutes every stem in its place. Mutes and the solo carry over
 // to the next song by stem id (muting vocals stays a karaoke mode across songs): carry() applies them to
 // the next player as soon as it exists, setPlayer() shows its chips (with a 3D carousel turn: the old
 // row turns up and away, the new one comes up from below, chip by chip).
@@ -19,8 +20,8 @@ export class StemMixer {
     this.root = document.createElement('div');
     this.root.className = 'mixer';
     this.root.setAttribute('role', 'group');
-    this.root.setAttribute('aria-label', '音轨：单击静音，双击独奏');
-    this.root.innerHTML = '<span class="mixer-head">音轨</span><div class="mixer-stage"></div>';
+    this.root.setAttribute('aria-label', 'Stems: click to mute, double-click to solo');
+    this.root.innerHTML = '<span class="mixer-head">Stems</span><div class="mixer-stage"></div>';
     this.stage = this.root.querySelector('.mixer-stage');
     container.appendChild(this.root);
     this.player = null;
@@ -69,10 +70,10 @@ export class StemMixer {
     face.innerHTML = `${ids
       .map((id, i) => {
         const s = this.stems[id] ?? { label: id, color: '#888' };
-        return `<button class="mixer-chip" data-id="${id}" style="--c:${s.color};--i:${i}" aria-pressed="false" title="单击静音，双击独奏">
-          <i class="mixer-dot"></i><span>${s.label}</span><b class="mixer-solo">独奏</b></button>`;
+        return `<button class="mixer-chip" data-id="${id}" style="--c:${s.color};--i:${i}" aria-pressed="false" title="Click: mute · Double-click: solo">
+          <i class="mixer-dot"></i><span>${s.label}</span><b class="mixer-solo">Solo</b></button>`;
       })
-      .join('')}<button class="mixer-reset" style="--i:${ids.length}" hidden>恢复全部</button>`;
+      .join('')}<button class="mixer-reset" style="--i:${ids.length}" hidden>Unmute all</button><button class="mixer-reset mixer-muteall" style="--i:${ids.length}" hidden>Mute all</button>`;
     for (const chip of face.querySelectorAll('.mixer-chip')) {
       let timer = null;
       chip.addEventListener('click', () => {
@@ -84,7 +85,8 @@ export class StemMixer {
         this.toggleSolo(chip.dataset.id);
       });
     }
-    face.querySelector('.mixer-reset').addEventListener('click', () => this.reset());
+    face.querySelector('.mixer-reset:not(.mixer-muteall)').addEventListener('click', () => this.reset());
+    face.querySelector('.mixer-muteall').addEventListener('click', () => this.muteAll());
     if (animate) {
       face.classList.add('carousel-in');
       setTimeout(() => face.classList.remove('carousel-in'), 550 + ids.length * 35);
@@ -121,6 +123,17 @@ export class StemMixer {
     this.apply(changes, id);
   }
 
+  // mute every stem (silence; nothing to download)
+  muteAll() {
+    const changes = {};
+    for (const id of this.player.stemIds) {
+      this.muted.add(id);
+      changes[id] = { mute: true, solo: false };
+    }
+    this.solo = null;
+    this.apply(changes);
+  }
+
   reset() {
     const changes = {};
     for (const id of this.player.stemIds) if (this.muted.has(id) || this.solo === id) changes[id] = { mute: false, solo: false };
@@ -154,6 +167,9 @@ export class StemMixer {
       chip.classList.toggle('loading', (this.loadingIds.get(id) ?? 0) > 0);
       chip.setAttribute('aria-pressed', String(muted));
     }
-    this.face.querySelector('.mixer-reset').hidden = !(this.muted.size || this.solo);
+    // "Unmute all" while anything is muted or soloed, else "Mute all" in its place
+    const changed = !!this.solo || this.player.stemIds.some((id) => this.muted.has(id)); // this song's stems only
+    this.face.querySelector('.mixer-reset:not(.mixer-muteall)').hidden = !changed;
+    this.face.querySelector('.mixer-muteall').hidden = changed;
   }
 }

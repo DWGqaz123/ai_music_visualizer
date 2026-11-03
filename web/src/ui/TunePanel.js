@@ -1,7 +1,7 @@
 // Tuning panel: a small box of labelled sliders (top right), shown / hidden with T or its button.
 // Each item is a slider { key, label, min, max, step, value, auto?, onInput(v) } or a section heading
 // { section: 'title' }. `auto` is the computed
-// default; the value marks it and "自动" resets every slider to it. Values are remembered per
+// default; the value marks it and "Auto" resets every slider to it. Values are remembered per
 // `storageKey` in this browser (best effort: the page works without storage).
 
 function load(key) {
@@ -30,12 +30,12 @@ export class TunePanel {
 
     const toggle = document.createElement('button');
     toggle.className = 'tune-toggle';
-    toggle.textContent = '调节';
-    toggle.title = '亮度调节 (T)';
+    toggle.textContent = 'Tune';
+    toggle.title = 'Brightness (T)';
     const box = document.createElement('div');
     box.className = 'tune';
     box.hidden = !open;
-    box.innerHTML = `<div class="tune-head"><span>${title}</span><button class="tune-reset">自动</button></div>`;
+    box.innerHTML = `<div class="tune-head"><span>${title}</span><button class="tune-reset">Auto</button></div>`;
     this.rows = [];
     for (const s of items) {
       if (s.section) {
@@ -85,7 +85,7 @@ export class TunePanel {
     const r = this.rows.find((x) => x.s === s);
     r.input.value = v;
     const auto = s.auto ?? s.value;
-    r.val.textContent = v.toFixed(2) + (Math.abs(v - auto) < 1e-9 ? ' 自动' : '');
+    r.val.textContent = v.toFixed(2) + (Math.abs(v - auto) < 1e-9 ? ' auto' : '');
     this.values[s.key] = v;
     s.onInput(v);
     save(this.storageKey, this.values);

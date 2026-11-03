@@ -443,3 +443,18 @@ two pages, the MPM sandbox and the Demucs script (asked and confirmed).
 - Bug (student): with the bass muted the ball sank into the mountain. The ball's ground returned 0, but the
   columns keep their rest height when silent; it now uses level 0 per band, i.e. the same rest height the mountain
   shows. Checked in headless Chrome: ball bottom never below the summit top (0.305) after muting.
+
+**Student decided:** a 「静音全部」 button in the stem strip while every stem plays, opposite 「恢复全部」.
+
+**AI (Claude Code) did**
+- StemMixer.muteAll (every stem muted, solo cleared: silence, nothing to download); the two buttons share one
+  place; "anything changed" counts only the current song's stems (mutes carried from another song for stems this
+  song lacks do not count). Checked in headless Chrome: mute all -> silence, no beams, 5 muted chips; restore ->
+  mix; muting one stem shows 恢复全部.
+
+**Student decided:** all text on the page in English.
+
+**AI (Claude Code) did**
+- Translated the song switcher, stem strip, brightness panel and HUD buttons (and their aria labels / tooltips);
+  widened the panel's value column (English "auto" wrapped) and put the panel above the HUD button on phones.
+  Checked desktop and 390 px screenshots; no CJK text left in web/src.

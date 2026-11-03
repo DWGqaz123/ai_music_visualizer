@@ -21,12 +21,12 @@ export class Hud {
     this.closeBtn = document.createElement('button');
     this.closeBtn.className = 'hud-close';
     this.closeBtn.textContent = '×';
-    this.closeBtn.title = '隐藏监控 (H)';
-    this.closeBtn.setAttribute('aria-label', '隐藏监控');
+    this.closeBtn.title = 'Hide monitor (H)';
+    this.closeBtn.setAttribute('aria-label', 'Hide monitor');
     this.openBtn = document.createElement('button');
     this.openBtn.className = 'hud-open';
-    this.openBtn.textContent = '监控';
-    this.openBtn.title = '显示监控 (H)';
+    this.openBtn.textContent = 'Monitor';
+    this.openBtn.title = 'Show monitor (H)';
     container.append(this.closeBtn, this.openBtn);
     this.closeBtn.addEventListener('click', () => this.toggle());
     this.openBtn.addEventListener('click', () => this.toggle());

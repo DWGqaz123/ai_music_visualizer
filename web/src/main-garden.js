@@ -37,16 +37,16 @@ const DEFAULT_SONG = 'stop-this-flame';
 const songFromUrl = () => new URLSearchParams(location.search).get('song') ?? DEFAULT_SONG;
 const LAYERS = ['mountain', 'drums', 'piano', 'vocals', 'record', 'ball']; // keys 1..6
 const SEEK_JUMP = 0.1;
-const PIECE_LABEL = { kick: 'kick 红', snare: 'snare 黄', toms: 'toms 绿', hh: 'hh 青', ride: 'ride 紫', crash: 'crash 粉' };
+const PIECE_LABEL = { kick: 'Kick', snare: 'Snare', toms: 'Toms', hh: 'Hi-hat', ride: 'Ride', crash: 'Crash' };
 // stem chips of the mute strip: name and the colour of the element that shows the stem
 const STEM_UI = {
-  bass: { label: '贝斯', color: '#ff6b29' },
-  drums: { label: '鼓', color: '#8cd9ff' },
-  piano: { label: '钢琴', color: '#e6e6ff' },
-  vocals: { label: '人声', color: '#b894ff' },
-  strings: { label: '弦乐', color: '#7fe0b0' },
-  brass: { label: '铜管', color: '#ffd25e' },
-  other: { label: '其他', color: '#9999e6' },
+  bass: { label: 'Bass', color: '#ff6b29' },
+  drums: { label: 'Drums', color: '#8cd9ff' },
+  piano: { label: 'Piano', color: '#e6e6ff' },
+  vocals: { label: 'Vocals', color: '#b894ff' },
+  strings: { label: 'Strings', color: '#7fe0b0' },
+  brass: { label: 'Brass', color: '#ffd25e' },
+  other: { label: 'Other', color: '#9999e6' },
 };
 const MOUNTAIN_BANDS = 24; // bass spectrum bands (every song's config must match)
 const params = { ...DEFAULT_PARAMS, ...GARDEN.piano };
@@ -186,21 +186,21 @@ async function main() {
     tune?.dispose();
     const layer = (key, label, u, base = 1) => ({ key, label, min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (u.value = base * v) });
     tune = new TunePanel(app, {
-      title: '亮度调节',
+      title: 'Brightness',
       storageKey: `garden-tune:${S.id}`,
       open,
       sliders: [
-        { section: '整体' },
-        layer('exposure', '整体亮度', scene.exposure),
-        { key: 'bloom', label: '泛光 bloom', min: 0, max: 4, step: 0.05, value: 2.1, onInput: (v) => (scene.bloom.strength.value = v) },
-        { section: '各元素' },
-        layer('mountain', '贝斯山峰', mountain.gain),
-        layer('piano', '钢琴粒子', view.exposure, params.exposure),
-        layer('vocals', '人声圆环', vocal.gain),
-        layer('record', '唱片底座', record.gain),
-        layer('ball', '小球', ballView.gain),
-        layer('gain', '鼓光柱', beams.gain, GARDEN.drums.beams.gain),
-        { section: '鼓件（默认按鼓点密度自动）' },
+        { section: 'Overall' },
+        layer('exposure', 'Exposure', scene.exposure),
+        { key: 'bloom', label: 'Bloom', min: 0, max: 4, step: 0.05, value: 2.1, onInput: (v) => (scene.bloom.strength.value = v) },
+        { section: 'Elements' },
+        layer('mountain', 'Bass peaks', mountain.gain),
+        layer('piano', 'Piano rings', view.exposure, params.exposure),
+        layer('vocals', 'Vocal ring', vocal.gain),
+        layer('record', 'Record', record.gain),
+        layer('ball', 'Ball', ballView.gain),
+        layer('gain', 'Drum beams', beams.gain, GARDEN.drums.beams.gain),
+        { section: 'Drum pieces (auto: by hit density)' },
         ...BEAM_PIECES.map((p) => ({ key: p, label: PIECE_LABEL[p], min: 0, max: 1.5, step: 0.01, value: 1, auto: S.beamTrack.autoDim[p], onInput: (v) => S.beamTrack.setDim(p, v) })),
       ],
     });

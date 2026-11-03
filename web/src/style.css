@@ -85,9 +85,10 @@ body {
 
 .tune {
   position: fixed;
+  z-index: 6; /* above the HUD buttons */
   top: 56px;
   right: 16px;
-  width: min(300px, calc(100vw - 32px));
+  width: min(320px, calc(100vw - 32px));
   box-sizing: border-box;
   padding: 10px 14px;
   background: var(--panel);
@@ -127,7 +128,7 @@ body {
 
 .tune-row {
   display: grid;
-  grid-template-columns: 84px 1fr 64px;
+  grid-template-columns: 92px 1fr 76px;
   align-items: center;
   gap: 8px;
   padding: 3px 0;
@@ -140,6 +141,7 @@ body {
 .tune-val {
   color: var(--muted);
   text-align: right;
+  white-space: nowrap;
 }
 
 /* ---------- song switcher ---------- */
