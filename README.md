@@ -41,7 +41,7 @@ npx vite            # http://localhost:5322/
 Entries (branch `webgpu-mpm`):
 - `index.html` — WebGL2 version (also tagged `webgl2-baseline`, the fallback for the interim check)
 - `webgpu.html` — WebGPU / TSL port of the same scene (needs Chrome, Edge or Safari 26+)
-- `garden.html` — floating 3D garden (current visual direction; keys 1–6 = mountain / drums / piano / vocals / record / ball)
+- `garden.html` — floating 3D garden (current visual direction; `?cam=bob` = camera drifting with the beat; keys 1–6 = mountain / drums / piano / vocals / record / ball; Z X C V B N = kick / snare / hh / ride / crash / toms beams)
 - `sandbox/mpm.html` — standalone MLS-MPM liquid sandbox (K / S / R / H / G keys)
 
 Keys: space = play/pause, ←/→ = seek ±5 s, H = HUD, R = reset camera,
@@ -56,6 +56,8 @@ node test/e2e.mjs               # real Chrome: 3 pause/resume, 3 seeks (GPU stat
 node test/e2e.mjs http://localhost:5322/webgpu.html   # same checks on the WebGPU entry
 node test/frames.mjs 30.2 12 out  # burst screenshots while playing
 node test/compare-backends.mjs out 20.4 52.0   # WebGL2 vs WebGPU screenshots at the same times
+node test/garden-seek.mjs out      # garden: same picture after seeks from different positions
+node test/garden-record.mjs out 40 60   # garden: video of 0:40-1:00 (no audio)
 node test/mpm-bench.mjs out       # MPM sandbox: fps table for 32k-262k particles x 1/2/4 substeps
 node test/mpm-stress.mjs out      # MPM sandbox: maximum impulses, divergence and recovery
 ```

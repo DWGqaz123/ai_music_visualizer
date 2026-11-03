@@ -1,16 +1,19 @@
 // Floating garden entry point (garden.html): spectrum mountain (bass), record
-// base (beat), piano rings (particles, same as webgpu.html), 3D drum orbs,
-// offset vocal ring. Same data, audio, HUD and controls as the other entries.
+// base (beat), piano rings (particles, same as webgpu.html), vocal ring above the record; the
+// drums are beams of light falling round the record onto a plane just below it, with ripples. Same data, audio, HUD and controls as the other entries.
 
+import * as THREE from 'three/webgpu';
 import './style.css';
 import { StemPlayer } from './audio/StemPlayer.js';
 import { BeatGrid } from './data/BeatGrid.js';
 import { EventTrack } from './data/EventTrack.js';
 import { FeatureSampler } from './data/FeatureSampler.js';
 import { PianoTrack } from './data/PianoTrack.js';
-import { DrumOrbs, RecordBase, SpectrumMountain, SummitBallView, VocalRing } from './garden/GardenGPU.js';
-import { GARDEN, SummitBall, bandAt, columnHeight, orbPieces, recordFrame, vocalFrame } from './garden/gardenState.js';
-import { DrumDotTrack } from './render/DrumDots.js';
+import { BEAM_PIECES, Beams } from './garden/Beams.js';
+import { RecordBase, SpectrumMountain, SummitBallView, VocalRing } from './garden/GardenGPU.js';
+import {
+  BeamTrack, GARDEN, SummitBall, bandAt, barPos, cameraBob, columnHeight, recordFrame, vocalFrame,
+} from './garden/gardenState.js';
 import { computeFrame, computePiano } from './sim/frameState.js';
 import { buildLayout } from './sim/layout.js';
 import { DEFAULT_PARAMS } from './sim/params.js';
@@ -24,6 +27,8 @@ import { applyFrameUniforms, createUniforms } from './webgpu/tslCommon.js';
 const SONG = new URLSearchParams(location.search).get('song') ?? 'stop-this-flame';
 const LAYERS = ['mountain', 'drums', 'piano', 'vocals', 'record', 'ball']; // keys 1..6
 const SEEK_JUMP = 0.1;
+const CAMERA_BOB = new URLSearchParams(location.search).get('cam') === 'bob'; // alternative camera: ?cam=bob
+const PIECE_KEYS = { KeyZ: 'kick', KeyX: 'snare', KeyC: 'hh', KeyV: 'ride', KeyB: 'crash', KeyN: 'toms' }; // debug: one drum piece each
 
 function median(arr) {
   const s = Float32Array.from(arr).sort();
@@ -69,7 +74,6 @@ async function main() {
   const sim = new ParticleSimGPU(scene.renderer, buildLayout(stems, params.texSize), params, U, stems);
   const view = new ParticleViewGPU(sim, params);
   sim.setEnabled('piano', true);
-  scene.scene.add(view.sprites);
   const updateSize = () => (sim.view.sizeK.value = scene.pointSizeK(params.pointSize));
   updateSize();
   scene.onResize = updateSize;
@@ -90,25 +94,50 @@ async function main() {
     }
     return h;
   };
-  const ball = new SummitBall(summitHeight);
+  // drum pieces: one onset track each (thresholds from the drum table); key 2 = all, Z..N = one piece
+  const pieceTrack = (name) => new EventTrack(events.onsets[`drums/${name}`] ?? [], { minStrength: params.drumDots.pieces[name].minStrength });
+  const downbeats = events.beats.downbeats;
+  const kicks = pieceTrack('kick');
+  const beamTrack = new BeamTrack(Object.fromEntries(BEAM_PIECES.map((p) => [p, p === 'kick' ? kicks : pieceTrack(p)])));
+  const drumOn = { all: true, kick: true, snare: true, hh: true, ride: true, crash: true, toms: true };
+  const on = (piece) => drumOn.all && drumOn[piece];
+  const ball = new SummitBall(summitHeight, GARDEN.ball, { kicks });
   const ballView = new SummitBallView();
   const vocal = new VocalRing();
-  const pieces = orbPieces(params.drumDots);
-  const pieceOnsets = Object.fromEntries(Object.keys(pieces).map((name) => [name, events.onsets[`drums/${name}`] ?? []]));
-  const orbs = new DrumOrbs(new DrumDotTrack(pieceOnsets, pieces, params.drumDots), params.drumDots);
-  scene.scene.add(mountain.mesh, record.mesh, vocal.mesh, orbs.mesh, ballView.mesh);
+  const beams = new Beams();
+  // the pitch world above the record and the drum beams round and below it
+  const world = new THREE.Group();
+  world.add(mountain.mesh, record.mesh, vocal.mesh, ballView.mesh, view.sprites, beams.root);
+  scene.scene.add(world);
+  const syncDrums = () => {
+    beams.root.visible = drumOn.all;
+    ball.kicks = on('kick') ? kicks : null;
+  };
+  window.addEventListener('keydown', (e) => {
+    const p = PIECE_KEYS[e.code];
+    if (!p) return;
+    drumOn[p] = !drumOn[p];
+    syncDrums();
+    console.log(`drum ${p}: ${drumOn[p] ? 'on' : 'off'}`);
+  });
 
-  const objects = { mountain: mountain.mesh, drums: orbs.mesh, piano: view.sprites, vocals: vocal.mesh, record: record.mesh, ball: ballView.mesh };
+  const objects = { mountain: mountain.mesh, piano: view.sprites, vocals: vocal.mesh, record: record.mesh, ball: ballView.mesh };
   const hud = new Hud(app, { sampler, drumTrack });
   const controls = new Controls(app, player, {
     onToggleHud: () => hud.toggle(),
     onResetView: () => scene.resetView(),
     onToggleLayer: (i) => {
+      if (LAYERS[i] === 'drums') {
+        drumOn.all = !drumOn.all;
+        syncDrums();
+        return;
+      }
       const o = objects[LAYERS[i]];
       if (o) o.visible = !o.visible;
     },
   });
 
+  let bob = { cam: 0, target: 0 };
   let lastT = player.time();
   let needsReset = true;
   player.on((type) => {
@@ -123,7 +152,16 @@ async function main() {
     sim.view.pianoLevel.value = pf.level;
     for (let k = 0; k < bands; k++) levels[k] = sampler.sample('bass', `spec_${k}`, t);
     mountain.update(levels);
-    record.update(recordFrame(beats.beatPos(t)), sampler.sample('bass', 'env_slow', t));
+    // drums: beams falling onto the plane below the record, ripples where they land
+    beams.update(beamTrack, t, on, scene.controls.getAzimuthalAngle());
+    record.update(recordFrame(beats.beatPos(t), GARDEN.record, barPos(downbeats, t)), sampler.sample('bass', 'env_slow', t));
+    if (CAMERA_BOB) {
+      // alternative camera: height drifts between the garden and the drums, locked to the beat
+      const b = cameraBob(beats.beatPos(t));
+      scene.camera.position.y += b.cam - bob.cam;
+      scene.controls.target.y += b.target - bob.target;
+      bob = b;
+    }
     vocal.update(vocalFrame(t, sampler, vocalPitchMedian));
     f.piano = pf;
     return f;
@@ -145,7 +183,6 @@ async function main() {
     lastT = t;
     U.time.value = t;
     sim.updateRenderData();
-    orbs.update(t);
     scene.render();
     controls.update();
     hud.draw({ t, state: player.playing ? 'playing' : 'paused', latency: player.latency, sync: f.sync, coreScale: f.coreScale, piano: f.piano });
@@ -153,8 +190,7 @@ async function main() {
 
   // exposed for automated checks
   window.soundscape = {
-    backend: 'webgpu-garden', scene, player, sampler, drumTrack, piano, sim, view, mountain, record, vocal, orbs, ball,
-    drumDots: orbs,
+    backend: 'webgpu-garden', scene, player, sampler, drumTrack, piano, sim, view, mountain, record, vocal, ball, beams, beamTrack, drumOn, world,
     computeFrame: (t) => computeFrame(t, { sampler, beats, drumTrack, params, bassPitchMedian }),
   };
 

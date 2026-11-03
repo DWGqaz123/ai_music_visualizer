@@ -3,8 +3,13 @@
 //   bass   -> spectrum mountain: a grid of cuboid columns, low bands in the centre
 //   piano  -> the existing 3-ring disc (particles), floating around the mountain
 //   record -> base disc, rotation locked to the beat grid
-//   drums  -> 3D orbs, one per drum-piece onset, each piece in its own space region
-//   vocals -> one offset floating ring, contour from the vocal AS bands
+//   drums  -> beams of light falling from the sky round the record, landing on a plane just below it
+//             with a ripple; thickness / colour / texture per drum piece, runs of hits in a row (one track of 16 slots per piece, one turn = one bar)
+
+import { eventEnvelope } from '../data/EventTrack.js';
+
+const RECORD_THICKNESS = 0.05;
+export const RECORD_BOTTOM = -RECORD_THICKNESS; // y_r: the record's underside (its top is y = 0)
 
 export const GARDEN = {
   mountain: {
@@ -34,9 +39,9 @@ export const GARDEN = {
   },
   record: {
     radius: 1.55,
-    thickness: 0.05,
+    thickness: RECORD_THICKNESS,
     labelRadius: 0.3,
-    beatsPerTurn: 4,
+    beatsPerTurn: 16, // 4 bars (8 s at 120 BPM) per turn; was 4 (1 bar), too fast
     grooves: 22, // groove lines per unit radius
   },
   piano: { discLift: 0.34, discTilt: 0.12, texSize: 256 },
@@ -53,26 +58,56 @@ export const GARDEN = {
     pitchLift: 0.012, // ring height per semitone from the median vocal pitch
     color: [0.72, 0.58, 1.0], // light purple
   },
-  // ripples from each drum hit: `count` rings, `delay` s apart, expanding from the orb surface
-  // to (1 + spread) x its radius over `life` s, fading as they grow
-  ripple: { count: 2, delay: 0.08, life: 0.6, spread: 2.6, alpha: 0.9, width: 0.07 },
-  // world-space regions [x0, x1, y0, y1, z0, z1] around the garden; size = orb radius
-  orbs: {
-    ride: { region: [-2.3, -0.7, 0.8, 2.0, -1.3, 1.3], step: 0.16, size: 0.052 },
-    crash: { region: [-1.1, 1.1, 1.7, 2.5, -1.2, 0.8], step: 0.22, size: 0.178 },
-    hh: { region: [0.7, 2.3, 0.8, 2.0, -1.3, 1.3], step: 0.13, size: 0.048 },
-    snare: { region: [-2.3, -0.8, -0.9, 0.5, -1.3, 1.3], step: 0.17, size: 0.105 },
-    kick: { region: [-1.2, 1.2, -1.0, -0.3, -0.6, 1.6], step: 0.2, size: 0.136 },
-    toms: { region: [0.8, 2.3, -0.9, 0.5, -1.3, 1.3], step: 0.17, size: 0.095 },
+  // drum disc (start values, tuned by eye). Times in s, lengths in world units.
+  drums: {
+    // Every drum hit is a beam of light falling from the sky (y = `sky`) at `fallSpeed`, timed to land
+    // exactly at the hit on an invisible plane `drop` below the record's underside (so it starts falling
+    // a little before the hit: no visual lag). On landing it stands as a column of light that fades
+    // (tau) and sends a ripple across the plane. Beams land round the record, outside its edge, each
+    // piece in its own sector (deg round the vertical axis, 90 = towards the camera; radius range). The
+    // beams keep their place in the view: their frame turns with the camera's orbit, not with the record. Hits of one piece less than `runGap` s apart land one `step` further along a straight
+    // line (reflected at the sector's edges), so a dense run draws a row of beams lighting up in order;
+    // after a pause a new row starts at a new spot. Pieces differ in width, colour and texture.
+    beams: {
+      sky: 5,
+      drop: 0.6,
+      fallSpeed: 18, // units/s: ~0.3 s from the sky to the plane
+      bolt: 1.4, // length of the falling beam
+      column: 3.2, // height of the standing column after landing
+      runGap: 0.4,
+      attack: 0.006,
+      gain: 0.55, // overall beam brightness (additive, under bloom)
+      // impact: a flash pops where a beam lands (size = flash x width, width capped at 0.16, fades with flashTau), and `bits`
+      // particles (per piece) burst out sideways, then float up and fade over `life` s
+      impact: { flash: 7, flashTau: 0.1, pop: 0.6, life: 1.6, spread: 0.35, spreadTau: 0.25, rise: 0.3, size: 0.06 },
+      pieces: {
+        // the camera looks from 90 deg: crash in front, the other five on the two sides (left ~180 deg,
+        // right ~0 deg), none behind, a little further out
+        snare: { sector: [150, 170], r: [2.4, 3.3], width: 0.08, tau: 0.25, ripple: 0.5, rippleLife: 0.6, step: 0.16, bits: 8, texture: 'spiral' },
+        hh: { sector: [170, 190], r: [2.4, 3.4], width: 0.025, tau: 0.12, ripple: 0.22, rippleLife: 0.35, step: 0.1, bits: 3, texture: 'sharp' },
+        toms: { sector: [190, 210], r: [2.4, 3.3], width: 0.1, tau: 0.35, ripple: 0.55, rippleLife: 0.9, step: 0.16, bits: 8, texture: 'core' },
+        kick: { sector: [-20, 10], r: [2.4, 3.2], width: 0.14, tau: 0.3, ripple: 0.7, rippleLife: 0.8, step: 0.18, bits: 10, texture: 'core' },
+        ride: { sector: [10, 30], r: [2.4, 3.4], width: 0.04, tau: 0.25, ripple: 0.3, rippleLife: 0.5, step: 0.12, bits: 4, texture: 'core' },
+        crash: { sector: [65, 115], r: [2.3, 3.0], width: 0.35, tau: 1.0, ripple: 1.4, rippleLife: 1.6, step: 0.3, bits: 18, texture: 'haze' },
+      },
+    },
+    // kick: after landing, the kick column throbs like an under-damped second-order system (mass-spring-
+    // damper) hit by the kick: width x (1 + throb x h(tau) / h_max), h(tau) = e^(-zeta w tau) sin(w_d tau),
+    // w = 2 pi f, w_d = w sqrt(1 - zeta^2)
+    kick: {
+      maxStrength: 1.5,
+      freq: 8, // Hz: first maximum ~27 ms after the hit
+      zeta: 0.25, // damping ratio: 2-3 rebounds, settled in ~0.4 s
+      throb: 0.6,
+      ballImpulse: 0.9, // m/s per unit strength, only while the ball touches the summit
+      ballImpulseMax: 1.5,
+    },
   },
-  camera: { position: [0, 1.9, 4.9], target: [0, 0.4, 0] },
+  // `bob` = the optional alternative: camera height drifts up and down, locked to the beat (period in beats)
+  // the original view (above the record, looking slightly down on the garden), pulled back ~1.35x so
+  // the beams on the sides are in the frame
+  camera: { position: [0, 2.4, 6.6], target: [0, 0.4, 0], bob: { beats: 32, cam: 0.8, target: 0.35 } },
 };
-
-// drum piece params for the 3D layer: the screen-space table (colour, envelope,
-// thresholds) with region / step / size replaced by the 3D values
-export function orbPieces(drumDots, orbs = GARDEN.orbs) {
-  return Object.fromEntries(Object.entries(drumDots.pieces).map(([k, v]) => [k, { ...v, ...orbs[k] }]));
-}
 
 function hash01(a, b) {
   const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
@@ -129,9 +164,14 @@ export function mountainFrame(cols, levels, m = GARDEN.mountain, out = { height:
 // any song time gives (nearly) the same picture.
 export class SummitBall {
   // surface(t) -> summit height under the ball at song time t
-  constructor(surface, b = GARDEN.ball) {
+  // lift(t): extra height under the ball that does not throw it by itself (kick shock wave);
+  // kicks: EventTrack of kick onsets, each gives an upward impulse while the ball touches the summit
+  constructor(surface, b = GARDEN.ball, { lift = null, kicks = null, k = GARDEN.drums.kick } = {}) {
     this.surface = surface;
     this.b = b;
+    this.lift = lift;
+    this.kicks = kicks;
+    this.k = k;
     this.reset(0);
   }
 
@@ -139,7 +179,8 @@ export class SummitBall {
     const t0 = Math.max(0, t - this.b.warmup);
     this.t = t0;
     this.ground = this.surface(t0);
-    this.y = this.ground + this.b.radius;
+    this.liftPrev = this.lift ? this.lift(t0) : 0;
+    this.y = this.ground + (this.lift ? this.lift(t0) : 0) + this.b.radius;
     this.v = 0;
     this.step(t);
   }
@@ -150,17 +191,31 @@ export class SummitBall {
     if (n <= 0) return this;
     const h = (t1 - this.t) / n;
     for (let i = 1; i <= n; i++) {
-      const g1 = this.surface(this.t + h * i);
-      const vs = (g1 - this.ground) / h; // surface speed
+      const ta = this.t + h * (i - 1);
+      const tb = this.t + h * i;
+      const g1 = this.surface(tb);
+      const vs = (g1 - this.ground) / h; // surface speed (spectrum only)
+      const lift = this.lift ? this.lift(tb) : 0;
+      const touching = this.y - (this.ground + this.liftPrev + radius) < 0.01;
       this.ground = g1;
+      this.liftPrev = lift;
+      if (this.kicks && touching) {
+        // kick from the ground: upward impulse proportional to strength, capped
+        for (const e of this.kicks.inRange(ta + 1e-9, tb)) {
+          this.v = Math.max(this.v, 0) + Math.min(this.k.ballImpulseMax, this.k.ballImpulse * e.strength);
+        }
+      }
       this.v -= gravity * h;
       this.y += this.v * h;
-      const floor = g1 + radius;
+      const floor = g1 + lift + radius;
       if (this.y <= floor) {
         this.y = floor;
         // bounce softly, or ride the rising surface (that is what launches it)
-        const bounce = -this.v * restitution;
-        this.v = Math.min(maxLaunch, Math.max(bounce > 0.05 ? bounce : 0, vs));
+        if (this.v < 0) {
+          const bounce = -this.v * restitution;
+          this.v = bounce > 0.05 ? bounce : 0;
+        }
+        this.v = Math.min(maxLaunch, Math.max(this.v, vs));
       }
     }
     this.t = t1;
@@ -169,14 +224,17 @@ export class SummitBall {
 
   // height above the resting position (for glow)
   get air() {
-    return this.y - this.ground - this.b.radius;
+    return this.y - this.ground - this.liftPrev - this.b.radius;
   }
 }
 
 // record rotation (rad) and beat pulse (1 at each beat, decays within the beat)
-export function recordFrame(beatPos, r = GARDEN.record) {
+// barPos (optional, bars from the downbeats): the turn is then locked to the bar, so a fixed
+// point of the record passes the camera at the same place every turn (4/4: beatsPerTurn 4 = 1 bar per turn)
+export function recordFrame(beatPos, r = GARDEN.record, barPos = null) {
   const frac = beatPos - Math.floor(beatPos);
-  return { angle: (2 * Math.PI * beatPos) / r.beatsPerTurn, pulse: Math.exp(-frac / 0.12), beat: Math.floor(beatPos) };
+  const turns = barPos === null ? beatPos / r.beatsPerTurn : (barPos * 4) / r.beatsPerTurn;
+  return { angle: 2 * Math.PI * turns, pulse: Math.exp(-frac / 0.12), beat: Math.floor(beatPos) };
 }
 
 // vocal ring inputs at t
@@ -190,22 +248,172 @@ export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal) {
   return { level, env, semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin, tumble: t * v.tumble };
 }
 
-// ripple rings for the visible drum orbs at time t (bridges have no hit time and get none).
-// Each ring: centre, radius, alpha (0..1), colour.
-export function rippleLayout(dots, t, r = GARDEN.ripple) {
+// ---------------- drum layers ----------------
+
+// kick resonance: impulse response of an under-damped second-order system (mass-spring-damper),
+// h(tau) = e^(-zeta w tau) sin(w_d tau) for tau >= 0. Course link: second-order resonant system.
+export function kickImpulse(tau, k = GARDEN.drums.kick) {
+  if (tau <= 0) return 0;
+  const w = 2 * Math.PI * k.freq;
+  const wd = w * Math.sqrt(1 - k.zeta * k.zeta);
+  return Math.exp(-k.zeta * w * tau) * Math.sin(wd * tau);
+}
+
+// time of the first maximum of kickImpulse
+export function kickPeakTime(k = GARDEN.drums.kick) {
+  const w = 2 * Math.PI * k.freq;
+  const wd = w * Math.sqrt(1 - k.zeta * k.zeta);
+  return Math.atan2(wd, k.zeta * w) / wd;
+}
+
+// optional camera bob: height offsets of camera and target, locked to the beat grid
+export function cameraBob(beatPos, c = GARDEN.camera) {
+  const s = Math.sin((2 * Math.PI * beatPos) / c.bob.beats);
+  return { cam: c.bob.cam * s, target: c.bob.target * s };
+}
+
+// continuous bar count from the downbeat list (bar i starts at downbeats[i]; extrapolated
+// outside the list with the nearest bar length)
+export function barPos(downbeats, t) {
+  const d = downbeats;
+  const n = d.length;
+  if (n < 2) return 0;
+  let i;
+  if (t < d[0]) i = 0;
+  else if (t >= d[n - 1]) i = n - 2;
+  else {
+    let lo = 0;
+    let hi = n - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (d[mid] <= t) lo = mid;
+      else hi = mid;
+    }
+    i = lo;
+  }
+  return i + (t - d[i]) / (d[i + 1] - d[i]);
+}
+
+// ---- drum beams ----
+
+// landing spots of one piece's hits: runs of hits (< runGap apart) step along a straight line inside the
+// piece's sector, reflected at its edges; each run starts at a hashed spot with a hashed direction.
+// Returns [x, z] per hit (world, round the vertical axis).
+export function beamSpots(times, p, runGap, seed = 0) {
   const out = [];
-  for (const d of dots) {
-    if (d.t === undefined) continue;
-    for (let j = 0; j < r.count; j++) {
-      const p = (t - d.t - j * r.delay) / r.life;
-      if (p < 0 || p >= 1) continue;
-      const ease = 1 - (1 - p) ** 3; // fast out, slow settle: a struck surface
-      out.push({
-        x: d.x, y: d.y, z: d.z, color: d.color,
-        radius: d.size * (1 + r.spread * ease),
-        alpha: r.alpha * (1 - p) ** 2 * (j === 0 ? 1 : 0.55),
-      });
+  let u = 0.5;
+  let v = 0.5;
+  let du = 0;
+  let dv = 0;
+  const a0 = (p.sector[0] * Math.PI) / 180;
+  const a1 = (p.sector[1] * Math.PI) / 180;
+  const arcLen = ((a1 - a0) * (p.r[0] + p.r[1])) / 2; // sector size in world units, to make `step` metric
+  const radLen = p.r[1] - p.r[0];
+  const reflect = (x, d) => (x < 0 ? [-x, -d] : x > 1 ? [2 - x, -d] : [x, d]);
+  times.forEach((t, n) => {
+    if (n === 0 || t - times[n - 1] > runGap) {
+      u = hash01(seed + 0.31, n);
+      v = hash01(seed + 0.53, n);
+      const a = 2 * Math.PI * hash01(seed + 0.77, n);
+      du = (p.step * Math.cos(a)) / arcLen;
+      dv = (p.step * Math.sin(a)) / radLen;
+    } else {
+      [u, du] = reflect(u + du, du);
+      [v, dv] = reflect(v + dv, dv);
+    }
+    const ang = a0 + u * (a1 - a0);
+    const r = p.r[0] + v * radLen;
+    out.push([r * Math.cos(ang), r * Math.sin(ang)]);
+  });
+  return out;
+}
+
+// all beams of all pieces, sorted by time: { t, s, piece, x, z }
+export class BeamTrack {
+  constructor(tracks, b = GARDEN.drums.beams) {
+    this.b = b;
+    this.events = [];
+    Object.entries(tracks).forEach(([piece, track], pi) => {
+      const spots = beamSpots(track.events.map((e) => e.t), b.pieces[piece], b.runGap, pi * 3.3);
+      track.events.forEach((e, n) => this.events.push({ t: e.t, s: Math.min(e.strength, 1.5), piece, x: spots[n][0], z: spots[n][1] }));
+    });
+    this.events.sort((a, c) => a.t - c.t);
+    this.times = Float64Array.from(this.events, (e) => e.t);
+    const fall = (b.sky - b.drop) / b.fallSpeed;
+    const life = Math.max(b.impact.life, ...Object.values(b.pieces).map((p) => Math.max(6 * p.tau, p.rippleLife)));
+    this.window = [fall + 0.01, life]; // events this far after / before t can be visible
+  }
+
+  countUpTo(t) {
+    let lo = 0;
+    let hi = this.times.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.times[mid] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  // index range of the events that may be visible at t: still falling (up to `fall` s ahead) or
+  // recently landed
+  near(t) {
+    return [this.countUpTo(t - this.window[1]), this.countUpTo(t + this.window[0])];
+  }
+}
+
+// visible beam segments, ripples, impact flashes and floating particles at t. Heights are relative to
+// the landing plane (0) upwards. Beam: { piece, x, z, y0, y1, width, alpha, landed }; ripple: { piece, x,
+// z, radius, alpha }; glow (flash or particle): { piece, x, y, z, size, alpha }.
+export function beamsAt(track, t, k = GARDEN.drums.kick) {
+  const b = track.b;
+  const im = b.impact;
+  const top = b.sky - b.drop; // the sky above the plane
+  const hmax = kickImpulse(kickPeakTime(k), k);
+  const beams = [];
+  const ripples = [];
+  const glows = [];
+  const [i0, i1] = track.near(t);
+  for (let i = i0; i < i1; i++) {
+    const e = track.events[i];
+    const p = b.pieces[e.piece];
+    const age = t - e.t;
+    if (age < 0) {
+      // falling: the head reaches the plane exactly at the hit
+      const head = -age * b.fallSpeed;
+      if (head >= top) continue;
+      beams.push({ piece: e.piece, x: e.x, z: e.z, y0: head, y1: Math.min(top, head + b.bolt), width: p.width, alpha: Math.min(1, e.s), landed: false });
+      continue;
+    }
+    const env = eventEnvelope(age, b.attack, p.tau);
+    if (env > 0.01) {
+      let w = p.width * (0.5 + 0.5 * env);
+      if (e.piece === 'kick') w *= 1 + k.throb * Math.max(-0.8, kickImpulse(age, k) / hmax); // second-order throb
+      beams.push({ piece: e.piece, x: e.x, z: e.z, y0: 0, y1: b.column, width: w, alpha: Math.min(1, e.s) * env, landed: true });
+    }
+    const q = age / p.rippleLife;
+    if (q < 1) ripples.push({ piece: e.piece, x: e.x, z: e.z, radius: p.ripple * (1 - (1 - q) ** 3), alpha: Math.min(1, e.s) * (1 - q) ** 2 });
+    // impact flash: pops (overshoot) and fades fast
+    const fl = eventEnvelope(age, b.attack, im.flashTau);
+    if (fl > 0.01) glows.push({ piece: e.piece, x: e.x, y: 0.02, z: e.z, size: im.flash * Math.min(p.width, 0.16) * (1 + im.pop * Math.exp(-age / 0.05)), alpha: Math.min(1, e.s) * fl });
+    // floating particles: burst out sideways (eased), then drift up, fading
+    if (age < im.life) {
+      const fade = (1 - age / im.life) ** 1.5 * Math.min(1, age / 0.03);
+      const out = 1 - Math.exp(-age / im.spreadTau);
+      for (let j = 0; j < p.bits; j++) {
+        const a = 2 * Math.PI * hash01(i, j + 0.17);
+        const reach = im.spread * (0.4 + 0.6 * hash01(i, j + 0.43)) * Math.max(1, p.width * 6);
+        const rise = im.rise * (0.5 + hash01(i, j + 0.71));
+        glows.push({
+          piece: e.piece,
+          x: e.x + Math.cos(a) * reach * out,
+          y: 0.03 + rise * age + 0.05 * Math.sin(3 * age + 6 * hash01(i, j + 0.9)),
+          z: e.z + Math.sin(a) * reach * out,
+          size: im.size * (0.7 + 0.6 * hash01(i, j + 0.29)),
+          alpha: Math.min(1, e.s) * fade,
+        });
+      }
     }
   }
-  return out;
+  return { beams, ripples, glows };
 }

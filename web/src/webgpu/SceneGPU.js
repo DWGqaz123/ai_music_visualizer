@@ -23,7 +23,7 @@ export class SceneGPU {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.resetView();
     this.controls.enableDamping = true;
-    this.controls.autoRotate = true;
+    this.controls.autoRotate = view.autoRotate ?? true; // the garden keeps a fixed view (its drum disc faces the camera)
     this.controls.autoRotateSpeed = 0.25;
 
     // Visually equivalent to the WebGL2 UnrealBloomPass(strength 0.7, radius 0.5, threshold 0.05):

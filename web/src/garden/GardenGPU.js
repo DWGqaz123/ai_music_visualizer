@@ -4,11 +4,9 @@
 
 import * as THREE from 'three/webgpu';
 import {
-  Fn, abs, atan, cos, float, fract, max, mix, normalLocal, normalView, positionGeometry, positionLocal,
-  instancedBufferAttribute, positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, varying, vec2, vec3, vec4,
+  abs, atan, cos, float, Fn, fract, max, mix, normalLocal, normalView, positionGeometry, positionLocal, positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, vec2, vec3, vec4,
 } from 'three/tsl';
-import { layoutDots } from '../render/DrumDots.js';
-import { GARDEN, mountainColumns, mountainFrame, rippleLayout } from './gardenState.js';
+import { GARDEN, mountainColumns, mountainFrame } from './gardenState.js';
 
 // ---------- bass: spectrum mountain ----------
 export class SpectrumMountain {
@@ -107,9 +105,12 @@ export class RecordBase {
       const tickD = abs(fract(th.div(quarter).add(0.5)).sub(0.5)).mul(quarter).mul(rad);
       const tick = smoothstep(0.022, 0.008, tickD).mul(smoothstep(r.radius - 0.1, r.radius - 0.05, rad));
       const topCol = mix(vinyl, label, inLabel).add(accentC.mul(tick.mul(float(0.25).add(this.pulse.mul(1.4)))));
-      // rim
+      // underside: dark, with a glowing edge ring (the drum waterfall hangs from it)
+      const edgeRing = smoothstep(r.radius - 0.08, r.radius - 0.01, rad);
+      const bottomCol = vec3(0.012, 0.012, 0.02).add(vec3(0.35, 0.4, 0.9).mul(edgeRing.mul(0.2)));
       const rimCol = vec3(0.35, 0.4, 0.9).mul(float(0.03).add(this.bass.mul(0.1)));
-      return vec4(mix(rimCol, topCol, smoothstep(0.3, 0.7, abs(normalLocal.y))), 1);
+      const face = normalLocal.y.greaterThan(0).select(topCol, bottomCol);
+      return vec4(mix(rimCol, face, smoothstep(0.3, 0.7, abs(normalLocal.y))), 1);
     })();
     this.mesh = new THREE.Mesh(new THREE.CylinderGeometry(r.radius, r.radius, r.thickness, 192, 1), mat);
     this.mesh.position.y = -r.thickness / 2;
@@ -119,85 +120,6 @@ export class RecordBase {
     this.mesh.rotation.y = -angle;
     this.pulse.value = pulse;
     this.bass.value = bassEnv;
-  }
-}
-
-// ---------- drums: 3D orbs ----------
-export class DrumOrbs {
-  constructor(track, params) {
-    this.track = track;
-    this.params = params;
-    this.cap = params.capacity * (1 + params.bridges);
-    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    // solid glowing core with a brighter fresnel rim, so the orbs read as spheres
-    const f = float(1).sub(abs(normalView.dot(positionViewDirection)));
-    mat.colorNode = vec4(vec3(float(0.6).add(f.mul(f).mul(1.9))), 1);
-    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 28, 18), mat, this.cap);
-    this.mesh.frustumCulled = false;
-    this.mesh.count = 0;
-    this.mesh.renderOrder = 10;
-    this.m4 = new THREE.Matrix4();
-    this.c = new THREE.Color();
-    this.mesh.setColorAt(0, this.c); // allocates instanceColor
-
-    // ripple rings: camera-facing sprites, a thin glowing ring at the edge of each quad
-    const rcap = this.cap * GARDEN.ripple.count;
-    this.rcap = rcap;
-    this.rPos = new THREE.InstancedBufferAttribute(new Float32Array(rcap * 3), 3);
-    this.rSize = new THREE.InstancedBufferAttribute(new Float32Array(rcap), 1);
-    this.rCol = new THREE.InstancedBufferAttribute(new Float32Array(rcap * 3), 3); // colour x alpha
-    for (const a of [this.rPos, this.rSize, this.rCol]) a.setUsage(THREE.DynamicDrawUsage);
-    const rmat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    rmat.positionNode = instancedBufferAttribute(this.rPos);
-    rmat.scaleNode = instancedBufferAttribute(this.rSize);
-    const rgb = varying(instancedBufferAttribute(this.rCol));
-    const w = GARDEN.ripple.width;
-    rmat.colorNode = Fn(() => {
-      const d = uv().sub(0.5).length().mul(2); // 0 centre .. 1 quad edge = ring radius
-      const ring = smoothstep(w, 0, abs(d.sub(1 - w)));
-      const halo = smoothstep(1, 0.6, d).mul(smoothstep(0.4, 1 - w, d)).mul(0.25); // faint inner sheen
-      return vec4(rgb.mul(ring.add(halo)), 1);
-    })();
-    this.ripples = new THREE.Sprite(rmat);
-    this.ripples.count = 0;
-    this.ripples.frustumCulled = false;
-    this.ripples.renderOrder = 11;
-    this.mesh.add(this.ripples); // toggles with the orbs
-  }
-
-  get visible() {
-    return this.mesh.visible;
-  }
-
-  set visible(v) {
-    this.mesh.visible = v;
-  }
-
-  updateRipples(dots, t) {
-    const rings = rippleLayout(dots, t).slice(-this.rcap);
-    rings.forEach((r, i) => {
-      this.rPos.array.set([r.x, r.y, r.z], i * 3);
-      this.rSize.array[i] = 2 * r.radius;
-      this.rCol.array.set([r.color[0] * r.alpha, r.color[1] * r.alpha, r.color[2] * r.alpha], i * 3);
-    });
-    for (const a of [this.rPos, this.rSize, this.rCol]) a.needsUpdate = true;
-    this.ripples.count = rings.length;
-  }
-
-  update(t) {
-    const all = layoutDots(this.track, this.params, t).slice(-this.cap);
-    all.forEach((d, i) => {
-      // shrink a little while fading so the afterglow does not stay a big ghost
-      const s = d.size * (0.55 + 0.45 * Math.min(1, d.alpha));
-      this.m4.makeScale(s, s, s).setPosition(d.x, d.y, d.z);
-      this.mesh.setMatrixAt(i, this.m4);
-      this.mesh.setColorAt(i, this.c.setRGB(d.color[0] * d.alpha, d.color[1] * d.alpha, d.color[2] * d.alpha));
-    });
-    this.mesh.count = all.length;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.instanceColor.needsUpdate = true;
-    this.updateRipples(all, t);
-    return all;
   }
 }
 
@@ -254,3 +176,4 @@ export class VocalRing {
     this.tumble.rotation.x = f.tumble;
   }
 }
+

@@ -133,3 +133,153 @@ Course requirement: record what AI wrote and what the student decided.
 - Student decided: drum orbs get a struck-surface ripple, then smaller orbs. AI added camera-facing ripple
   rings (2 per hit, 0.08 s apart, ease-out growth to 3.6x the orb radius over 0.6 s, `rippleLayout` + tests)
   and scaled orb sizes by 0.7.
+
+## 2026-10-30 — Drum layers (task `docs/tasks/2026-10-30-drum-layers.md`)
+
+**Student decided**
+- Layer the drums by piece: kick = ground, snare = middle, hh = record edge, ride / crash = sky, toms = far away,
+  each with a visual that fits its role and acts on the garden objects (design in DESIGN.md "鼓组分层").
+
+**AI (Claude Code) implemented and chose the start values**
+- Pure functions in `gardenState.js` with tests: kick shock wave (`kickWindow`, `kickWave`), record ripples
+  (`kickRipples`), bar position / 16th slot from the downbeats (`barPos`, `barSlot`), `hhTicks`, `rideStars`,
+  `crashState`, `tomRipples`; `SummitBall` takes the kick wave as extra ground and kicks as capped impulses;
+  `ringWalk` for the snare band.
+- Renderers in `GardenGPU.js`: wave in the mountain, kick ripples + 16 hh ticks in the record shader,
+  `RideStars`, `CrashSky` (aurora + sky flash; bloom boost in main), `TomRipples`.
+- Found and fixed: the record turn was counted from the first beat (a pickup at 0.38 s), one beat off the
+  bar; it is now locked to the downbeats.
+- Adjusted from the task's start values after looking at frames: crash sky flash / aurora / bloom boost much
+  lower (the first try turned the whole frame pink); toms moved to 7–10 units (the camera orbits at ~5);
+  ride band lowered to 1.5–2.2 (it was above the default view).
+- Checks: unit tests; e2e pause / seek; `test/garden-seek.mjs` (same frame, pixel-identical, after seeks
+  from different positions); 0:40–1:00 recording via `test/garden-record.mjs` (video only).
+  Not done: `sync_check.py` needs a screen recording with audio, which headless Chrome cannot make.
+- Student decided: hh ticks become small cuboids that pop outwards (away from the centre) and slowly return.
+  AI made them instanced boxes on the record (pop 0.22, attack 12 ms, return tau 0.3 s).
+- Student decided: the hh blocks are part of the record itself, outer face on the rim. AI made them full-thickness
+  blocks flush with the edge and drew dark cut-outs in the record shader that show when a block pops out.
+- Student decided: a resting hh block must be invisible. AI shares one surface function between the record and the
+  blocks (evaluated at the block's home position in record coordinates), so blocks only show while popped.
+- Student decided: the record turns too fast. AI slowed it from 1 bar to 4 bars per turn (still locked to the downbeats).
+- Student decided: kick acts on the record, not on the bass columns. AI removed the mountain shock wave and made
+  the record's top surface a finely divided disc that a raised wave runs across (`recordWaveHeight` + test); the
+  ball keeps its kick impulse.
+
+## 2026-10-30 — Rhythm world below the record (task `docs/tasks/2026-10-30-drums-underworld.md`)
+
+**Student decided**
+- The record is the boundary: pitch world above (mountain, piano, vocals), rhythm world below (drums), growing
+  downwards like a reflection. Kick becomes a round peak hanging under the record with a felt "shake".
+
+**AI (Claude Code) implemented and chose the start values**
+- Kick peak = impulse response of an under-damped second-order (mass-spring-damper) system, summed over the
+  last 8 kicks: x(t) = sum s A e^(-zeta w tau) sin(w_d tau), f = 8 Hz, zeta = 0.25 (first maximum 27 ms after the
+  hit, 2-3 rebounds, settled in ~0.4 s), clamped above and below (`kickImpulse`, `kickPeak`, tests). Course link:
+  resonance / impulse response of a second-order system. The record and the garden above thump by 0.012 x / A.
+- Removed the kick wave on the record's top surface; the ball keeps its kick impulse.
+- Mirrored snare / toms / ride / crash below the record; crash aurora hangs upside down and rises, the sky wash
+  became an abyss glow lighting the record's underside and the peak; underside shading (reflection + edge ring).
+- Camera: lowered to [0, 0.45, 5.6] -> [0, -0.35, 0] (the task's start value hid the resting peak behind the
+  record's front edge); alternative `?cam=bob` drifts with a 32-beat period, for the student to compare.
+- Checks: unit tests; e2e pause / seek; `garden-seek.mjs` pixel-identical after seeks; recording 0:40-1:00.
+  `sync_check.py` still needs a recording with audio (not possible headless).
+
+## 2026-10-31 — Drum disc (task `docs/tasks/2026-10-31-drum-disc.md`)
+
+**Student decided**
+- No hanging peak; the drums should read as one whole: every piece on one face-down disc under the record
+  (a ring step sequencer: one track of 16 cells per piece, one turn = one bar). Not to commit the underworld
+  version first.
+
+**AI (Claude Code) chose the track layout and start values and implemented it**
+- `src/garden/DrumDisc.js` (plate with seams, pointer, kick cap, snare runs, crash rim; 64 instanced pillars;
+  ride drops; crash curtain; axle) and pure functions in `gardenState.js` with tests: `slotTrack`, `slotPops`,
+  `slotAfterglow` (last 4 bars, e^(-bars ago / 2), capped), `snareRuns` / `snareRunAt`, `rideDrops`,
+  `kickShake`, `discHang`, `slotAngle` / `pointerAngle`.
+- Kick shake = impulse response of an under-damped second-order system (f = 8 Hz, zeta = 0.25, last 8 kicks),
+  now moving the whole disc along its normal and rocking it (course link: second-order resonance).
+- Deviations found while building, reported to the student: slots use the nearest 16th instead of floor (with
+  floor, early onsets fell one cell back; with rounding kick sits on 0/2/7/9/11 for >= 99 % of hits); the disc
+  hangs lower at larger tilts (R sin(tilt) + 0.12) because at 45 degrees its near rim would cut through the record;
+  auto-orbit of the camera turned off (the disc's tilt assumes a fixed camera); the shake response is normalised
+  so 0.12 is the drop of one s = 1 kick.
+- Removed: hanging peak and its underside glow, snare orbs and their ring band, ride star band, toms horizon
+  ripples, the big aurora and the lower-hemisphere wash, the 16 hh blocks on the record edge, with their pure
+  functions and tests (`ringWalk`, `rippleLayout`, `orbPieces`, `kickPeak`, `peakProfile`, `hhTicks`,
+  `rideStars`, `tomRipples`).
+- Checks: unit tests; e2e pause / seek; `garden-seek.mjs` pixel-identical after seeks; tilt 30 / 45 / 60
+  screenshots; 47 / 50 / 65 s; `?cam=bob`; recording 0:40-1:00. `sync_check.py` still needs a recording with
+  audio.
+- Student decided: the drum disc is simply the record's other side (one body), no tilt, no hanging, no axle;
+  the kick shakes only the disc, the record stays still. AI made the disc a thin skin under the record with the
+  record's radius (tracks scaled x1.15), removed tilt / hang / axle / thump and the record's own underside
+  shading, set the drop to 0.06, compared camera heights (-0.7 / -1.6 / -2.6) and chose -1.6, and turned the
+  camera's auto-orbit back on.
+- Student decided: drop the clock / ring idea; each drum piece sits in its own corner of the underside as a clump
+  of hanging pillars, like peaks or plants, with a resting length when quiet. AI placed the clumps (kick in the
+  centre, the others at the four diagonals), laid pillars on a sunflower spiral with a peak-shaped resting length
+  (`clusterLayout` + tests), kept the 16th-of-the-bar mapping for grid pieces (pillar k = 16th k) and a hashed
+  pillar for ride, kept after-light, kick shake and crash, and removed the pointer, rings, seams, snare runs and
+  ride drops with their functions and tests.
+- Student decided: not only cuboids; fewer, larger, tidier pillars per clump. AI gave each piece its own shape
+  (kick hexagonal prisms, snare boxes, hh downward cones, toms cylinders, ride triangular prisms), 8 pillars
+  (ride 6) in a centre + ring layout without jitter, and folded the 16ths onto 8 pillars (pillar = the 8th in
+  the bar); tests updated.
+- Student decided (with a reference image of a ribbon made of cubes): replace the clumps with a triangular-prism
+  "waterfall" under the record, three faces of small translucent 3D cubes in different colours, fading with depth,
+  cubes extending with the rhythm. From AI's options: faces = kick / snare / hh; motion = "time waterfall"; toms,
+  ride and crash hidden for now (to be designed later). AI implemented `Waterfall.js` and `facePulse` (16 columns
+  = 16ths of the bar, a hit's bump enters the top of its column and flows down one row per 62.5 ms; the kick face
+  rings with the second-order impulse response) with tests, removed the clumps, disc plate, crash rim / curtain /
+  bloom boost and the unused functions (`clusterLayout`, `slotPops`, `slotAfterglow`, `kickShake`, `crashState`).
+  First render was white (additive overlap of many translucent cubes); brightness lowered to 0.09 at rest.
+- Student decided: when it moves, the whole face moves together, pushed downwards like a wave. AI changed
+  `facePulse` so a hit drives the whole top row (slightly curved front, 12 ms per column from the middle) and
+  the band travels down; dropped the per-column 16th mapping and the then-unused `slotTrack` / `barSlot` /
+  `barPhase` with their tests; lowered the hit brightness (a wave lights a whole row).
+- Student decided: separate the three faces (no seamless prism) and make the cubes solid with texture. AI pushed
+  each panel out by 0.55 (open corners), switched to lit, slightly rounded solid cubes (RoundedBoxGeometry,
+  MeshStandardNodeMaterial, a key light + hemisphere fill used only by the waterfall), colour fading into the
+  background with depth and an emissive glow for the wave; first try was too bright under bloom, toned down.
+- Student decided: fewer cubes, not so regular, a feeling of falling water, cubes moving on their own. AI replaced
+  the grid with a loose stream per panel (110 cubes, random position / size / spin, falling at 0.22 units/s and
+  wrapping, swaying; `streamCubes` / `cubeAt`), and made the wave a function of each cube's current depth
+  (`facePulse` at given points, travelling at 1.1 units/s); tests updated.
+- Student decided: spheres instead of cubes. AI swapped the geometry, renamed the helpers (`streamBalls`, `ballAt`) and
+  dropped the self-spin (invisible on a sphere).
+- Student decided: all balls the same size. AI set one diameter (0.08, the old average).
+- Student decided: no natural downward flow; instead an inertia trail with the rotation. AI made the waterfall turn
+  with the record and gave each depth the record's angle 0.6 s per unit depth earlier (`trailAngle` + test), so the
+  panels twist into a trailing spiral; the balls keep a fixed depth (falling removed).
+
+## 2026-11-02 — Drum beams (replacing the waterfall)
+
+**Student decided**
+- Drums are beams of light falling from the sky, hitting the space a little below the record with ripples;
+  thickness / colour / texture tell the drum pieces apart; consecutive hits of one drum appear one after
+  another in a region (a dense run makes a row of beams).
+
+**AI (Claude Code) implemented and chose the start values**
+- `gardenState.js`: `beamSpots` (runs of hits < 0.4 s apart step along a straight line inside the piece's sector,
+  reflected at its edges; a pause starts a new row), `BeamTrack`, `beamsAt` (a beam falls at 18 units/s so it
+  lands exactly at the hit, then stands and fades; ripples); tests (row inside the sector, landing time, fade,
+  per-piece widths, kick throb, seek invariance).
+- `Beams.js`: one instanced open cylinder per piece with its own texture shader (kick core, snare spiral, toms
+  bands, hh sharp, ride dashes, crash haze), ripples as flat rings. Kick keeps the second-order resonance as a
+  throb of its column width. All six pieces are shown again.
+- Removed the waterfall (`Waterfall.js`, `streamBalls`, `ballAt`, `trailAngle`, `facePulse`, its lights);
+  camera back above the record ([0, 0.6, 6.2] -> [0, -0.2, 0]); first render too bright (kick column near the
+  camera tinted the frame), overall gain 0.55.
+- Student decided: beams keep a fixed place (not turning with the record / view), toms and ride get the solid bright
+  core, all drums behind and beside the record (never in the 180 deg facing the camera). AI moved the sectors into
+  180-360 deg, made the beam group follow the camera's orbit angle so beams stay put on screen, and switched toms /
+  ride to the 'core' texture (the 'bands' / 'dashed' textures removed).
+- Student decided: crash moves to the front of the view; the initial camera goes back to the original slightly
+  downward view. AI set the crash sector to 65-115 deg (radius 2.3-3.0) and the camera to [0, 1.9, 4.9] -> [0, 0.4, 0].
+- Student decided: the five non-crash drums only on the two sides (none behind), further out; the initial camera
+  pulled back. AI put snare / hh / toms on the left (150-210 deg) and kick / ride on the right (-20-30 deg) at radius
+  2.4-3.4, and moved the camera to [0, 2.4, 6.6] -> [0, 0.4, 0].
+- Student decided: the beam end should not just vanish; add an impact when it hits the ground, and particles
+  floating out after it lands. AI added an impact flash (pop + 0.1 s fade) and per-piece particle bursts that spread
+  out and float up for 1.6 s, both pure in t inside `beamsAt` (test added), rendered as additive sprites.
