@@ -1,0 +1,268 @@
+{
+  "id": "love-never-felt-so-good",
+  "title": "Love Never Felt So Good (DM Classic Radio Mix)",
+  "artist": "Michael Jackson",
+  "audio": {
+    "sampleRate": 44100,
+    "excerpt": {
+      "start": 0.0,
+      "end": null
+    }
+  },
+  "analysis": {
+    "hop": 512,
+    "nFft": 2048,
+    "bandEdgesHz": [
+      20,
+      250,
+      2000,
+      16000
+    ],
+    "gateDb": -60
+  },
+  "stems": [
+    {
+      "id": "bass",
+      "role": "core",
+      "source": "final/bass",
+      "share": 0.2,
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.08
+        },
+        "slow": {
+          "attack": 0.15,
+          "release": 0.6
+        }
+      },
+      "onset": {
+        "delta": 0.12,
+        "minIntervalMs": 120
+      },
+      "pitch": {
+        "fmin": 30,
+        "fmax": 300
+      },
+      "spectrum": {
+        "midiLo": 24,
+        "bandSemis": 2,
+        "bands": 24,
+        "spanDb": 36,
+        "env": {
+          "attack": 0.015,
+          "release": 0.15
+        }
+      }
+    },
+    {
+      "id": "drums",
+      "role": "dots",
+      "source": "final/drums",
+      "share": 0,
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.005,
+          "release": 0.06
+        },
+        "slow": {
+          "attack": 0.1,
+          "release": 0.5
+        }
+      },
+      "onset": {
+        "delta": 0.1,
+        "minIntervalMs": 70
+      },
+      "pieces": {
+        "kick": "final/drums/kick",
+        "snare": "final/drums/snare",
+        "toms": "final/drums/toms",
+        "hh": "final/drums/hh",
+        "ride": "final/drums/ride",
+        "crash": "final/drums/crash"
+      },
+      "eventFields": {
+        "low": [
+          "kick"
+        ],
+        "high": [
+          "hh",
+          "ride",
+          "crash"
+        ],
+        "snare": [
+          "snare"
+        ],
+        "toms": [
+          "toms"
+        ]
+      },
+      "pieceOnset": {
+        "default": {
+          "delta": 0.1,
+          "minIntervalMs": 50
+        },
+        "toms": {
+          "delta": 0.2,
+          "minIntervalMs": 90
+        },
+        "ride": {
+          "delta": 0.2,
+          "minIntervalMs": 120
+        },
+        "crash": {
+          "delta": 0.35,
+          "minIntervalMs": 1000
+        }
+      }
+    },
+    {
+      "id": "piano",
+      "role": "disc",
+      "source": "final/piano",
+      "share": 0.2,
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.12
+        },
+        "slow": {
+          "attack": 0.2,
+          "release": 0.8
+        }
+      },
+      "onset": {
+        "delta": 0.12,
+        "minIntervalMs": 90
+      },
+      "chroma": {
+        "registersMidi": [
+          21,
+          52,
+          68,
+          109
+        ],
+        "smoothSec": 0.5,
+        "registerNote": "split at the empty pitches between the left-hand bass (MIDI 26-50) and the chords (53-67), and above them (68 empty): shares 25/62/13 %"
+      },
+      "transcription": {
+        "midi": "final/piano.transkun.mid",
+        "model": "Transkun via MVSEP (sep_type 113) on final/piano.wav",
+        "decaySec": 1.0
+      }
+    },
+    {
+      "id": "vocals",
+      "role": "ribbon",
+      "source": "final/vocals",
+      "share": 0.2,
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.1
+        },
+        "slow": {
+          "attack": 0.2,
+          "release": 0.8
+        }
+      },
+      "onset": {
+        "delta": 0.15,
+        "minIntervalMs": 120
+      },
+      "pitch": {
+        "fmin": 80,
+        "fmax": 1000
+      }
+    },
+    {
+      "id": "strings",
+      "role": "halo",
+      "source": "final/strings",
+      "share": 0,
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.02,
+          "release": 0.15
+        },
+        "slow": {
+          "attack": 0.3,
+          "release": 1.0
+        }
+      },
+      "onset": {
+        "delta": 0.15,
+        "minIntervalMs": 150
+      }
+    },
+    {
+      "id": "brass",
+      "role": "halo",
+      "source": "final/brass",
+      "share": 0,
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.02,
+          "release": 0.15
+        },
+        "slow": {
+          "attack": 0.3,
+          "release": 1.0
+        }
+      },
+      "onset": {
+        "delta": 0.15,
+        "minIntervalMs": 150
+      }
+    },
+    {
+      "id": "other",
+      "role": "halo",
+      "source": "final/other",
+      "share": 0.28,
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.02,
+          "release": 0.15
+        },
+        "slow": {
+          "attack": 0.3,
+          "release": 1.0
+        }
+      },
+      "onset": {
+        "delta": 0.15,
+        "minIntervalMs": 150
+      },
+      "fm": {
+        "f0Hz": 0.03,
+        "deltaHz": 0.12
+      }
+    }
+  ],
+  "hiddenStems": [],
+  "cues": [],
+  "separation": {
+    "bass": "MVSEP Bass, BS Roformer SW + SCNet XL (sep_type 41, opt1 5)",
+    "drums": "MVSEP Drums, Mel + SCNet XL + BS Roformer SW (sep_type 44, opt1 6)",
+    "drumPieces": "MVSEP DrumSep, MelBand Roformer 6 stems (sep_type 37, opt1 7)",
+    "vocals": "MVSEP BS Roformer ver 2025.07 (sep_type 40, opt1 81)",
+    "piano": "BS-Roformer-SW (local, audio-separator 0.47.1)",
+    "strings": "MVSEP Bowed Strings (sep_type 52)",
+    "brass": "MVSEP Brass (sep_type 107)",
+    "other": "original - sum(other stems): percussion (congas, tambourine), light synth pads, what the models left",
+    "guitar": "dropped: MVSEP Guitar (BS Roformer SW, sep_type 31) -47.8 dB, active 1%; Mega 53-stem gives no guitar stem",
+    "organ": "dropped: MVSEP Organ (sep_type 58) -43 dB, active 1%",
+    "gain": "MVSEP outputs are scaled down; corrected by ingest_mvsep.py (least squares vs mix)",
+    "diagnosis": "MVSEP Mega 53-stem (sep_type 126) -> diagnostics/mega53",
+    "pianoTranscription": "Transkun (MVSEP sep_type 113) on final/piano.wav -> final/piano.transkun.mid"
+  }
+}

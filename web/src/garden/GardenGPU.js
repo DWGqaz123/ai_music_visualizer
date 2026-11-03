@@ -14,6 +14,7 @@ export class SpectrumMountain {
     this.m = m;
     this.cols = mountainColumns(m, bands);
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); // base at y = 0, scaled in y
+    this.gain = uniform(1); // brightness, live (tuning panel)
     const mat = new THREE.MeshBasicNodeMaterial();
     mat.colorNode = Fn(() => {
       // bright edges and top, dim faces; instance colour (rgb x glow) multiplies this
@@ -21,7 +22,7 @@ export class SpectrumMountain {
       const edge = smoothstep(0.8, 0.97, e);
       const top = smoothstep(0.5, 0.9, normalLocal.y);
       const grad = positionLocal.y.mul(0.7).add(0.3);
-      return vec4(vec3(float(0.16).add(edge.mul(1.3)).add(top.mul(0.45))).mul(grad), 1);
+      return vec4(vec3(float(0.16).add(edge.mul(1.3)).add(top.mul(0.45))).mul(grad).mul(this.gain), 1);
     })();
     this.mesh = new THREE.InstancedMesh(geo, mat, this.cols.length);
     this.mesh.frustumCulled = false;
@@ -52,6 +53,7 @@ export class SummitBallView {
   constructor(b = GARDEN.ball) {
     this.b = b;
     this.air = uniform(0);
+    this.gain = uniform(1); // brightness, live (tuning panel)
     const col = vec3(...b.color);
     const mat = new THREE.MeshBasicNodeMaterial();
     // glowing meridians and latitude lines in the ball's own frame, so the spin is visible
@@ -67,7 +69,7 @@ export class SummitBallView {
       const body = float(0.07).add(rim.mul(rim).mul(0.25)).add(g.mul(0.55));
       const lit = col.mul(body.add(line.mul(0.55)));
       const dark = col.mul(body.mul(line.mul(0.8).oneMinus()));
-      return vec4(mix(lit, dark, smoothstep(0.1, 0.6, g)), 1);
+      return vec4(mix(lit, dark, smoothstep(0.1, 0.6, g)).mul(this.gain), 1);
     })();
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(b.radius, 40, 24), mat);
     this.mesh = new THREE.Group(); // positioned on the summit, tilted spin axis
@@ -88,6 +90,7 @@ export class RecordBase {
     this.r = r;
     this.pulse = uniform(0);
     this.bass = uniform(0);
+    this.gain = uniform(1); // brightness, live (tuning panel)
     const accentC = vec3(...accent);
     const mat = new THREE.MeshBasicNodeMaterial();
     mat.colorNode = Fn(() => {
@@ -110,7 +113,7 @@ export class RecordBase {
       const bottomCol = vec3(0.012, 0.012, 0.02).add(vec3(0.35, 0.4, 0.9).mul(edgeRing.mul(0.2)));
       const rimCol = vec3(0.35, 0.4, 0.9).mul(float(0.03).add(this.bass.mul(0.1)));
       const face = normalLocal.y.greaterThan(0).select(topCol, bottomCol);
-      return vec4(mix(rimCol, face, smoothstep(0.3, 0.7, abs(normalLocal.y))), 1);
+      return vec4(mix(rimCol, face, smoothstep(0.3, 0.7, abs(normalLocal.y))).mul(this.gain), 1);
     })();
     this.mesh = new THREE.Mesh(new THREE.CylinderGeometry(r.radius, r.radius, r.thickness, 192, 1), mat);
     this.mesh.position.y = -r.thickness / 2;
@@ -131,6 +134,7 @@ export class VocalRing {
     this.phase = uniform(0);
     this.level = uniform(0);
     this.env = uniform(0);
+    this.gain = uniform(1); // brightness, live (tuning panel)
     const R = v.radius;
     const mat = new THREE.MeshBasicNodeMaterial();
     // torus in local xy; move each vertex's ring point along the radius (contour harmonics k = 2..7
@@ -153,7 +157,7 @@ export class VocalRing {
       return d.mul(radial.mul(v.wave).add(1).mul(R)).add(vec3(0, 0, lift.mul(v.wave * 0.6 * R))).add(tubeOff.mul(tube));
     })();
     const col = vec3(...v.color);
-    mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))), 1);
+    mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))).mul(this.gain), 1);
     // tilted ring inside groups that turn slowly around the vertical garden axis and a horizontal one
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.1, 12, 480), mat);
     this.ring.frustumCulled = false;

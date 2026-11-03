@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { EventTrack } from '../src/data/EventTrack.js';
+import { DEFAULT_PARAMS } from '../src/sim/params.js';
 import {
-  BeamTrack, GARDEN, SummitBall, bandAt, barPos, beamSpots, beamsAt, cameraBob, kickImpulse, kickPeakTime, mountainColumns,
+  BeamTrack, GARDEN, SummitBall, bandAt, densityDim, barPos, beamSpots, beamsAt, cameraBob, kickImpulse, kickPeakTime, mountainColumns,
   mountainFrame, recordFrame,
 } from '../src/garden/gardenState.js';
 
@@ -81,11 +82,31 @@ describe('summit ball', () => {
   });
 });
 
+const DEFAULT_MIN = Object.fromEntries(Object.entries(DEFAULT_PARAMS.drumDots.pieces).map(([p, v]) => [p, v.minStrength]));
+
 describe('drum beams', () => {
   const K = GARDEN.drums.kick;
   const B = GARDEN.drums.beams;
   const events = JSON.parse(readFileSync(new URL('../public/songs/stop-this-flame/features/events.json', import.meta.url)));
   const pieceTrack = (name) => new EventTrack(events.onsets[`drums/${name}`], { minStrength: 0.3 });
+
+  it('density: a piece hit more often than its reference rate is dimmed, never brightened', () => {
+    const D = B.density;
+    const hits = (n, dt) => ({ events: Array.from({ length: n }, (_, i) => ({ t: i * dt, strength: 1 })) });
+    // 100 s span: snare 4 hits/s (vs 1.06) dims, kick 1 hit/s (< 1.62) stays at 1
+    const dim = densityDim({ snare: hits(401, 0.25), kick: hits(101, 1) }, D);
+    expect(dim.kick).toBe(1);
+    expect(dim.snare).toBeCloseTo(Math.max(D.floor, (D.rate.snare / 4.01) ** D.power), 9);
+    expect(dim.snare).toBeLessThan(0.5);
+    const track = new BeamTrack({ snare: hits(401, 0.25), kick: hits(101, 1) });
+    const snareAlpha = Math.max(...beamsAt(track, 10 + B.attack).beams.filter((x) => x.piece === 'snare' && x.landed).map((x) => x.alpha));
+    expect(snareAlpha).toBeCloseTo(dim.snare, 2); // the beam that just landed
+  });
+
+  it('density: Stop This Flame (the reference) keeps full brightness', () => {
+    const dim = densityDim(Object.fromEntries(Object.keys(B.pieces).map((p) => [p, new EventTrack(events.onsets[`drums/${p}`] ?? [], { minStrength: DEFAULT_MIN[p] })])), B.density);
+    for (const v of Object.values(dim)) expect(v).toBeGreaterThan(0.97);
+  });
 
   it('kick resonance: 0 at the hit, first maximum ~27-31 ms later, rings and settles', () => {
     expect(kickImpulse(0)).toBe(0);

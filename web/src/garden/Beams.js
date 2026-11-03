@@ -35,6 +35,7 @@ export class Beams {
   constructor(b = GARDEN.drums.beams) {
     this.b = b;
     this.time = uniform(0);
+    this.gain = uniform(b.gain); // overall beam brightness, live (tuning panel)
     this.root = new THREE.Group();
     this.root.position.y = RECORD_BOTTOM - b.drop; // the landing plane
 
@@ -54,7 +55,7 @@ export class Beams {
         const tex = texture(p.texture, along, uv().x, inf.y, facing, this.time);
         // falling bolt: brightest at its head (bottom); standing column: bright at the plane, fading up
         const shape = inf.z.greaterThan(0.5).select(pow(float(1).sub(along), 0.8), pow(float(1).sub(along), 1.6));
-        return vec4(col.mul(tex.mul(shape).mul(inf.x).mul(this.b.gain)), 1);
+        return vec4(col.mul(tex.mul(shape).mul(inf.x).mul(this.gain)), 1);
       })();
       const mesh = new THREE.InstancedMesh(geo, mat, CAP);
       mesh.frustumCulled = false;
@@ -124,12 +125,14 @@ export class Beams {
       pc.info.needsUpdate = true;
     }
     const rl = ripples.filter((r) => on(r.piece)).slice(-CAP * 6);
+    const rg = this.gain.value / this.b.gain; // ripples follow the overall gain (1 at the default)
     rl.forEach((r, i) => {
       p.set(r.x, 0.001, r.z);
       s.set(2 * r.radius, 1, 2 * r.radius);
       this.ripples.setMatrixAt(i, m4.compose(p, q, s));
       const c = COLORS[r.piece].color;
-      this.rippleCol.array.set([c[0] * r.alpha, c[1] * r.alpha, c[2] * r.alpha], i * 3);
+      const a = r.alpha * rg;
+      this.rippleCol.array.set([c[0] * a, c[1] * a, c[2] * a], i * 3);
     });
     this.ripples.count = rl.length;
     this.ripples.instanceMatrix.needsUpdate = true;
@@ -139,7 +142,7 @@ export class Beams {
       this.gPos.array.set([g.x, g.y, g.z], i * 3);
       this.gSize.array[i] = g.size;
       const c = COLORS[g.piece].color;
-      const a = g.alpha * this.b.gain;
+      const a = g.alpha * this.gain.value;
       this.gCol.array.set([c[0] * a, c[1] * a, c[2] * a], i * 3);
     });
     for (const at of [this.gPos, this.gSize, this.gCol]) at.needsUpdate = true;

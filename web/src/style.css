@@ -69,3 +69,75 @@ body {
 .transport .dur {
   color: var(--muted);
 }
+
+.tune-toggle {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  font: 13px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.tune {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  width: min(300px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-radius: 8px;
+  font: 12px ui-monospace, Menlo, monospace;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+}
+
+.tune-section {
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font: 11px ui-sans-serif, system-ui, sans-serif;
+}
+
+.tune[hidden] {
+  display: none;
+}
+
+.tune-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.tune-head button {
+  border: 0;
+  border-radius: 5px;
+  padding: 3px 9px;
+  background: #2a2a3a;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.tune-row {
+  display: grid;
+  grid-template-columns: 84px 1fr 64px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.tune-row input {
+  min-width: 0;
+}
+
+.tune-val {
+  color: var(--muted);
+  text-align: right;
+}

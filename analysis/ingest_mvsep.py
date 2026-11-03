@@ -23,6 +23,8 @@ PARTITIONS = {
     "bass": ["bass", "other"],
     "drums": ["drums", "other"],
     "vocals": ["vocals", "other"],
+    "strings": ["strings", "other"],
+    "brass": ["brass", "other"],
 }
 REFERENCED = {"drumsep": ("drums", "drums/drums")}  # job: (own stem, ingested reference stem)
 

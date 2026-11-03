@@ -27,5 +27,6 @@ export class ParticleViewGPU {
     this.sprites.count = sim.count;
     this.sprites.frustumCulled = false;
     this.material = material;
+    this.exposure = exposure; // brightness, live (garden tuning panel)
   }
 }

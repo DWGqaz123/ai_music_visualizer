@@ -4,6 +4,7 @@
 import * as THREE from 'three/webgpu';
 import { pass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { uniform } from 'three/tsl';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export class SceneGPU {
@@ -32,7 +33,8 @@ export class SceneGPU {
     const scenePass = pass(this.scene, this.camera);
     const color = scenePass.getTextureNode('output');
     this.bloom = bloom(color, 2.1, 0.5, 0.05);
-    this.post.outputNode = color.add(this.bloom);
+    this.exposure = uniform(1); // master brightness of the final image (garden tuning panel)
+    this.post.outputNode = color.add(this.bloom).mul(this.exposure);
 
     window.addEventListener('resize', () => this.resize());
   }

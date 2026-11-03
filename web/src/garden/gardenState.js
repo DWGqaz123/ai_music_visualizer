@@ -79,15 +79,20 @@ export const GARDEN = {
       gain: 0.55, // overall beam brightness (additive, under bloom)
       // impact: a flash pops where a beam lands (size = flash x width, width capped at 0.16, fades with flashTau), and `bits`
       // particles (per piece) burst out sideways, then float up and fade over `life` s
+      // density: a piece hit more often per second (over the song) than its `rate` here is dimmed by
+      // (rate / songRate)^power, never below `floor`, so a busy song is not brighter overall; never brightened.
+      // Reference rates: Stop This Flame (hits/s after the minStrength thresholds), which stays unchanged.
+      density: { power: 0.90, floor: 0.35, rate: { kick: 1.62, snare: 1.06, toms: 1.36, hh: 4.75, ride: 0.8, crash: 0.14 } },
       impact: { flash: 7, flashTau: 0.1, pop: 0.6, life: 1.6, spread: 0.35, spreadTau: 0.25, rise: 0.3, size: 0.06 },
       pieces: {
         // the camera looks from 90 deg: crash in front, the other five on the two sides (left ~180 deg,
-        // right ~0 deg), none behind, a little further out
-        snare: { sector: [150, 170], r: [2.4, 3.3], width: 0.08, tau: 0.25, ripple: 0.5, rippleLife: 0.6, step: 0.16, bits: 8, texture: 'spiral' },
-        hh: { sector: [170, 190], r: [2.4, 3.4], width: 0.025, tau: 0.12, ripple: 0.22, rippleLife: 0.35, step: 0.1, bits: 3, texture: 'sharp' },
-        toms: { sector: [190, 210], r: [2.4, 3.3], width: 0.1, tau: 0.35, ripple: 0.55, rippleLife: 0.9, step: 0.16, bits: 8, texture: 'core' },
-        kick: { sector: [-20, 10], r: [2.4, 3.2], width: 0.14, tau: 0.3, ripple: 0.7, rippleLife: 0.8, step: 0.18, bits: 10, texture: 'core' },
-        ride: { sector: [10, 30], r: [2.4, 3.4], width: 0.04, tau: 0.25, ripple: 0.3, rippleLife: 0.5, step: 0.12, bits: 4, texture: 'core' },
+        // right ~0 deg), reaching back into the depth (up to ~40 deg past the side) but none behind,
+        // 12 deg gaps between neighbouring pieces
+        snare: { sector: [132, 156], r: [2.4, 3.6], width: 0.08, tau: 0.25, ripple: 0.5, rippleLife: 0.6, step: 0.16, bits: 8, texture: 'spiral' },
+        hh: { sector: [168, 192], r: [2.4, 3.6], width: 0.025, tau: 0.12, ripple: 0.22, rippleLife: 0.35, step: 0.1, bits: 3, texture: 'sharp' },
+        toms: { sector: [204, 228], r: [2.4, 3.6], width: 0.1, tau: 0.35, ripple: 0.55, rippleLife: 0.9, step: 0.16, bits: 8, texture: 'core' },
+        kick: { sector: [-24, 12], r: [2.4, 3.6], width: 0.14, tau: 0.3, ripple: 0.7, rippleLife: 0.8, step: 0.18, bits: 10, texture: 'core' },
+        ride: { sector: [24, 48], r: [2.4, 3.6], width: 0.04, tau: 0.25, ripple: 0.3, rippleLife: 0.5, step: 0.12, bits: 4, texture: 'core' },
         crash: { sector: [65, 115], r: [2.3, 3.0], width: 0.35, tau: 1.0, ripple: 1.4, rippleLife: 1.6, step: 0.3, bits: 18, texture: 'haze' },
       },
     },
@@ -328,6 +333,18 @@ export function beamSpots(times, p, runGap, seed = 0) {
   return out;
 }
 
+// per-piece brightness factor from how often the piece is hit over the whole song (hits/s over the span
+// from the first to the last drum hit of any piece): 1 up to the reference rate, then dimmed
+export function densityDim(tracks, d) {
+  const times = Object.values(tracks).flatMap((tr) => tr.events.map((e) => e.t));
+  const span = times.length > 1 ? Math.max(...times) - Math.min(...times) : 0;
+  return Object.fromEntries(Object.entries(tracks).map(([piece, tr]) => {
+    const rate = span > 0 ? tr.events.length / span : 0;
+    const ref = d.rate[piece] ?? Infinity;
+    return [piece, rate > ref ? Math.max(d.floor, (ref / rate) ** d.power) : 1];
+  }));
+}
+
 // all beams of all pieces, sorted by time: { t, s, piece, x, z }
 export class BeamTrack {
   constructor(tracks, b = GARDEN.drums.beams) {
@@ -337,11 +354,20 @@ export class BeamTrack {
       const spots = beamSpots(track.events.map((e) => e.t), b.pieces[piece], b.runGap, pi * 3.3);
       track.events.forEach((e, n) => this.events.push({ t: e.t, s: Math.min(e.strength, 1.5), piece, x: spots[n][0], z: spots[n][1] }));
     });
+    this.autoDim = densityDim(tracks, b.density);
+    this.dim = { ...this.autoDim };
+    for (const e of this.events) e.a = Math.min(1, e.s) * this.dim[e.piece]; // brightness of the beam and its impact
     this.events.sort((a, c) => a.t - c.t);
     this.times = Float64Array.from(this.events, (e) => e.t);
     const fall = (b.sky - b.drop) / b.fallSpeed;
     const life = Math.max(b.impact.life, ...Object.values(b.pieces).map((p) => Math.max(6 * p.tau, p.rippleLife)));
     this.window = [fall + 0.01, life]; // events this far after / before t can be visible
+  }
+
+  // manual brightness factor for one piece (the tuning panel), in place of its density factor
+  setDim(piece, v) {
+    this.dim[piece] = v;
+    for (const e of this.events) if (e.piece === piece) e.a = Math.min(1, e.s) * v;
   }
 
   countUpTo(t) {
@@ -382,20 +408,20 @@ export function beamsAt(track, t, k = GARDEN.drums.kick) {
       // falling: the head reaches the plane exactly at the hit
       const head = -age * b.fallSpeed;
       if (head >= top) continue;
-      beams.push({ piece: e.piece, x: e.x, z: e.z, y0: head, y1: Math.min(top, head + b.bolt), width: p.width, alpha: Math.min(1, e.s), landed: false });
+      beams.push({ piece: e.piece, x: e.x, z: e.z, y0: head, y1: Math.min(top, head + b.bolt), width: p.width, alpha: e.a, landed: false });
       continue;
     }
     const env = eventEnvelope(age, b.attack, p.tau);
     if (env > 0.01) {
       let w = p.width * (0.5 + 0.5 * env);
       if (e.piece === 'kick') w *= 1 + k.throb * Math.max(-0.8, kickImpulse(age, k) / hmax); // second-order throb
-      beams.push({ piece: e.piece, x: e.x, z: e.z, y0: 0, y1: b.column, width: w, alpha: Math.min(1, e.s) * env, landed: true });
+      beams.push({ piece: e.piece, x: e.x, z: e.z, y0: 0, y1: b.column, width: w, alpha: e.a * env, landed: true });
     }
     const q = age / p.rippleLife;
-    if (q < 1) ripples.push({ piece: e.piece, x: e.x, z: e.z, radius: p.ripple * (1 - (1 - q) ** 3), alpha: Math.min(1, e.s) * (1 - q) ** 2 });
+    if (q < 1) ripples.push({ piece: e.piece, x: e.x, z: e.z, radius: p.ripple * (1 - (1 - q) ** 3), alpha: e.a * (1 - q) ** 2 });
     // impact flash: pops (overshoot) and fades fast
     const fl = eventEnvelope(age, b.attack, im.flashTau);
-    if (fl > 0.01) glows.push({ piece: e.piece, x: e.x, y: 0.02, z: e.z, size: im.flash * Math.min(p.width, 0.16) * (1 + im.pop * Math.exp(-age / 0.05)), alpha: Math.min(1, e.s) * fl });
+    if (fl > 0.01) glows.push({ piece: e.piece, x: e.x, y: 0.02, z: e.z, size: im.flash * Math.min(p.width, 0.16) * (1 + im.pop * Math.exp(-age / 0.05)), alpha: e.a * fl });
     // floating particles: burst out sideways (eased), then drift up, fading
     if (age < im.life) {
       const fade = (1 - age / im.life) ** 1.5 * Math.min(1, age / 0.03);
@@ -410,7 +436,7 @@ export function beamsAt(track, t, k = GARDEN.drums.kick) {
           y: 0.03 + rise * age + 0.05 * Math.sin(3 * age + 6 * hash01(i, j + 0.9)),
           z: e.z + Math.sin(a) * reach * out,
           size: im.size * (0.7 + 0.6 * hash01(i, j + 0.29)),
-          alpha: Math.min(1, e.s) * fade,
+          alpha: e.a * fade,
         });
       }
     }

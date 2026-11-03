@@ -19,6 +19,7 @@ import { buildLayout } from './sim/layout.js';
 import { DEFAULT_PARAMS } from './sim/params.js';
 import { Controls } from './ui/Controls.js';
 import { Hud } from './ui/Hud.js';
+import { TunePanel } from './ui/TunePanel.js';
 import { ParticleSimGPU } from './webgpu/ParticleSimGPU.js';
 import { ParticleViewGPU } from './webgpu/ParticleViewGPU.js';
 import { SceneGPU } from './webgpu/SceneGPU.js';
@@ -135,6 +136,28 @@ async function main() {
       const o = objects[LAYERS[i]];
       if (o) o.visible = !o.visible;
     },
+  });
+
+  // brightness tuning (T): the whole image, each element, each drum piece (default: its density factor)
+  const PIECE_LABEL = { kick: 'kick 红', snare: 'snare 黄', toms: 'toms 绿', hh: 'hh 青', ride: 'ride 紫', crash: 'crash 粉' };
+  const layer = (key, label, u, base = 1) => ({ key, label, min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (u.value = base * v) });
+  new TunePanel(app, {
+    title: '亮度调节',
+    storageKey: `garden-tune:${SONG}`,
+    sliders: [
+      { section: '整体' },
+      layer('exposure', '整体亮度', scene.exposure),
+      { key: 'bloom', label: '泛光 bloom', min: 0, max: 4, step: 0.05, value: 2.1, onInput: (v) => (scene.bloom.strength.value = v) },
+      { section: '各元素' },
+      layer('mountain', '贝斯山峰', mountain.gain),
+      layer('piano', '钢琴粒子', view.exposure, params.exposure),
+      layer('vocals', '人声圆环', vocal.gain),
+      layer('record', '唱片底座', record.gain),
+      layer('ball', '小球', ballView.gain),
+      layer('gain', '鼓光柱', beams.gain, GARDEN.drums.beams.gain),
+      { section: '鼓件（默认按鼓点密度自动）' },
+      ...BEAM_PIECES.map((p) => ({ key: p, label: PIECE_LABEL[p], min: 0, max: 1.5, step: 0.01, value: 1, auto: beamTrack.autoDim[p], onInput: (v) => beamTrack.setDim(p, v) })),
+    ],
   });
 
   let bob = { cam: 0, target: 0 };

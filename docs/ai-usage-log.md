@@ -283,3 +283,42 @@ Course requirement: record what AI wrote and what the student decided.
 - Student decided: the beam end should not just vanish; add an impact when it hits the ground, and particles
   floating out after it lands. AI added an impact flash (pop + 0.1 s fade) and per-piece particle bursts that spread
   out and float up for 1.6 s, both pure in t inside `beamsAt` (test added), rendered as additive sprites.
+
+## 2026-11-03 — Second song: Love Never Felt So Good (Michael Jackson, DM Classic Radio Mix)
+
+**Student decided**
+- Apply the same visuals to a second song; first run the identification and separation steps and see which
+  instruments there are; then continue with the pipeline.
+
+**AI (Claude Code) did**
+- MVSEP Mega 53-stem diagnosis plus dedicated checks (guitar, organ, synth, strings, brass): no guitar / organ;
+  strings and brass are real layers; tempo 120 BPM 4/4 (beat_this).
+- Same pipeline as song 1: MVSEP vocals / drums / bass / DrumSep, local BS-Roformer-SW piano, gain correction
+  (ingest_mvsep.py now also handles strings / brass), finalize (stems sum to the mix within -155 dB), Transkun piano
+  transcription, features, events, web export. Chose (open for review): strings and brass as separate stems,
+  piano register split at MIDI 52 / 68 from the note histogram.
+- `config/love-never-felt-so-good.json`; the garden loads it with `?song=love-never-felt-so-good`, no code changes.
+
+**Student decided:** drum beam brightness adapts to each song's drum density (instead of per-song tuning).
+
+**AI (Claude Code) did**
+- `densityDim` in gardenState.js: per piece, factor = (reference rate / song rate)^0.75, floor 0.35, never above 1;
+  reference rates are Stop This Flame's, so song 1 is unchanged. Applied to beams, ripples, flashes and particles.
+  Song 2: snare 0.40, crash 0.72, kick 0.96, hh 0.95. Two new tests (45 pass).
+
+**Student decided:** side drum beams reach further into the depth, with bigger gaps between pieces.
+
+**AI (Claude Code) did**
+- New sectors (12 deg gaps, radius 2.4-3.6): left snare 132-156, hh 168-192, toms 204-228; right ride 24-48,
+  kick -24..12; crash unchanged. Tests pass; checked in screenshots.
+
+**Student decided:** the automatic density dimming was not visible enough; add an on-page slider panel so the
+viewer can tune brightness by hand. (Student also raised the density power to 0.9 in gardenState.js.)
+
+**AI (Claude Code) did**
+- `web/src/ui/TunePanel.js` (button top right, or T): sliders for overall beam brightness, one factor per drum
+  piece (default = its density factor, marked 自动), and bloom strength; 自动 resets; values remembered per song
+  in localStorage (best effort). `BeamTrack.setDim`, live `Beams.gain` uniform. Checked in headless Chrome.
+- Student: the panel should cover the whole image, not only the drums. Added a master exposure on the final image
+  (SceneGPU), brightness uniforms for the mountain, record, ball, vocal ring and piano particles (their existing
+  exposure); the panel now has sections 整体 / 各元素 / 鼓件. Checked in headless Chrome.
