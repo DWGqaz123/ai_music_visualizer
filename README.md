@@ -48,11 +48,29 @@ Keys: space = play/pause, ←/→ = seek ±5 s, H = HUD, T = brightness panel, R
 Earlier directions (WebGL2 particle "onion": tag `webgl2-baseline`; its WebGPU port and the MLS-MPM
 sandbox) were removed from the tree; they are in the git history.
 
+## Desktop app (`desktop/`, Electron 45, work in progress)
+
+```sh
+cd desktop
+npm install
+npm run dev        # serves web/ with Vite if needed, opens the garden in Electron
+npm test           # imported-file library (Node test runner)
+node test/e2e.mjs out ~/Music/a.mp3 ~/Music/b.flac   # real app: import, play, curated songs unchanged
+node test/instant-e2e.mjs out ~/Music/a.flac 30,60 [curated id]   # instant layer: timing, seek, fps, screenshots
+```
+
+Import your own audio with File ▸ Import Audio Files… (⌘O), the "My files" tab of the song switcher, or
+by dropping files onto the window (mp3, m4a, flac, wav). An imported song gets the instant layer: the
+whole mix is analysed in a Web Worker in a few seconds (`web/src/instant/`), with a live analysis
+until then. The app keeps only the file's path and tags
+(`library.json` in the app's data folder); a song's id is a hash of the file's contents.
+
 ## Tests
 
 ```sh
 cd web
-npx vitest run                  # data layer, piano, garden mappings, song-change fall
+npx vitest run                  # data layer, piano, garden mappings, song-change fall, instant analysis
+node test/instant-eval.mjs song.flac [events.json]   # instant layer on a real song: time, onsets / beats vs offline
 node test/garden-seek.mjs out      # same picture after seeks from different positions
 node test/garden-shots.mjs out 12,47 '' 1 song=<id>   # screenshots at fixed times
 node test/garden-record.mjs out 40 60   # video of 0:40-1:00 (no audio)

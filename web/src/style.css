@@ -686,3 +686,120 @@ body {
     top: 66px;
   }
 }
+
+/* ---------- song sources: tabs, import ---------- */
+.sw-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 2px 4px 8px;
+}
+
+.sw-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: 12px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+
+.sw-tab span {
+  font: 10px ui-monospace, Menlo, monospace;
+  opacity: 0.7;
+}
+
+.sw-tab:hover {
+  color: var(--fg);
+}
+
+.sw-tab.is-on {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--fg);
+}
+
+.sw-list {
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+}
+
+.sw-import {
+  display: block;
+  width: calc(100% - 8px);
+  margin: 0 4px 4px;
+  padding: 9px 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--fg);
+  font: 13px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+
+.sw-import:hover {
+  border-color: rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sw-hint,
+.sw-empty {
+  padding: 4px 10px 8px;
+  color: var(--muted);
+  font: 11px ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.sw-empty {
+  padding: 14px 10px;
+  text-align: center;
+}
+
+/* ---------- toast ---------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 130px;
+  z-index: 40;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: rgba(14, 14, 24, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--fg);
+  font: 13px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  white-space: pre-line;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+  transition: opacity 0.25s, transform 0.25s;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------- drop files to import ---------- */
+body.dropping::after {
+  content: 'Drop audio files to import';
+  position: fixed;
+  inset: 12px;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  border: 2px dashed rgba(184, 148, 255, 0.7);
+  border-radius: 18px;
+  background: rgba(10, 10, 20, 0.55);
+  color: var(--fg);
+  font: 600 20px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  pointer-events: none;
+}
+
+.mixer[hidden] {
+  display: none;
+}

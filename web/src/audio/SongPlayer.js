@@ -5,10 +5,10 @@
 // heard (solo: just those; mute: all the others), then at one scheduled audio-clock time starts
 // them and fades the mix out (and back the other way), 30 ms crossfade. The stems sum to the mix
 // (export.py checks it, and that every compressed file has 0 lag), so nothing jumps.
-// AudioContext time is the master clock, as in StemPlayer:
+// AudioContext time is the master clock:
 //   song time t = (ctx.currentTime - startCtxTime) + offset + excerptStart - outputLatency
-// Same interface as StemPlayer (time, position, play, pause, seek, on, duration, latency, playing),
-// plus master volume (fadeTo), stems (setStem) and dispose().
+// Interface: time, position, play, pause, seek, on, duration, latency, playing; master volume (fadeTo),
+// stems (setStem / setStems / audible) and dispose(). An imported file (fromBytes) has a mix and no stems.
 
 const START_LEAD = 0.05; // schedule slightly ahead so all sources share one start time
 const XFADE = 0.03;
@@ -33,6 +33,17 @@ export class SongPlayer {
     const stems = Object.fromEntries(info.files.map((f) => [f.replace(/\.wav$/, ''), `${base}/${f}`]));
     const buffers = Object.fromEntries(await Promise.all(Object.entries(stems).map(async ([id, u]) => [id, await decode(ctx, u, signal)])));
     return new SongPlayer(ctx, { stems, buffers, excerptStart });
+  }
+
+  // a whole song from its encoded bytes (an imported file): the mix only, no stems
+  static async fromBytes(ctx, bytes) {
+    let mix;
+    try {
+      mix = await ctx.decodeAudioData(bytes);
+    } catch {
+      throw new Error('This audio file could not be decoded');
+    }
+    return new SongPlayer(ctx, { mix, stems: {} });
   }
 
   constructor(ctx, { mix = null, stems, buffers = {}, excerptStart = 0 }) {

@@ -1,0 +1,20 @@
+{
+  "name": "soundscape-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Soundscape desktop app: the web garden in Electron, with imported files (and later NetEase / MVSEP).",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node scripts/run.mjs --dev",
+    "start": "node scripts/run.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "music-metadata": "^12.3.5"
+  },
+  "devDependencies": {
+    "electron": "45.2.3",
+    "playwright-core": "^1.64.1"
+  }
+}

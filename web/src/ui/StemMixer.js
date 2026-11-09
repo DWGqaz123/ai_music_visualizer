@@ -93,6 +93,7 @@ export class StemMixer {
     }
     this.stage.replaceChildren(face);
     this.face = face;
+    this.root.hidden = ids.length === 0; // a song without stems (an imported file) has no strip
     this.sync();
   }
 

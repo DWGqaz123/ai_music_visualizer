@@ -458,3 +458,58 @@ two pages, the MPM sandbox and the Demucs script (asked and confirmed).
 - Translated the song switcher, stem strip, brightness panel and HUD buttons (and their aria labels / tooltips);
   widened the panel's value column (English "auto" wrapped) and put the panel above the HUD button on phones.
   Checked desktop and 390 px screenshots; no CJK text left in web/src.
+
+## 2026-11-09 — Desktop app (task docs/tasks/2026-11-09-netease-byok.md), phase 0
+
+**Student decided:** open-source desktop app with three sources (two hand-tuned songs, imported files, the user's
+NetEase account) and two layers (instant, deep with the user's own MVSEP key); NetEase through the original
+NeteaseCloudMusicApi npm package as a function library; browser version backed up on `browser-backup`; work on
+`desktop`; phase order 1, 2 -> 4 -> 3.
+
+**AI (Claude Code) did**
+- Research: NeteaseCloudMusicApi (GitHub archived 2024-04, npm releases by the author through 4.32.0 in 2026-05,
+  MIT, no unblock dependency); the maintained fork @neteasecloudmusicapienhanced/api (MIT, but depends on
+  unblockmusic-utils, which conflicts with the boundary); how MineRadio (GPL, read only) uses NetEase: same package
+  as a library, a localhost HTTP server, plaintext cookie file, restriction messages from fee / freeTrialInfo, and
+  fallbacks to other platforms plus a decryptor (outside our boundary).
+- Electron spike in a scratch folder: Electron 45.2.3 / Chromium 156 opens garden.html with context isolation and
+  sandbox: WebGPU (Metal 3), rendering, AAC decode and playback work unchanged.
+
+### Phase 1 — Electron shell, source interface, imported files
+
+**AI (Claude Code) did**
+- `desktop/`: main process (context isolation, sandbox, no Node in the page, navigation and new windows blocked,
+  IPC only from our page), sandboxed preload exposing `window.soundscapeDesktop`, launcher that starts Vite and
+  clears ELECTRON_RUN_AS_NODE, File ▸ Import menu (⌘O).
+- One source interface (list / songDetail / audio / lyrics): `web/src/sources/` (curated over HTTP, desktop sources
+  through the bridge) and `desktop/sources/local.js` (imported files: content-hash ids, tags via music-metadata,
+  library.json, no paths given to the page, clear error for moved files).
+- Garden: songs loaded by source; imported songs decoded from bytes (`SongPlayer.fromBytes`) and drawn with silent
+  analysis data (`sources/silent.js`) until phase 2; switcher with source tabs and an import button; drag and drop
+  with an overlay; toast messages; the stem strip hides for songs without stems.
+- Tests: desktop library (3, synthetic WAVs), song keys and silent data giving finite, resting garden values (2),
+  Electron end-to-end with synthetic mp3 / m4a / flac / wav files: import through the button, each plays, curated
+  song unchanged, non-audio refused, no page errors (10 checks PASS). Browser: 39 tests, seek check PASS.
+
+### Phase 2 — instant layer
+
+**AI (Claude Code) did**
+- `web/src/instant/analysis.js` (pure, runs in a Web Worker): two STFTs (22 kHz / 1024 for onsets and levels,
+  5.5 kHz / 2048 for pitch), band spectral-flux onsets with level gates, tempo by autocorrelation with a
+  120 BPM prior, Ellis dynamic-programming beats, downbeats from harmonic change + kick - snare, chroma by
+  register for the piano rings and hammer pulses, mid-band level, octave bands and HPS f0 for the vocal ring;
+  output in the curated data formats. `worker.js` / `client.js` (session cache), `InstantPianoTrack`,
+  `live.js` (AnalyserNode stand-in until the analysis is ready); songs can swap their analysis in place.
+- Tuning against the curated songs' offline analysis (`test/instant-eval.mjs`): onset thresholds by F-measure
+  grid search; level mapping calibrated to the curated song averages. Found and fixed: onsets 20-30 ms early
+  with a 2048 window (now 1024), false kicks from high-frequency noise (level gate), downbeats wrong on a
+  four-on-the-floor song (harmonic change), mountain and piano too bright on a full mix (calibration).
+- Tests: synthetic signals (FFT, sine band, sweep, 120 BPM kick train timing / tempo / beats, hi-hat noise,
+  A440 chroma and hammer pulse, f0) — 45 web tests; Electron end-to-end on both curated originals imported as
+  files: analysis 2.0 / 3.0 s in the app, live analysis moves the picture before, beams after, same state when
+  seeking to 75 s from 20 s and 150 s, 120 fps like the curated songs, no page errors.
+- Student: the instant mountain moves with the drums, not the bass. Measured: on Love Never Felt So Good the
+  mountain correlated 0.06 with the offline bass stem and 0.93 with the kick. Tried a median filter (HPSS-style,
+  little gain: the disco kick rings too long), a kick-gated replacement (worse), then a low quantile (20th) over
+  0.5 s on the low bins: bass 0.54, kick 0.11 (Stop This Flame bass 0.85). Trade-off documented (~0.15 s
+  late / early, fast bass notes smoothed). Recalibrated the level mapping; tests and e2e PASS.

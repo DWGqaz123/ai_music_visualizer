@@ -25,7 +25,12 @@ import { buildRingLayout } from './sim/layout.js';
 import { DEFAULT_PARAMS } from './sim/params.js';
 import { Controls } from './ui/Controls.js';
 import { Hud } from './ui/Hud.js';
+import { SOURCES, desktop, parseKey, sourceOf } from './sources/index.js';
+import { DEFAULT_REGISTERS, silentEvents, silentNotes } from './sources/silent.js';
+import { analyseSong } from './instant/client.js';
+import { LiveSampler } from './instant/live.js';
 import { SongSwitcher } from './ui/SongSwitcher.js';
+import { toast } from './ui/Toast.js';
 import { StemMixer } from './ui/StemMixer.js';
 import { TunePanel } from './ui/TunePanel.js';
 import { ParticleSimGPU } from './webgpu/ParticleSimGPU.js';
@@ -56,8 +61,19 @@ function median(arr) {
   return s[s.length >> 1];
 }
 
-// everything that belongs to one song; dispose() lets its audio go
-async function loadSong(id, ctx, mountain) {
+// what a song is drawn from. A curated song has its offline analysis and stems. Any other song (an
+// imported file) gets the instant layer: a live analysis of what is playing straight away
+// (instant/live.js), replaced by the whole-song analysis from a Web Worker a few seconds later
+// (instant/client.js). `later` resolves to that analysis.
+async function loadSongData(key, ctx) {
+  const source = sourceOf(key);
+  const { id } = parseKey(key);
+  if (source.id !== 'curated') {
+    const player = await SongPlayer.fromBytes(ctx, await source.audio(id));
+    const live = new LiveSampler(ctx, player.master);
+    const later = analyseSong(key, player.tracks.get('mix').buffer);
+    return { sampler: live, events: silentEvents, piano: new PianoTrack(silentNotes, DEFAULT_REGISTERS), player, live, later };
+  }
   const config = await fetch(`config/${id}.json`).then((r) => r.json());
   const base = `songs/${id}`;
   const [sampler, events] = await Promise.all([
@@ -69,6 +85,15 @@ async function loadSong(id, ctx, mountain) {
   const pianoStem = config.stems.find((s) => s.id === 'piano');
   const piano = await PianoTrack.load(`${base}/features/piano_notes.json`, pianoStem.chroma.registersMidi);
   const player = await SongPlayer.load(ctx, `${base}/web`, { excerptStart: config.audio.excerpt.start });
+  return { sampler, events, piano, player };
+}
+
+// everything that belongs to one song (key: see sources/index.js); dispose() lets its audio go.
+// setAnalysis() swaps the data the song is drawn from (the instant layer: live, then whole-song).
+async function loadSong(key, ctx, mountain) {
+  const { sampler, events, piano, player, live = null, later = null } = await loadSongData(key, ctx);
+  const bands = MOUNTAIN_BANDS;
+  const song = { id: key, player, live, later, analysis: live ? 'live' : 'curated' };
 
   // summit ball: the ground under it is the highest of the central columns
   const summitCols = mountain.cols.filter((c) => Math.hypot(c.x, c.z) <= GARDEN.ball.footprint);
@@ -79,37 +104,46 @@ async function loadSong(id, ctx, mountain) {
     let h = 0;
     for (const c of summitCols) {
       const i = Math.min(bands - 2, Math.floor(c.band));
-      bandLv[i] = heard ? sampler.sample('bass', `spec_${i}`, t) : 0;
-      bandLv[i + 1] = heard ? sampler.sample('bass', `spec_${i + 1}`, t) : 0;
+      bandLv[i] = heard ? song.sampler.sample('bass', `spec_${i}`, t) : 0;
+      bandLv[i + 1] = heard ? song.sampler.sample('bass', `spec_${i + 1}`, t) : 0;
       h = Math.max(h, columnHeight(c, bandAt(bandLv, c.band)));
     }
     return h;
   };
-  // drum pieces: one onset track each (thresholds from the drum table)
-  const pieceTrack = (name) => new EventTrack(events.onsets[`drums/${name}`] ?? [], { minStrength: params.drums[name].minStrength });
-  const kicks = pieceTrack('kick');
-  return {
-    id,
-    config,
-    sampler,
-    piano,
-    player,
-    kicks,
-    drumTrack: new EventTrack(events.onsets.drums, { minStrength: params.drumMinStrength }),
-    beats: new BeatGrid(events.beats.beats),
-    downbeats: events.beats.downbeats,
-    vocalPitchMedian: median(sampler.channel('vocals', 'pitch_midi')),
-    beamTrack: new BeamTrack(Object.fromEntries(BEAM_PIECES.map((p) => [p, p === 'kick' ? kicks : pieceTrack(p)]))),
-    ball: new SummitBall(summitHeight, GARDEN.ball, { kicks }),
-    dispose: () => player.dispose(),
+  song.setAnalysis = (a) => {
+    // drum pieces: one onset track each (thresholds from the drum table)
+    const pieceTrack = (name) => new EventTrack(a.events.onsets[`drums/${name}`] ?? [], { minStrength: params.drums[name].minStrength });
+    const kicks = pieceTrack('kick');
+    Object.assign(song, {
+      sampler: a.sampler,
+      piano: a.piano,
+      kicks,
+      drumTrack: new EventTrack(a.events.onsets.drums ?? [], { minStrength: params.drumMinStrength }),
+      beats: new BeatGrid(a.events.beats.beats),
+      downbeats: a.events.beats.downbeats,
+      vocalPitchMedian: median(a.sampler.channel('vocals', 'pitch_midi')),
+      beamTrack: new BeamTrack(Object.fromEntries(BEAM_PIECES.map((p) => [p, p === 'kick' ? kicks : pieceTrack(p)]))),
+    });
+    if (song.ball) song.ball.kicks = kicks;
   };
+  song.setAnalysis({ sampler, events, piano });
+  song.ball = new SummitBall(summitHeight, GARDEN.ball, { kicks: song.kicks });
+  song.dispose = () => {
+    live?.dispose();
+    player.dispose();
+  };
+  return song;
 }
 
 async function main() {
   const app = document.getElementById('app');
   const status = document.getElementById('status');
   const say = (msg) => (status.textContent = msg);
-  const switcher = new SongSwitcher(document.body, songFromUrl(), { onSelect: (id) => switchTo(id) });
+  const switcher = new SongSwitcher(document.body, songFromUrl(), {
+    sources: SOURCES,
+    onSelect: (key) => switchTo(key),
+    onImport: desktop ? () => desktop.library.pick() : null,
+  });
   status.style.zIndex = 25; // keep the loading message above the fade
   if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (use Chrome, Edge or Safari 26+)');
 
@@ -128,7 +162,17 @@ async function main() {
 
   say('loading song…');
   const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' });
-  let S = await loadSong(songFromUrl(), ctx, mountain);
+  let S;
+  try {
+    S = await loadSong(songFromUrl(), ctx, mountain);
+  } catch (err) {
+    // e.g. an imported song in a plain browser, or a file that was moved: start on the default song
+    console.error(err);
+    toast(`Could not open that song: ${err.message}`);
+    S = await loadSong(DEFAULT_SONG, ctx, mountain);
+    switcher.setCurrent(S.id);
+    history.replaceState(null, '', location.pathname);
+  }
 
   // the piano rings are the only particles; the simulation is the same for every song (no rebuild, no
   // shader compile on a song change)
@@ -207,6 +251,29 @@ async function main() {
   };
   makeTune();
 
+  // instant layer: when the whole-song analysis of a song arrives, it replaces the live one (no reset:
+  // the ball and the particles carry on; from now on the picture is a pure function of t again)
+  const watchAnalysis = (song) => song.later?.then(
+    (a) => {
+      if (song.analysis === 'instant') return;
+      song.setAnalysis(a);
+      song.analysis = 'instant';
+      song.live?.dispose();
+      song.live = null;
+      console.info(`instant analysis of ${song.id}: ${a.ms} ms, ${a.events.beats.bpm} BPM`);
+      if (song !== S) return;
+      hud.sampler = S.sampler;
+      hud.drumTrack = S.drumTrack;
+      syncDrums();
+      makeTune();
+    },
+    (err) => {
+      console.error(err);
+      if (song === S) toast(`Could not analyse this song: ${err.message}`);
+    },
+  );
+  watchAnalysis(S);
+
   let lastT = S.player.time();
   let needsReset = true;
   const watchSeek = (player) => player.on((type) => {
@@ -225,9 +292,13 @@ async function main() {
     if (fall || id === S.id) return;
     const pending = { id, song: null, wasPlaying: S.player.playing };
     loadSong(id, ctx, mountain).then(
-      (song) => (pending.song = song),
+      (song) => {
+        pending.song = song;
+        watchAnalysis(song);
+      },
       (err) => {
         console.error(err);
+        toast(`Could not play that song: ${err.message}`);
         pending.song = S; // land back on the same song
       },
     );
@@ -321,6 +392,7 @@ async function main() {
 
   // --- per frame ---
   function applyFrame(t) {
+    S.live?.update(); // instant layer before its whole-song analysis is ready
     const pf = computePiano(t, { sampler: shown, piano: heard('piano') ? S.piano : silentPiano, params });
     applyPianoUniforms(U, pf);
     sim.view.pianoAct.array.splice(0, 36, ...pf.act);
@@ -367,7 +439,38 @@ async function main() {
     get ball() { return S.ball; },
     get beamTrack() { return S.beamTrack; },
     get falling() { return !!fall; },
+    get analysis() { return S.analysis; },
   };
+
+  // --- imported files (desktop app): File menu / import button / drag and drop ---
+  if (desktop) {
+    desktop.library.onChanged(async ({ added, skipped }) => {
+      await switcher.refresh();
+      if (skipped.length) toast(skipped.map((x) => `${x.path.split(/[\\/]/).pop()}: ${x.reason}`).join('\n'), 8000);
+      if (added.length) {
+        switcher.showSource('local');
+        switchTo(`local:${added[0].id}`); // play the (first) imported song
+      }
+    });
+    let depth = 0; // dragenter / dragleave also fire for child elements
+    const dropping = (on) => document.body.classList.toggle('dropping', on);
+    window.addEventListener('dragenter', (e) => {
+      if (![...e.dataTransfer.types].includes('Files')) return;
+      depth++;
+      dropping(true);
+    });
+    window.addEventListener('dragleave', () => {
+      depth = Math.max(0, depth - 1);
+      if (!depth) dropping(false);
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      depth = 0;
+      dropping(false);
+      if (e.dataTransfer.files.length) desktop.library.importFiles(e.dataTransfer.files);
+    });
+  }
 
   say('');
   status.remove();
