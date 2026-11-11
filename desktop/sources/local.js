@@ -89,6 +89,14 @@ export class LocalLibrary {
     }
   }
 
+  // the file of a song (main process only: the deep layer reads it; the page never gets paths)
+  async filePath(id) {
+    await this.load();
+    const s = this.songs[id];
+    if (!s) throw new Error(`No imported song ${id}`);
+    return s.path;
+  }
+
   async lyrics() {
     return null; // imported files have no lyrics source
   }

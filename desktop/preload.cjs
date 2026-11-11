@@ -3,6 +3,8 @@
 //   library.pick()            open-file dialog, imports the chosen files
 //   library.importFiles(files) import File objects dropped on the page (their paths stay in here)
 //   library.onChanged(fn)     after any import (also from the File menu): fn({ added, skipped })
+//   deep.*                    deep layer: settings, key (checked with MVSEP, stored in the keychain),
+//                             analyse / cancel / status, cached files, cache size; onProgress(fn)
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
@@ -12,6 +14,23 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     detail: (source, id) => ipcRenderer.invoke('source:detail', source, id),
     audio: (source, id) => ipcRenderer.invoke('source:audio', source, id),
     lyrics: (source, id) => ipcRenderer.invoke('source:lyrics', source, id),
+  },
+  deep: {
+    settings: () => ipcRenderer.invoke('deep:settings'),
+    setSettings: (s) => ipcRenderer.invoke('deep:setSettings', s),
+    setKey: (key) => ipcRenderer.invoke('deep:setKey', key),
+    clearKey: () => ipcRenderer.invoke('deep:clearKey'),
+    status: (source, id) => ipcRenderer.invoke('deep:status', source, id),
+    analyse: (source, id) => ipcRenderer.invoke('deep:analyse', source, id),
+    cancel: (source, id) => ipcRenderer.invoke('deep:cancel', source, id),
+    cache: () => ipcRenderer.invoke('deep:cache'),
+    clearCache: () => ipcRenderer.invoke('deep:clearCache'),
+    file: (source, id, rel) => ipcRenderer.invoke('deep:file', source, id, rel),
+    onProgress: (fn) => {
+      const listener = (_e, p) => fn(p);
+      ipcRenderer.on('deep:progress', listener);
+      return () => ipcRenderer.removeListener('deep:progress', listener);
+    },
   },
   library: {
     pick: () => ipcRenderer.invoke('library:pick'),

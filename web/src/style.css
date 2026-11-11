@@ -803,3 +803,89 @@ body.dropping::after {
 .mixer[hidden] {
   display: none;
 }
+
+/* ---------- deep layer panel ---------- */
+.deep-toggle {
+  right: 84px;
+}
+
+.tune.deep {
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+}
+
+.deep-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.deep-note {
+  padding: 3px 0;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.deep-note.ok {
+  color: #9be3b4;
+}
+
+.deep-key {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--fg);
+  font: 12px ui-monospace, Menlo, monospace;
+}
+
+.deep-btn {
+  margin: 3px 0;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  background: #2a2a3a;
+  color: var(--fg);
+  font: 12px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+
+.deep-btn.primary {
+  border-color: rgba(184, 148, 255, 0.6);
+  background: rgba(184, 148, 255, 0.22);
+}
+
+.deep-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.deep-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 5, 12, 0.6);
+}
+
+.deep-modal[hidden] {
+  display: none;
+}
+
+.deep-modal-box {
+  width: min(460px, calc(100vw - 32px));
+  padding: 18px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  background: rgba(16, 16, 28, 0.96);
+  color: var(--fg);
+  font: 13px/1.55 ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.deep-modal-box .deep-row {
+  justify-content: flex-end;
+}

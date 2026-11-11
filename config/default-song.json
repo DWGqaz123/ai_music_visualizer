@@ -1,0 +1,298 @@
+{
+  "_comment": "Generic config for the desktop app's deep layer (any song, no per-song tuning). deep.py fills in id / title, picks the tier's sources and writes <work>/config/<id>.json. The MVSEP jobs of each tier run in order; `input` is the original mix or a stem of an earlier job (job/stem).",
+  "id": "",
+  "title": "",
+  "artist": "",
+  "audio": {
+    "sampleRate": 44100,
+    "excerpt": {
+      "start": 0.0,
+      "end": null
+    }
+  },
+  "analysis": {
+    "hop": 512,
+    "nFft": 2048,
+    "bandEdgesHz": [
+      20,
+      250,
+      2000,
+      16000
+    ],
+    "gateDb": -60
+  },
+  "deep": {
+    "tiers": {
+      "lite": {
+        "credits": "about 12 for a 4-minute song",
+        "jobs": [
+          {
+            "name": "sw",
+            "sepType": 63,
+            "opts": {},
+            "input": "original"
+          },
+          {
+            "name": "drumsep",
+            "sepType": 37,
+            "opts": {
+              "add_opt1": 7,
+              "add_opt2": 0
+            },
+            "input": "sw/drums"
+          },
+          {
+            "name": "transkun",
+            "sepType": 113,
+            "opts": {
+              "add_opt1": 0
+            },
+            "input": "sw/piano"
+          }
+        ],
+        "sources": {
+          "bass": "mvsep/sw/bass",
+          "drums": "mvsep/sw/drums",
+          "piano": "mvsep/sw/piano",
+          "vocals": "mvsep/sw/vocals"
+        }
+      },
+      "hq": {
+        "credits": "about 24 for a 4-minute song",
+        "jobs": [
+          {
+            "name": "vocals",
+            "sepType": 40,
+            "opts": {
+              "add_opt1": 81
+            },
+            "input": "original"
+          },
+          {
+            "name": "drums",
+            "sepType": 44,
+            "opts": {
+              "add_opt1": 6
+            },
+            "input": "original"
+          },
+          {
+            "name": "bass",
+            "sepType": 41,
+            "opts": {
+              "add_opt1": 5
+            },
+            "input": "original"
+          },
+          {
+            "name": "drumsep",
+            "sepType": 37,
+            "opts": {
+              "add_opt1": 7,
+              "add_opt2": 0
+            },
+            "input": "original"
+          },
+          {
+            "name": "sw",
+            "sepType": 63,
+            "opts": {},
+            "input": "original"
+          },
+          {
+            "name": "transkun",
+            "sepType": 113,
+            "opts": {
+              "add_opt1": 0
+            },
+            "input": "sw/piano"
+          }
+        ],
+        "sources": {
+          "bass": "mvsep/bass/bass",
+          "drums": "mvsep/drums/drums",
+          "piano": "mvsep/sw/piano",
+          "vocals": "mvsep/vocals/vocals"
+        }
+      }
+    }
+  },
+  "stems": [
+    {
+      "id": "bass",
+      "role": "core",
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.08
+        },
+        "slow": {
+          "attack": 0.15,
+          "release": 0.6
+        }
+      },
+      "onset": {
+        "delta": 0.12,
+        "minIntervalMs": 120
+      },
+      "pitch": {
+        "fmin": 30,
+        "fmax": 300
+      },
+      "spectrum": {
+        "midiLo": 24,
+        "bandSemis": 2,
+        "bands": 24,
+        "spanDb": 36,
+        "env": {
+          "attack": 0.015,
+          "release": 0.15
+        }
+      },
+      "source": ""
+    },
+    {
+      "id": "drums",
+      "role": "dots",
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.005,
+          "release": 0.06
+        },
+        "slow": {
+          "attack": 0.1,
+          "release": 0.5
+        }
+      },
+      "onset": {
+        "delta": 0.1,
+        "minIntervalMs": 70
+      },
+      "eventFields": {
+        "low": [
+          "kick"
+        ],
+        "high": [
+          "hh",
+          "ride",
+          "crash"
+        ],
+        "snare": [
+          "snare"
+        ],
+        "toms": [
+          "toms"
+        ]
+      },
+      "pieceOnset": {
+        "default": {
+          "delta": 0.1,
+          "minIntervalMs": 50
+        },
+        "toms": {
+          "delta": 0.2,
+          "minIntervalMs": 90
+        },
+        "ride": {
+          "delta": 0.2,
+          "minIntervalMs": 120
+        },
+        "crash": {
+          "delta": 0.35,
+          "minIntervalMs": 1000
+        }
+      },
+      "source": "",
+      "pieces": {
+        "kick": "mvsep/drumsep/kick",
+        "snare": "mvsep/drumsep/snare",
+        "toms": "mvsep/drumsep/toms",
+        "hh": "mvsep/drumsep/hh",
+        "ride": "mvsep/drumsep/ride",
+        "crash": "mvsep/drumsep/crash"
+      }
+    },
+    {
+      "id": "piano",
+      "role": "disc",
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.12
+        },
+        "slow": {
+          "attack": 0.2,
+          "release": 0.8
+        }
+      },
+      "onset": {
+        "delta": 0.12,
+        "minIntervalMs": 90
+      },
+      "source": "",
+      "chroma": {
+        "registersMidi": [
+          21,
+          52,
+          68,
+          109
+        ],
+        "smoothSec": 0.5
+      },
+      "transcription": {
+        "midi": "final/piano.transkun.mid",
+        "model": "Transkun via MVSEP (sep_type 113)",
+        "decaySec": 1.0
+      }
+    },
+    {
+      "id": "vocals",
+      "role": "ribbon",
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.1
+        },
+        "slow": {
+          "attack": 0.2,
+          "release": 0.8
+        }
+      },
+      "onset": {
+        "delta": 0.15,
+        "minIntervalMs": 120
+      },
+      "pitch": {
+        "fmin": 80,
+        "fmax": 1000
+      },
+      "source": ""
+    },
+    {
+      "id": "other",
+      "role": "halo",
+      "dbRange": "auto",
+      "env": {
+        "fast": {
+          "attack": 0.02,
+          "release": 0.15
+        },
+        "slow": {
+          "attack": 0.3,
+          "release": 1.0
+        }
+      },
+      "onset": {
+        "delta": 0.15,
+        "minIntervalMs": 150
+      },
+      "source": "@remainder"
+    }
+  ],
+  "hiddenStems": [],
+  "cues": []
+}

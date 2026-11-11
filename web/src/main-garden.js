@@ -29,6 +29,8 @@ import { SOURCES, desktop, parseKey, sourceOf } from './sources/index.js';
 import { DEFAULT_REGISTERS, silentEvents, silentNotes } from './sources/silent.js';
 import { analyseSong } from './instant/client.js';
 import { LiveSampler } from './instant/live.js';
+import { blendSampler, loadDeep, withFallback } from './sources/deep.js';
+import { DeepPanel, stageText } from './ui/DeepPanel.js';
 import { SongSwitcher } from './ui/SongSwitcher.js';
 import { toast } from './ui/Toast.js';
 import { StemMixer } from './ui/StemMixer.js';
@@ -68,6 +70,13 @@ function median(arr) {
 async function loadSongData(key, ctx) {
   const source = sourceOf(key);
   const { id } = parseKey(key);
+  if (source.id !== 'curated' && desktop?.deep && (await desktop.deep.status(source.id, id)).ready) {
+    // deep layer from the cache: its stems when kept, its missing parts from the instant layer
+    const d = await loadDeep(source.id, id);
+    const player = d.hasStems ? await SongPlayer.load(ctx, 'web', { bytes: d.bytes }) : await SongPlayer.fromBytes(ctx, await source.audio(id));
+    const a = d.missing.length ? withFallback(d, await analyseSong(key, player.tracks.get('mix').buffer)) : d;
+    return { sampler: a.sampler, events: a.events, piano: a.piano, player, analysis: 'deep' };
+  }
   if (source.id !== 'curated') {
     const player = await SongPlayer.fromBytes(ctx, await source.audio(id));
     const live = new LiveSampler(ctx, player.master);
@@ -91,9 +100,9 @@ async function loadSongData(key, ctx) {
 // everything that belongs to one song (key: see sources/index.js); dispose() lets its audio go.
 // setAnalysis() swaps the data the song is drawn from (the instant layer: live, then whole-song).
 async function loadSong(key, ctx, mountain) {
-  const { sampler, events, piano, player, live = null, later = null } = await loadSongData(key, ctx);
+  const { sampler, events, piano, player, live = null, later = null, analysis = null } = await loadSongData(key, ctx);
   const bands = MOUNTAIN_BANDS;
-  const song = { id: key, player, live, later, analysis: live ? 'live' : 'curated' };
+  const song = { id: key, player, live, later, analysis: analysis ?? (live ? 'live' : 'curated') };
 
   // summit ball: the ground under it is the highest of the central columns
   const summitCols = mountain.cols.filter((c) => Math.hypot(c.x, c.z) <= GARDEN.ball.footprint);
@@ -255,7 +264,7 @@ async function main() {
   // the ball and the particles carry on; from now on the picture is a pure function of t again)
   const watchAnalysis = (song) => song.later?.then(
     (a) => {
-      if (song.analysis === 'instant') return;
+      if (song.analysis === 'instant' || song.analysis === 'deep') return;
       song.setAnalysis(a);
       song.analysis = 'instant';
       song.live?.dispose();
@@ -273,6 +282,47 @@ async function main() {
     },
   );
   watchAnalysis(S);
+
+  // deep layer (desktop app): when the current song's deep analysis is ready, its data replaces the
+  // instant layer at the next bar line, crossfaded over one bar (the music never stops)
+  let deepSwitch = null; // { song, analysis, t0, t1 } waiting for the bar line
+  const deepPanel = desktop
+    ? new DeepPanel(app, desktop, { song: () => ({ ...parseKey(S.id), key: S.id, title: switcher.find(S.id)?.title ?? '', analysis: S.analysis }), toast })
+    : null;
+  async function useDeep(song) {
+    const { source, id } = parseKey(song.id);
+    const d = await loadDeep(source, id);
+    const a = d.missing.length && song.later ? withFallback(d, await song.later) : d;
+    const t = song.player.time();
+    if (!song.player.playing || song.analysis === 'live') {
+      applyDeep(song, a, a.sampler);
+      return;
+    }
+    // the next downbeat a little ahead, one bar to crossfade
+    const next = song.downbeats.find((x) => x > t + 0.3) ?? t + 0.5;
+    const after = song.downbeats.find((x) => x > next + 0.3) ?? next + 2;
+    deepSwitch = { song, a, t0: next, t1: after };
+  }
+  function applyDeep(song, a, sampler) {
+    song.setAnalysis({ sampler, events: a.events, piano: a.piano });
+    song.analysis = 'deep';
+    song.live?.dispose();
+    song.live = null;
+    if (song !== S) return;
+    hud.sampler = S.sampler;
+    hud.drumTrack = S.drumTrack;
+    syncDrums();
+    makeTune();
+    deepPanel?.refresh();
+    toast('Deep analysis in use' + (a.missing?.length ? ` (instant layer for: ${a.missing.join(', ')})` : ''));
+  }
+  if (desktop?.deep) {
+    desktop.deep.onProgress((p) => {
+      if (S.id !== `${p.source}:${p.id}`) return;
+      if (p.state === 'done') useDeep(S).catch((err) => toast(`Could not load the deep analysis: ${err.message}`));
+      else if (p.state === 'error') toast(stageText(p), 8000);
+    });
+  }
 
   let lastT = S.player.time();
   let needsReset = true;
@@ -336,6 +386,7 @@ async function main() {
     // the stems load during the rest of the fall); the address changes with the title
     mixer.setPlayer(S.player, { animate: true });
     mixer.setBusy(false);
+    deepPanel?.refresh();
     switcher.setCurrent(S.id, {
       animate: true,
       done: () => {
@@ -393,6 +444,18 @@ async function main() {
   // --- per frame ---
   function applyFrame(t) {
     S.live?.update(); // instant layer before its whole-song analysis is ready
+    if (deepSwitch?.song === S && t >= deepSwitch.t0) {
+      const { a, t0, t1 } = deepSwitch;
+      deepSwitch = null;
+      applyDeep(S, a, blendSampler(S.sampler, a.sampler, t0, t1));
+      S.deepSampler = a.sampler; // the blend ends at t1; from then on the deep data alone
+      S.deepT1 = t1;
+    }
+    if (S.deepSampler && t >= S.deepT1) {
+      S.sampler = S.deepSampler;
+      hud.sampler = S.sampler;
+      S.deepSampler = null;
+    }
     const pf = computePiano(t, { sampler: shown, piano: heard('piano') ? S.piano : silentPiano, params });
     applyPianoUniforms(U, pf);
     sim.view.pianoAct.array.splice(0, 36, ...pf.act);

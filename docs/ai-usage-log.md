@@ -513,3 +513,40 @@ NeteaseCloudMusicApi npm package as a function library; browser version backed u
   little gain: the disco kick rings too long), a kick-gated replacement (worse), then a low quantile (20th) over
   0.5 s on the low bins: bass 0.54, kick 0.11 (Stop This Flame bass 0.85). Trade-off documented (~0.15 s
   late / early, fast bass notes smoothed). Recalibrated the level mapping; tests and e2e PASS.
+
+### Phase 4 — deep layer (own MVSEP key)
+
+**AI (Claude Code) did**
+- Python: path overrides in `common.py` (SOUNDSCAPE_SONGS_DIR / SOUNDSCAPE_CONFIG_DIR), `config/default-song.json`
+  (generic parameters, the lite / HQ MVSEP jobs and stem sources), `deep.py` (prepare: ffmpeg decode; compute:
+  ingest / finalize / features / events / export, missing parts listed, JSON progress lines), the SW job in
+  ingest (and a tolerant stem-name parser), export's lag check by FFT (70 s -> 12 s, verified with known shifts).
+- Main process: `deep/mvsep.js` (create / poll / download, errors classified: key, credits, network, timeout,
+  failed, cancelled), `deep/settings.js` (key encrypted with safeStorage, never sent to the page),
+  `deep/pipeline.js` (one song at a time, finished jobs kept for retries, only features (+ stems for local
+  files) kept, work folder deleted), IPC + preload.
+- Page: `sources/deep.js` (cached data in the curated formats, missing parts from the instant layer, crossfade
+  sampler), Deep panel (key with the notice first, tier, keep stems, analyse / cancel / retry with progress,
+  cache size / clear), switch at the next downbeat crossfaded over one bar, cached deep data on reopening.
+- Tests: mock MVSEP server + fake analysis step (7 tests: key storage, account check, lite end to end with the
+  right inputs, NetEase keeps only features, error messages, timeout and cancel, retry without paying again);
+  offline lite simulation on song 2 (34.5 s local compute); Electron end to end with a mock MVSEP answering
+  with song 2's real stems (11 checks PASS). Real MVSEP runs with the student's key: to be done by the student.
+
+**Student decision (2026-11-11): MVSEP premium, keep the work on MVSEP**
+- Student's first real run (free account, lite, 4:11 song): at most ~53 min end to end, 35 s of it local; the
+  rest was MVSEP's free queue (position 59 of 185 at one point). AI checked MVSEP's queue / plans pages
+  (accounts with credits are served first and may run jobs in parallel), and measured a local alternative for
+  the piano transcription: MuScriptor medium on the M5 Pro, 30 s on the piano stem, 98 s on the full mix, F1
+  0.71 against MVSEP's Transkun notes (after removing a 1.95 s bar offset it writes into the MIDI; on the full
+  mix it labelled the piano as nylon guitar). The student bought MVSEP premium and chose to keep the models on
+  MVSEP.
+- AI changed `deep/pipeline.js`: jobs start as soon as their input exists, always side by side (up to 8;
+  student: assume a premium account by default) (lite: SW, then DrumSep and Transkun together); a job still running on
+  MVSEP keeps its hash, so a retry waits for it instead of paying again; one failure stops its siblings
+  (resumable). Per-job upload / queue / separate / download times, total time and credits used (balance
+  before and after) go into `features/deep.json` and the Deep panel ("took 3 min · 12 credits"). Polling every
+  5 s instead of 15 s.
+- Tests: 9 deep tests (new: premium runs DrumSep and Transkun at once with time and credits recorded; a failure
+  with a sibling still running, then a retry that sends only the failed job); Electron end to end with a mock
+  premium MVSEP: 14 checks PASS (two jobs at once, 12 credits recorded and shown).

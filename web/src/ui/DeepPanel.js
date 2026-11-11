@@ -1,0 +1,177 @@
+// Deep layer panel (desktop app; button "Deep" top right): the user's own MVSEP key, the tier, keeping
+// stems, the current song's analysis (start / progress / cancel / retry) and the cache.
+// The first time a key is saved the notice below must be confirmed: audio goes to MVSEP and is
+// processed with the user's own account and credits, at the user's own responsibility.
+
+const NOTICE = `Deep analysis uploads this song's audio to MVSEP (mvsep.com), where it is separated with your own
+MVSEP account and credits (a free account has a daily allowance). You are responsible for having the right
+to process the audio you upload. Your key stays in this computer's keychain and is only sent to MVSEP.`;
+
+const STAGES = {
+  waiting: 'Waiting for another song to finish',
+  prepare: 'Preparing the audio',
+  mvsep: 'MVSEP',
+  features: 'Computing the features',
+};
+// one MVSEP job (several can run at once with a premium account)
+const PART = {
+  waiting: 'waiting',
+  busy: 'waiting for your previous job',
+  upload: 'uploading',
+  queue: 'queued',
+  separate: 'separating',
+  download: 'downloading',
+  done: 'done',
+};
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(1)} MB`);
+
+export function stageText(p) {
+  if (!p) return '';
+  if (p.state === 'queued') return STAGES.waiting;
+  if (p.state === 'error') return `Failed: ${p.message}`;
+  if (p.state === 'cancelled') return 'Cancelled';
+  if (p.state === 'done') return 'Deep analysis ready';
+  let s = STAGES[p.stage] ?? p.stage;
+  if (p.parts) {
+    s += ': ' + p.parts.map((q) => {
+      let t = `${q.job} ${PART[q.stage] ?? q.stage}`;
+      if (q.stage === 'queue' && q.position != null) t += ` (#${q.position}${q.queue != null ? ` of ${q.queue}` : ''})`;
+      return t;
+    }).join(' · ');
+  }
+  if (p.stage === 'features' && p.step) s += ` · ${p.step}`;
+  return s;
+}
+
+// "took 3 min 20 s · 12 credits" of a finished analysis
+export function costText(p) {
+  if (p?.state !== 'done' || p.seconds == null) return '';
+  const m = Math.floor(p.seconds / 60);
+  const t = m ? `${m} min ${Math.round(p.seconds % 60)} s` : `${Math.round(p.seconds)} s`;
+  return `took ${t}${p.credits != null ? ` · ${p.credits} credits` : ''}`;
+}
+
+export class DeepPanel {
+  // song(): { key, source, id, title, analysis } of the current song
+  constructor(container, desktop, { song, toast }) {
+    this.desktop = desktop;
+    this.song = song;
+    this.toast = toast;
+    this.progress = null;
+    this.toggle = document.createElement('button');
+    this.toggle.className = 'tune-toggle deep-toggle';
+    this.toggle.textContent = 'Deep';
+    this.toggle.title = 'Deep analysis with your MVSEP key';
+    this.box = document.createElement('div');
+    this.box.className = 'tune deep';
+    this.box.hidden = true;
+    container.append(this.toggle, this.box);
+    this.toggle.addEventListener('click', () => {
+      this.box.hidden = !this.box.hidden;
+      // the brightness panel opens in the same place
+      if (!this.box.hidden) for (const other of document.querySelectorAll('.tune:not(.deep)')) other.hidden = true;
+      if (!this.box.hidden) this.render();
+    });
+    if (!desktop.deep) return; // an app started before the page code was updated: render() says so
+    desktop.deep.onProgress((p) => {
+      const cur = this.song();
+      if (cur && p.source === cur.source && p.id === cur.id) this.progress = p;
+      if (!this.box.hidden) this.render();
+    });
+  }
+
+  // the current song changed (or its analysis did)
+  async refresh() {
+    if (!this.desktop.deep) return;
+    const cur = this.song();
+    this.progress = cur && cur.source !== 'curated' ? (await this.desktop.deep.status(cur.source, cur.id)).progress : null;
+    if (!this.box.hidden) this.render();
+  }
+
+  async render() {
+    if (!this.desktop.deep) {
+      this.box.innerHTML = '<div class="tune-head"><span>Deep analysis</span></div><div class="deep-note">The app is older than this page: quit it (⌘Q) and start it again.</div>';
+      return;
+    }
+    let s;
+    let cache;
+    try {
+      [s, cache] = await Promise.all([this.desktop.deep.settings(), this.desktop.deep.cache()]);
+    } catch (err) {
+      this.box.innerHTML = `<div class="tune-head"><span>Deep analysis</span></div><div class="deep-note">Cannot read the settings: ${esc(err.message)}</div>`;
+      return;
+    }
+    // a redraw (progress) keeps what is being typed in the key field
+    const typed = this.box.querySelector('.deep-key');
+    const keep = typed ? { value: typed.value, focused: document.activeElement === typed } : null;
+    const cur = this.song();
+    const p = this.progress;
+    const running = p && (p.state === 'running' || p.state === 'queued');
+    let songPart;
+    if (!cur || cur.source === 'curated') songPart = '<div class="deep-note">Curated songs are already fully analysed.</div>';
+    else if (cur.analysis === 'deep') songPart = `<div class="deep-note ok">Deep analysis in use${costText(p) ? ` · ${costText(p)}` : ''}.</div>`;
+    else if (p?.state === 'done') songPart = `<div class="deep-note ok">Deep analysis ready${costText(p) ? ` · ${costText(p)}` : ''}: it comes in at the next bar.</div>`;
+    else {
+      songPart = `<div class="deep-note">${esc(running || p?.state === 'error' ? stageText(p) : 'Instant layer (from the mix). A deep analysis separates the stems.')}</div>
+        ${running ? '<button class="deep-btn" data-act="cancel">Cancel</button>' : `<button class="deep-btn primary" data-act="analyse" ${s.hasKey ? '' : 'disabled'}>${p?.state === 'error' ? 'Retry' : 'Analyse with MVSEP'}</button>`}
+        ${s.hasKey ? '' : '<div class="deep-note">Add your MVSEP key below first.</div>'}`;
+    }
+    this.box.innerHTML = `
+      <div class="tune-head"><span>Deep analysis</span></div>
+      <div class="tune-section">This song${cur ? ` · ${esc(cur.title)}` : ''}</div>
+      ${songPart}
+      <div class="tune-section">MVSEP key</div>
+      ${s.hasKey
+        ? `<div class="deep-note ok">Saved in the keychain.</div><button class="deep-btn" data-act="clearKey">Remove key</button>`
+        : `<div class="deep-row"><input class="deep-key" type="password" placeholder="Your MVSEP API key" autocomplete="off"><button class="deep-btn primary" data-act="saveKey">Save</button></div>
+           <div class="deep-note">From your account page on mvsep.com.${s.encryption ? '' : ' This system has no keychain encryption: the key cannot be stored.'}</div>`}
+      <div class="tune-section">Quality</div>
+      <label class="deep-row"><input type="radio" name="tier" value="lite" ${s.tier === 'lite' ? 'checked' : ''}> Lite · about 12 credits for 4 min</label>
+      <label class="deep-row"><input type="radio" name="tier" value="hq" ${s.tier === 'hq' ? 'checked' : ''}> High quality · about 24 credits</label>
+      <label class="deep-row"><input type="checkbox" class="deep-stems" ${s.keepStems ? 'checked' : ''}> Keep stems of imported files (stem mute / solo)</label>
+      <div class="tune-section">Cache</div>
+      <div class="deep-row"><span class="deep-note">${mb(cache.bytes)} · ${cache.songs} song${cache.songs === 1 ? '' : 's'}</span><button class="deep-btn" data-act="clearCache" ${cache.bytes ? '' : 'disabled'}>Clear cache</button></div>
+      <div class="deep-modal" hidden><div class="deep-modal-box"><p>${esc(NOTICE)}</p><div class="deep-row"><button class="deep-btn" data-act="noticeNo">Cancel</button><button class="deep-btn primary" data-act="noticeYes">I understand</button></div></div></div>`;
+    const field = this.box.querySelector('.deep-key');
+    if (field && keep) {
+      field.value = keep.value;
+      if (keep.focused) field.focus();
+    }
+    this.box.querySelectorAll('[name="tier"]').forEach((r) => r.addEventListener('change', () => this.desktop.deep.setSettings({ tier: r.value })));
+    this.box.querySelector('.deep-stems').addEventListener('change', (e) => this.desktop.deep.setSettings({ keepStems: e.target.checked }));
+    this.box.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => this.act(b.dataset.act, s)));
+  }
+
+  async act(what, s) {
+    const cur = this.song();
+    try {
+      if (what === 'analyse') await this.desktop.deep.analyse(cur.source, cur.id);
+      else if (what === 'cancel') await this.desktop.deep.cancel(cur.source, cur.id);
+      else if (what === 'clearKey') await this.desktop.deep.clearKey();
+      else if (what === 'clearCache') {
+        await this.desktop.deep.clearCache();
+        this.toast('Cache cleared');
+      } else if (what === 'saveKey') {
+        if (!s.consented) {
+          this.box.querySelector('.deep-modal').hidden = false; // the notice first
+          return;
+        }
+        await this.saveKey();
+      } else if (what === 'noticeYes') {
+        await this.desktop.deep.setSettings({ consented: true });
+        await this.saveKey();
+      } else if (what === 'noticeNo') this.box.querySelector('.deep-modal').hidden = true;
+    } catch (err) {
+      this.toast(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+    }
+    this.render();
+  }
+
+  async saveKey() {
+    const input = this.box.querySelector('.deep-key');
+    const account = await this.desktop.deep.setKey(input?.value ?? '');
+    this.toast(`MVSEP key saved${account.credits != null ? ` · ${account.credits} credits` : ''}`);
+  }
+}

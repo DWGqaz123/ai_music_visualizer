@@ -25,12 +25,15 @@ PARTITIONS = {
     "vocals": ["vocals", "other"],
     "strings": ["strings", "other"],
     "brass": ["brass", "other"],
+    "sw": ["vocals", "bass", "drums", "guitar", "piano", "other"],  # BS Roformer SW: six stems at once
 }
-REFERENCED = {"drumsep": ("drums", "drums/drums")}  # job: (own stem, ingested reference stem)
+# job: (own stem, ingested reference stems, the first that exists: the dedicated drums job, else SW's)
+REFERENCED = {"drumsep": ("drums", ["drums/drums", "sw/drums"])}
 
 
 def stem_name(path):
-    m = re.search(r"_mt_\d+_(.+)\.(flac|wav)$", path.name) or re.search(r"_(\w[\w-]*)\.(flac|wav)$", path.name)
+    # MVSEP names its outputs <input>_<model>_mt_<n>_<stem>.<ext>; otherwise the last _-separated word
+    m = re.search(r"_mt_\d+_(.+)\.(flac|wav)$", path.name) or re.search(r"_([A-Za-z-]+)\.(flac|wav)$", path.name)
     return m.group(1).lower()
 
 
@@ -54,7 +57,8 @@ def main(song_id):
             info.update(method="least squares: g * sum(%s) ~ mix" % "+".join(parts),
                         reconstructionErrorDb=rms_db(mix - g * s))
         else:
-            own, ref = REFERENCED[job]
+            own, refs = REFERENCED[job]
+            ref = next(x for x in refs if (base / f"{x}.wav").exists())
             r = sf.read(base / f"{ref}.wav", dtype="float32", always_2d=True)[0][: len(mix)]
             a = audio[own]
             g = float(np.sum(a * r) / np.sum(a * a))

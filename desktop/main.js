@@ -4,22 +4,31 @@
 // Sources: the two hand-tuned songs are served with the page (HTTP, as in the browser); the other
 // sources live here, behind the same interface (list / songDetail / audio / lyrics):
 //   local  - imported audio files (sources/local.js)
+// Deep layer (deep/): the user's own MVSEP key (keychain-encrypted, never sent to the page), one song
+// analysed at a time, features cached in <userData>/features/<source>-<id>/.
 //
 // Page URL: SOUNDSCAPE_URL (scripts/run.mjs starts the web dev server and sets it).
 
-import { BrowserWindow, Menu, app, dialog, ipcMain } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage } from 'electron';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MvsepClient } from './deep/mvsep.js';
+import { DeepPipeline } from './deep/pipeline.js';
+import { Settings } from './deep/settings.js';
 import { AUDIO_EXTENSIONS, LocalLibrary } from './sources/local.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_URL = process.env.SOUNDSCAPE_URL ?? 'http://localhost:5322/garden.html';
 const PAGE_ORIGIN = new URL(PAGE_URL).origin;
-// tests point the app at a throwaway data folder
+// tests point the app at a throwaway data folder and a mock MVSEP server
 if (process.env.SOUNDSCAPE_USER_DATA) app.setPath('userData', process.env.SOUNDSCAPE_USER_DATA);
+const MVSEP_TEST = process.env.SOUNDSCAPE_MVSEP_API ? { base: process.env.SOUNDSCAPE_MVSEP_API, pollMs: 200, busyRetryMs: 200 } : {};
 
 let win = null;
 let sources = null;
+let settings = null;
+let deep = null;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -107,6 +116,40 @@ app.whenReady().then(() => {
   });
   handle('source:lyrics', (sourceId, id) => source(sourceId).lyrics(id));
   handle('library:pick', () => pickAndImport());
+
+  // deep layer
+  settings = new Settings(app.getPath('userData'), safeStorage);
+  deep = new DeepPipeline({
+    dataDir: app.getPath('userData'),
+    workRoot: path.join(tmpdir(), 'soundscape-deep'),
+    analysisDir: path.join(here, '..', 'analysis'),
+    settings,
+    client: (token) => new MvsepClient({ token, ...MVSEP_TEST }),
+    onProgress: (p) => win?.webContents.send('deep:progress', p),
+  });
+  handle('deep:settings', () => settings.public());
+  handle('deep:setSettings', (s) => settings.setDeep(s ?? {}));
+  // a key is checked with MVSEP before it is stored
+  handle('deep:setKey', async (key) => {
+    if (typeof key !== 'string' || !key.trim()) throw new Error('Enter a key');
+    const account = await new MvsepClient({ token: key.trim(), ...MVSEP_TEST }).user();
+    await settings.setKey(key.trim());
+    return account;
+  });
+  handle('deep:clearKey', () => settings.clearKey());
+  handle('deep:status', async (sourceId, id) => ({ ready: await deep.ready(sourceId, id), progress: deep.status(sourceId, id) }));
+  handle('deep:analyse', async (sourceId, id) => {
+    if (sourceId !== 'local') throw new Error(`Deep analysis is not available for ${sourceId} songs yet`);
+    const song = await sources.local.songDetail(id);
+    deep.enqueue({ source: 'local', id, title: song.title, artist: song.artist, input: await sources.local.filePath(id), keepStems: true });
+  });
+  handle('deep:cancel', (sourceId, id) => deep.cancel(sourceId, id));
+  handle('deep:cache', () => deep.cacheInfo());
+  handle('deep:clearCache', () => deep.clearCache());
+  handle('deep:file', async (sourceId, id, rel) => {
+    const b = await deep.file(sourceId, id, rel);
+    return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+  });
   handle('library:import', (paths) => importPaths(Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : []));
   buildMenu();
   createWindow();

@@ -60,12 +60,17 @@ export class TunePanel {
     this.box = box;
     this.toggleBtn = toggle;
 
-    toggle.addEventListener('click', () => (box.hidden = !box.hidden));
+    // the deep layer panel opens in the same place: one at a time
+    const show = (on) => {
+      box.hidden = !on;
+      if (on) for (const other of document.querySelectorAll('.tune.deep')) other.hidden = true;
+    };
+    toggle.addEventListener('click', () => show(box.hidden));
     box.querySelector('.tune-reset').addEventListener('click', () => {
       for (const s of sliders) this.set(s, s.auto ?? s.value);
     });
     this.onKey = (e) => {
-      if (e.code === 'KeyT' && !(e.target instanceof HTMLInputElement && e.target.type !== 'range')) box.hidden = !box.hidden;
+      if (e.code === 'KeyT' && !(e.target instanceof HTMLInputElement && e.target.type !== 'range')) show(box.hidden);
     };
     window.addEventListener('keydown', this.onKey);
     for (const s of sliders) this.set(s, saved[s.key] ?? s.auto ?? s.value);

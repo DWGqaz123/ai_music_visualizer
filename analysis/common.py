@@ -1,6 +1,7 @@
 """Shared helpers: paths, config, stem loading, dB mapping, one-pole smoothing."""
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -8,14 +9,22 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parent.parent
 EPS = 1e-10
+# the desktop app's deep layer runs this pipeline on a temporary folder: songs and configs can live
+# elsewhere (unset: the project's songs/ and config/)
+SONGS_DIR = Path(os.environ.get("SOUNDSCAPE_SONGS_DIR", ROOT / "songs"))
+CONFIG_DIR = Path(os.environ.get("SOUNDSCAPE_CONFIG_DIR", ROOT / "config"))
 
 
 def song_dir(song_id: str) -> Path:
-    return ROOT / "songs" / song_id
+    return SONGS_DIR / song_id
+
+
+def config_path(song_id: str) -> Path:
+    return CONFIG_DIR / f"{song_id}.json"
 
 
 def load_config(song_id: str) -> dict:
-    return json.loads((ROOT / "config" / f"{song_id}.json").read_text())
+    return json.loads(config_path(song_id).read_text())
 
 
 def stem_sources(stem: dict) -> list[str]:

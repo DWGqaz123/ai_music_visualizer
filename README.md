@@ -57,12 +57,17 @@ npm run dev        # serves web/ with Vite if needed, opens the garden in Electr
 npm test           # imported-file library (Node test runner)
 node test/e2e.mjs out ~/Music/a.mp3 ~/Music/b.flac   # real app: import, play, curated songs unchanged
 node test/instant-e2e.mjs out ~/Music/a.flac 30,60 [curated id]   # instant layer: timing, seek, fps, screenshots
+node test/deep-e2e.mjs out song.flac stems/   # deep layer with a mock MVSEP answering with stems you have
 ```
 
 Import your own audio with File ▸ Import Audio Files… (⌘O), the "My files" tab of the song switcher, or
 by dropping files onto the window (mp3, m4a, flac, wav). An imported song gets the instant layer: the
 whole mix is analysed in a Web Worker in a few seconds (`web/src/instant/`), with a live analysis
-until then. The app keeps only the file's path and tags
+until then. The **Deep** panel (top right) takes your own MVSEP API key (checked with MVSEP, stored in
+the system keychain) and runs the deep layer: MVSEP separates the song with your account and credits,
+the local pipeline (`analysis/deep.py`, needs `uv` and `ffmpeg`) computes the same features as the
+curated songs, and the garden switches over at the next bar. Results are cached in the app's data
+folder (`features/`); the panel shows the size and clears it. The app keeps only the file's path and tags
 (`library.json` in the app's data folder); a song's id is a hash of the file's contents.
 
 ## Tests

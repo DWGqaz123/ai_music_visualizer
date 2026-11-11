@@ -13,25 +13,31 @@
 const START_LEAD = 0.05; // schedule slightly ahead so all sources share one start time
 const XFADE = 0.03;
 
-async function decode(ctx, url, signal) {
+// files over HTTP (curated songs); the deep layer passes its own reader (the desktop app's cache)
+const httpBytes = async (url, signal) => {
   const r = await fetch(url, { signal });
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return ctx.decodeAudioData(await r.arrayBuffer());
+  return r.arrayBuffer();
+};
+
+async function decode(ctx, url, signal, bytes = httpBytes) {
+  return ctx.decodeAudioData(await bytes(url, signal));
 }
 
 export class SongPlayer {
   // base: songs/<id>/web/ (with audio.json from analysis/export.py)
-  static async load(ctx, base, { excerptStart = 0, signal } = {}) {
-    const info = await fetch(`${base}/audio.json`, { signal }).then((r) => r.json());
+  // bytes(path, signal) -> ArrayBuffer reads the files (default: fetch)
+  static async load(ctx, base, { excerptStart = 0, signal, bytes = httpBytes } = {}) {
+    const info = JSON.parse(new TextDecoder().decode(await bytes(`${base}/audio.json`, signal)));
     const c = info.compressed;
     if (c) {
-      const mix = await decode(ctx, `${base}/${c.mix}`, signal);
+      const mix = await decode(ctx, `${base}/${c.mix}`, signal, bytes);
       const stems = Object.fromEntries(Object.entries(c.stems).map(([id, f]) => [id, `${base}/${f}`]));
-      return new SongPlayer(ctx, { mix, stems, excerptStart });
+      return new SongPlayer(ctx, { mix, stems, excerptStart, bytes });
     }
     // older export without compressed files: every stem (wav) is loaded and plays, no mix
     const stems = Object.fromEntries(info.files.map((f) => [f.replace(/\.wav$/, ''), `${base}/${f}`]));
-    const buffers = Object.fromEntries(await Promise.all(Object.entries(stems).map(async ([id, u]) => [id, await decode(ctx, u, signal)])));
+    const buffers = Object.fromEntries(await Promise.all(Object.entries(stems).map(async ([id, u]) => [id, await decode(ctx, u, signal, bytes)])));
     return new SongPlayer(ctx, { stems, buffers, excerptStart });
   }
 
@@ -46,8 +52,9 @@ export class SongPlayer {
     return new SongPlayer(ctx, { mix, stems: {} });
   }
 
-  constructor(ctx, { mix = null, stems, buffers = {}, excerptStart = 0 }) {
+  constructor(ctx, { mix = null, stems, buffers = {}, excerptStart = 0, bytes = httpBytes }) {
     this.ctx = ctx;
+    this.bytes = bytes;
     this.excerptStart = excerptStart;
     this.master = ctx.createGain();
     this.master.connect(ctx.destination);
@@ -110,7 +117,7 @@ export class SongPlayer {
   loadStem(id) {
     if (this.tracks.has(id)) return Promise.resolve();
     if (!this.loading.has(id)) {
-      this.loading.set(id, decode(this.ctx, this.stemUrls[id], this.abort.signal).then((b) => {
+      this.loading.set(id, decode(this.ctx, this.stemUrls[id], this.abort.signal, this.bytes).then((b) => {
         if (!this.tracks.has(id)) this.addTrack(id, b);
       }));
     }
