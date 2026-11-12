@@ -14,7 +14,7 @@ const safe = (ok = true) => ({
 });
 
 const COOKIE = 'MUSIC_U=secret-session; __csrf=abc';
-// what NetEase really sends after a QR login: Set-Cookie strings with their attributes
+// cookies as they may come in (Set-Cookie strings with their attributes, as some clients pass them on)
 const RAW_COOKIE = 'MUSIC_U=secret-session; Max-Age=1296000; Expires=Wed, 26 Nov 2036 00:00:00 GMT; Path=/;;__csrf=abc; Max-Age=1296010; Path=/;';
 const SONGS = {
   1: { id: 1, name: 'Free Song', ar: [{ name: 'A' }, { name: 'B' }], al: { name: 'Alb' }, dt: 200000, fee: 8, privilege: { st: 0, pl: 320000 } },
@@ -25,18 +25,17 @@ const SONGS = {
   6: { id: 6, name: 'Risky', ar: [], al: {}, dt: 100000, fee: 0, privilege: { st: 0, pl: 320000 } },
 };
 
+let expired = false;
+let risky = false; // NetEase's risk control refuses to say who the account is
 function fakeApi() {
   const calls = [];
-  let checks = 0;
   return {
     calls,
     async call(name, params = {}) {
       calls.push({ name, params });
       switch (name) {
-        case 'login_qr_key': return { code: 200, data: { code: 200, unikey: 'k1' } };
-        case 'login_qr_create': return { code: 200, data: { qrurl: 'https://music.163.com/login?codekey=k1', qrimg: 'data:image/png;base64,QR' } };
-        case 'login_qr_check': return [{ code: 801 }, { code: 802 }, { code: 803, cookie: RAW_COOKIE }][Math.min(2, checks++)];
-        case 'login_status': return { data: { profile: params.cookie === COOKIE ? { nickname: 'Listener', userId: 9 } : null } };
+        case 'login_status': return risky ? { code: -460, message: '检测到您的网络环境存在风险' } : { data: { code: 200, profile: params.cookie === COOKIE ? { nickname: 'Listener', userId: 9 } : null } };
+        case 'user_account': return risky ? { code: -460 } : { code: 200, profile: params.cookie === COOKIE ? { nickname: 'Listener', userId: 9 } : null };
         case 'logout': return { code: 200 };
         case 'cloudsearch': return { code: 200, result: { songs: Object.values(SONGS).filter((s) => s.name.toLowerCase().includes(params.keywords.toLowerCase())) } };
         case 'song_detail': return { songs: [SONGS[params.ids]], privileges: [SONGS[params.ids].privilege] };
@@ -49,6 +48,13 @@ function fakeApi() {
           return { data: [{ id, url: null, fee: SONGS[id].fee, code: 404 }] };
         }
         case 'lyric': return { lrc: { lyric: '[00:01.00]la' } };
+        case 'user_playlist': return params.uid === 9 ? { code: 200, playlist: [
+          { id: 11, name: 'Listener喜欢的音乐', trackCount: 2, coverImgUrl: 'https://p.example/11.jpg', specialType: 5, creator: { userId: 9 } },
+          { id: 12, name: 'Mine', trackCount: 1, coverImgUrl: null, specialType: 0, creator: { userId: 9 } },
+          { id: 13, name: 'Collected', trackCount: 40, specialType: 0, creator: { userId: 77 } },
+        ] } : { code: 400 };
+        case 'playlist_track_all': return expired ? { code: 301, message: 'need login' } : { code: 200, songs: [SONGS[1], SONGS[2]], privileges: [SONGS[1].privilege, SONGS[2].privilege] };
+        case 'recommend_songs': return { code: 200, data: { dailySongs: [{ ...SONGS[5], al: { name: 'D', picUrl: 'https://p.example/5.jpg' } }] } };
         default: throw new Error(name);
       }
     },
@@ -73,15 +79,13 @@ test('search without logging in: songs with their artists, album, length and a h
   await done();
 });
 
-test('QR login: waiting, scanned, then logged in; the cookie is stored encrypted and used after', async () => {
+test('login with the web session cookies: checked with NetEase, stored encrypted, used after', async () => {
   const { dir, api, src, done } = await setup();
   assert.deepEqual(await src.status(), { loggedIn: false, nickname: null, encryption: true });
-  const qr = await src.qrStart();
-  assert.deepEqual(qr, { key: 'k1', image: 'data:image/png;base64,QR' });
-  assert.equal((await src.qrCheck('k1')).state, 'waiting');
-  assert.equal((await src.qrCheck('k1')).state, 'scanned');
-  const ok = await src.qrCheck('k1');
-  assert.deepEqual(ok, { state: 'ok', loggedIn: true, nickname: 'Listener', encryption: true });
+  await assert.rejects(src.loginWithCookie('MUSIC_U=wrong'), /not logged in/);
+  assert.equal((await src.status()).loggedIn, false);
+  const ok = await src.loginWithCookie(RAW_COOKIE);
+  assert.deepEqual(ok, { loggedIn: true, nickname: 'Listener', encryption: true, warning: null });
   assert.equal(await src.cookie(), COOKIE, 'stored without the Set-Cookie attributes');
   const stored = await readFile(path.join(dir, 'netease', 'account.json'), 'utf8');
   assert.ok(!stored.includes('secret-session'), 'the cookie is not stored in clear text');
@@ -99,7 +103,7 @@ test('QR login: waiting, scanned, then logged in; the cookie is stored encrypted
 
 test('no keychain encryption: no login', async () => {
   const { src, done } = await setup({ encryption: false });
-  await assert.rejects(src.qrStart(), /keychain/);
+  await assert.rejects(src.loginWithCookie(COOKIE), /keychain/);
   await done();
 });
 
@@ -127,12 +131,41 @@ test('plays only the URL NetEase gives the account; otherwise the reason, nothin
 
 test('logged in: a song with no URL is reported as needing VIP or without copyright', async () => {
   const { src, done } = await setup();
-  await src.qrStart();
-  for (let i = 0; i < 3; i++) await src.qrCheck('k1');
+  await src.loginWithCookie(COOKIE);
   await assert.rejects(src.audio('2'), /This song needs NetEase VIP \[fee 1; exhigh: code 404, higher: code 404, standard: code 404\]$/);
   await assert.rejects(src.audio('3'), /no play URL for this song \(usually copyright or region\) \[fee 0; exhigh: code 404, higher: code 404, standard: code 404\]/);
   assert.equal((await src.list({ query: 'gone' }))[0].note, 'unavailable'); // the account's own privileges
   // detail of a song not searched for comes from NetEase
   assert.equal((await src.songDetail('2')).title, 'VIP Song');
+  await done();
+});
+
+test("the account's playlists, a playlist's songs and the daily picks (logged in only)", async () => {
+  const { src, done } = await setup();
+  await assert.rejects(src.playlists(), /Log in to NetEase first/);
+  await src.loginWithCookie(COOKIE);
+  const lists = await src.playlists();
+  assert.deepEqual(lists.map((l) => [l.id, l.count, l.mine, l.liked]), [['11', 2, true, true], ['12', 1, true, false], ['13', 40, false, false]]);
+  const songs = await src.playlist('11');
+  assert.deepEqual(songs.map((x) => [x.id, x.title, x.note]), [['1', 'Free Song', null], ['2', 'VIP Song', 'VIP']]);
+  assert.equal((await src.songDetail('2')).title, 'VIP Song', 'known from the playlist');
+  const daily = await src.daily();
+  assert.deepEqual(daily.map((x) => [x.id, x.cover]), [['5', 'https://p.example/5.jpg']]);
+  expired = true;
+  await assert.rejects(src.playlist('11'), /login has expired/);
+  expired = false;
+  await done();
+});
+
+test('a web login NetEase will not confirm (risk control) is kept, and the account is asked for later', async () => {
+  const { src, done } = await setup();
+  risky = true;
+  const r = await src.loginWithCookie(COOKIE);
+  assert.equal(r.loggedIn, true);
+  assert.match(r.warning, /did not confirm the account \(-460 检测到您的网络环境存在风险\)/);
+  await assert.rejects(src.playlists(), /did not confirm the account/);
+  risky = false;
+  assert.equal((await src.playlists()).length, 3, 'asked again: the account is known now');
+  assert.equal((await src.status()).nickname, 'Listener');
   await done();
 });

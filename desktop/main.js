@@ -4,7 +4,7 @@
 // Sources: the two hand-tuned songs are served with the page (HTTP, as in the browser); the other
 // sources live here, behind the same interface (list / songDetail / audio / lyrics):
 //   local    - imported audio files (sources/local.js)
-//   netease  - NetEase Cloud Music (sources/netease/: QR login with the user's own phone, search, the
+//   netease  - NetEase Cloud Music (sources/netease/: the user's own login on NetEase's web page, search, the
 //              play URL NetEase gives that account; the login cookie stays in the keychain and here)
 // Deep layer (deep/): the user's own MVSEP key (keychain-encrypted, never sent to the page), one song
 // analysed at a time, features cached in <userData>/features/<source>-<id>/. Kept stems: imported files
@@ -24,6 +24,7 @@ import { Settings } from './deep/settings.js';
 import { AUDIO_EXTENSIONS, LocalLibrary } from './sources/local.js';
 import { httpApi, libraryApi } from './sources/netease/api.js';
 import { NeteaseSource } from './sources/netease/index.js';
+import { clearWebLogin, webLogin } from './sources/netease/web-login.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_URL = process.env.SOUNDSCAPE_URL ?? 'http://localhost:5322/garden.html';
@@ -130,9 +131,19 @@ app.whenReady().then(() => {
   handle('library:pick', () => pickAndImport());
   // NetEase account: the page sees the state and the QR image, never the cookie
   handle('netease:status', () => sources.netease.status());
-  handle('netease:qrStart', () => sources.netease.qrStart());
-  handle('netease:qrCheck', (key) => sources.netease.qrCheck(String(key)));
-  handle('netease:logout', () => sources.netease.logout());
+  handle('netease:login', async () => {
+    const r = await sources.netease.loginWithCookie(await webLogin(win));
+    console.log(`[netease] login stored${r.warning ? `: ${r.warning}` : ` (${r.nickname ?? 'account known'})`}`);
+    return r;
+  });
+  handle('netease:logout', async () => {
+    const status = await sources.netease.logout();
+    await clearWebLogin();
+    return status;
+  });
+  handle('netease:playlists', () => sources.netease.playlists());
+  handle('netease:playlist', (id) => sources.netease.playlist(String(id)));
+  handle('netease:daily', () => sources.netease.daily());
 
   // deep layer
   settings = new Settings(app.getPath('userData'), safeStorage);

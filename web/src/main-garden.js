@@ -36,7 +36,6 @@ import { LiveSampler } from './instant/live.js';
 import { blendSampler, loadDeep, withFallback } from './sources/deep.js';
 import { DeepPanel, stageText } from './ui/DeepPanel.js';
 import { SongSwitcher } from './ui/SongSwitcher.js';
-import { NeteaseTab } from './ui/NeteaseTab.js';
 import { toast } from './ui/Toast.js';
 import { StemMixer } from './ui/StemMixer.js';
 import { TunePanel } from './ui/TunePanel.js';
@@ -156,12 +155,11 @@ async function main() {
   const app = document.getElementById('app');
   const status = document.getElementById('status');
   const say = (msg) => (status.textContent = msg);
-  const netease = SOURCES.find((x) => x.id === 'netease');
   const switcher = new SongSwitcher(document.body, songFromUrl(), {
     sources: SOURCES,
     onSelect: (key) => switchTo(key),
     onImport: desktop ? () => desktop.library.pick() : null,
-    heads: netease ? { netease: new NeteaseTab(netease, { toast }) } : {},
+    toast,
   });
   status.style.zIndex = 25; // keep the loading message above the fade
   if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (use Chrome, Edge or Safari 26+)');

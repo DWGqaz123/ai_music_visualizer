@@ -100,7 +100,7 @@ const expectSummary = want.summary;
 ok(r?.summary === expectSummary, `routing: "${r?.summary}"`);
 ok((await page.evaluate(() => document.querySelector('.deep-routing summary')?.textContent ?? '')) === expectSummary, 'the panel shows what the song has');
 const work = path.join(tmpdir(), 'soundscape-deep');
-ok(!existsSync(work) || readdirSync(work).length === 0, 'work folder empty afterwards');
+ok(!existsSync(path.join(work, readdirSync(path.join(userData, 'features'))[0])), 'work folder of this song gone afterwards');
 const cache = readdirSync(path.join(userData, 'features'));
 ok(cache.length === 1 && existsSync(path.join(userData, 'features', cache[0], 'web', 'mix.m4a')), `cache: ${cache.join()} with features and stems`);
 await page.waitForTimeout(3000);

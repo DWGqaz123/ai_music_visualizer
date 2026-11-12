@@ -3,7 +3,8 @@
 //   library.pick()            open-file dialog, imports the chosen files
 //   library.importFiles(files) import File objects dropped on the page (their paths stay in here)
 //   library.onChanged(fn)     after any import (also from the File menu): fn({ added, skipped })
-//   netease.*                 NetEase account: status / qrStart / qrCheck(key) / logout (no cookie here)
+//   netease.*                 NetEase account: status / login (NetEase's own login page in a window) / logout (no cookie here);
+//                             playlists / playlist(id) / daily: the account's music
 //   deep.*                    deep layer: settings, key (checked with MVSEP, stored in the keychain),
 //                             analyse / cancel / status, cached files, cache size; onProgress(fn)
 
@@ -36,9 +37,11 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
   },
   netease: {
     status: () => ipcRenderer.invoke('netease:status'),
-    qrStart: () => ipcRenderer.invoke('netease:qrStart'),
-    qrCheck: (key) => ipcRenderer.invoke('netease:qrCheck', key),
+    login: () => ipcRenderer.invoke('netease:login'),
     logout: () => ipcRenderer.invoke('netease:logout'),
+    playlists: () => ipcRenderer.invoke('netease:playlists'),
+    playlist: (id) => ipcRenderer.invoke('netease:playlist', id),
+    daily: () => ipcRenderer.invoke('netease:daily'),
   },
   library: {
     pick: () => ipcRenderer.invoke('library:pick'),

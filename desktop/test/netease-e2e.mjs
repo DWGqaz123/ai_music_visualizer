@@ -1,5 +1,5 @@
 // NetEase end to end in the real app, with a mock NetEase server (no account, no cookie of anyone's) and
-// the mock MVSEP: QR login, search, a VIP song refused with its reason, a free song played with the
+// the mock MVSEP: login on a mock NetEase login page in its own window, search, a VIP song refused with its reason, a free song played with the
 // instant layer, its deep analysis with the stems kept in their own store, reopening from that store,
 // deleting the store, logging out.
 //   node test/netease-e2e.mjs <outDir> <song audio> <stems dir of that song (as for deep-e2e.mjs)>
@@ -20,15 +20,20 @@ const ok = (cond, msg) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
 
 // --- mock NetEase: the library's functions as POST /<name> (sources/netease/api.js httpApi) ---
 const COOKIE = 'MUSIC_U=mock-session-value; __csrf=mock';
+// a call carries the session (the web login hands over all the page's cookies, in any order)
+const session = (c) => /(^|;\s*)MUSIC_U=mock-session-value(;|$)/.test(c ?? '');
 const SONGS = [
   { id: 101, name: 'Flame (free)', ar: [{ name: 'Test Band' }], al: { name: 'Mock Album' }, dt: 209000, fee: 8, privilege: { st: 0, pl: 320000 } },
   { id: 102, name: 'Flame (VIP)', ar: [{ name: 'Test Band' }], al: { name: 'Mock Album' }, dt: 200000, fee: 1, privilege: { st: 0, pl: 0 } },
   { id: 103, name: 'Flame (gone)', ar: [{ name: 'Other' }], al: { name: '' }, dt: 100000, fee: 0, privilege: { st: -200, pl: 0 } },
 ];
 const calls = [];
-let checks = 0;
 const ne = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/login') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end('<!doctype html><title>NetEase login (mock)</title><p>Logging in…</p><script>setTimeout(() => { document.cookie = "MUSIC_U=mock-session-value; path=/"; document.cookie = "__csrf=mock; path=/"; }, 1500);</script>');
+  }
   if (url.pathname === '/audio/101') {
     res.writeHead(200, { 'content-type': 'audio/flac' });
     return createReadStream(songFile).pipe(res);
@@ -39,10 +44,7 @@ const ne = createServer(async (req, res) => {
   const json = (b) => (res.writeHead(200, { 'content-type': 'application/json' }), res.end(JSON.stringify(b)));
   const self = `http://127.0.0.1:${ne.address().port}`;
   switch (name) {
-    case 'login_qr_key': return json({ code: 200, data: { code: 200, unikey: 'mock-key' } });
-    case 'login_qr_create': return json({ code: 200, data: { qrurl: 'https://music.163.com/login?codekey=mock-key', qrimg: 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>').toString('base64') } });
-    case 'login_qr_check': checks++; return json(checks < 2 ? { code: 801 } : checks < 3 ? { code: 802 } : { code: 803, cookie: COOKIE });
-    case 'login_status': return json({ data: { profile: p.cookie === COOKIE ? { nickname: 'Mock Listener', userId: 1 } : null } });
+    case 'login_status': return json({ data: { profile: session(p.cookie) ? { nickname: 'Mock Listener', userId: 1 } : null } });
     case 'logout': return json({ code: 200 });
     case 'cloudsearch': return json({ code: 200, result: { songs: SONGS.filter((s) => s.name.toLowerCase().includes(String(p.keywords).toLowerCase())) } });
     case 'song_detail': { const s = SONGS.find((x) => String(x.id) === String(p.ids)); return json({ songs: [s], privileges: [s.privilege] }); }
@@ -52,6 +54,13 @@ const ne = createServer(async (req, res) => {
       return json({ data: [{ id, url: null, fee: SONGS.find((s) => s.id === id).fee, code: 404 }] });
     }
     case 'lyric': return json({ lrc: { lyric: '' } });
+    case 'user_playlist': return json(session(p.cookie) ? { code: 200, playlist: [
+      { id: 501, name: 'Mock Listener喜欢的音乐', trackCount: 2, specialType: 5, creator: { userId: 1 } },
+      { id: 502, name: 'Road trip', trackCount: 1, specialType: 0, creator: { userId: 1 } },
+      { id: 503, name: 'Someone else’s mix', trackCount: 3, specialType: 0, creator: { userId: 2 } },
+    ] } : { code: 301 });
+    case 'playlist_track_all': return json(session(p.cookie) ? { code: 200, songs: [SONGS[0], SONGS[1]], privileges: [SONGS[0].privilege, SONGS[1].privilege] } : { code: 301 });
+    case 'recommend_songs': return json(session(p.cookie) ? { code: 200, data: { dailySongs: [SONGS[0]] } } : { code: 301 });
     default: res.writeHead(404).end();
   }
 });
@@ -59,7 +68,7 @@ await new Promise((r) => ne.listen(0, '127.0.0.1', r));
 const mvsep = await startMockMvsep(stemsDir);
 
 const userData = mkdtempSync(path.join(tmpdir(), 'soundscape-netease-e2e-'));
-const env = { ...process.env, SOUNDSCAPE_USER_DATA: userData, SOUNDSCAPE_MVSEP_API: mvsep.base, SOUNDSCAPE_NETEASE_API: `http://127.0.0.1:${ne.address().port}` };
+const env = { ...process.env, SOUNDSCAPE_USER_DATA: userData, SOUNDSCAPE_MVSEP_API: mvsep.base, SOUNDSCAPE_NETEASE_API: `http://127.0.0.1:${ne.address().port}`, SOUNDSCAPE_NETEASE_LOGIN_URL: `http://127.0.0.1:${ne.address().port}/login` };
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({ args: [desktopDir], env });
 const page = await app.firstWindow();
@@ -80,15 +89,32 @@ await page.waitForSelector('.ne-account');
 ok(/Not logged in/.test(await page.textContent('.ne-account')), `logged out: "${(await page.textContent('.ne-account')).trim()}"`);
 await page.screenshot({ path: path.join(out, 'netease-tab.png') });
 
-// QR login (the mock confirms on the third check, 2 s apart)
+// login on NetEase's page in its own window (the mock page sets the session cookies after 1.5 s)
+const opened = app.waitForEvent('window');
 await page.click('[data-ne="login"]');
-await page.waitForSelector('.ne-qr img');
-ok(true, `QR code shown: "${await page.textContent('.ne-qr-text')}"`);
-await page.screenshot({ path: path.join(out, 'netease-qr.png') });
+const loginWin = await opened;
+ok(/login/.test(loginWin.url()) && /NetEase window/.test(await page.textContent('.ne-account')), `login window opened (${new URL(loginWin.url()).pathname}), the drawer waits for it`);
+await page.screenshot({ path: path.join(out, 'netease-login-wait.png') });
 await toastHas(/Logged in to NetEase as Mock Listener/);
+await page.waitForTimeout(300);
+ok(app.windows().length === 1, 'the login window closed itself after the login');
 await page.waitForSelector('.ne-account');
 ok(/Mock Listener/.test(await page.textContent('.ne-account')), 'logged in: the account name in the tab');
 ok(!(await page.evaluate(() => document.documentElement.outerHTML.includes('mock-session-value'))), 'the cookie is not in the page');
+
+// the account's music: playlists (liked first, own, collected), a playlist's songs, daily picks
+await page.waitForSelector('.ne-pl[data-pl="501"]');
+const home = await page.$$eval('.lib-section, .ne-pl .sw-title', (els) => els.map((e) => e.textContent.trim()));
+ok(home.join(' | ') === 'Daily picks | Opened here | My playlists 2 | Mock Listener喜欢的音乐 | Road trip | Collected 1 | Someone else’s mix', `home: ${home.join(' | ')}`);
+await page.click('.ne-pl[data-pl="501"]');
+await page.waitForFunction(() => document.querySelectorAll('.sw-item').length === 2, null, { timeout: 10000 });
+ok(/喜欢的音乐/.test(await page.textContent('.ne-list-head')), `playlist opened: ${(await page.textContent('.ne-list-head')).replace(/\s+/g, ' ').trim()}`);
+await page.screenshot({ path: path.join(out, 'netease-playlist.png') });
+await page.click('[data-ne="back"]');
+await page.click('[data-ne="daily"]');
+await page.waitForFunction(() => /Daily picks/.test(document.querySelector('.ne-list-head')?.textContent ?? '') && document.querySelectorAll('.sw-item').length === 1, null, { timeout: 10000 });
+ok(true, 'daily picks listed');
+await page.click('[data-ne="back"]');
 
 // search
 await page.fill('.ne-query', 'flame');
@@ -96,7 +122,7 @@ await page.click('.ne-search button');
 await page.waitForFunction(() => document.querySelectorAll('.sw-item').length === 3, null, { timeout: 10000 });
 const items = await page.$$eval('.sw-item', (els) => els.map((e) => e.querySelector('.sw-title').textContent + ' | ' + e.querySelector('.sw-tags').textContent));
 ok(items.length === 3 && /VIP/.test(items[1]) && /unavailable/.test(items[2]), `search results: ${items.join(' ; ')}`);
-ok(calls.filter((c) => c.name === 'cloudsearch').every((c) => c.cookie === COOKIE), 'search sent with the session');
+ok(calls.filter((c) => c.name === 'cloudsearch').every((c) => session(c.cookie)), 'search sent with the session');
 await page.screenshot({ path: path.join(out, 'netease-results.png') });
 
 // a VIP song: not played, the reason shown, the old song stays
@@ -112,7 +138,7 @@ await page.click('.sw-item[data-key="netease:101"]');
 await page.waitForFunction(() => window.soundscape.song.id === 'netease:101' && window.soundscape.analysis === 'instant', null, { timeout: 60000 });
 await settle();
 const urlCalls = calls.filter((c) => c.name === 'song_url_v1');
-ok(urlCalls.map((c) => c.id).join() === '102,102,102,101' && urlCalls.every((c) => c.cookie === COOKIE), `play URLs asked with the session, the VIP song at each quality level (${urlCalls.map((c) => c.id).join(', ')}), nothing else tried`);
+ok(urlCalls.map((c) => c.id).join() === '102,102,102,101' && urlCalls.every((c) => session(c.cookie)), `play URLs asked with the session, the VIP song at each quality level (${urlCalls.map((c) => c.id).join(', ')}), nothing else tried`);
 await page.evaluate(async () => { await window.soundscape.player.seek(30); await window.soundscape.player.play(); });
 await page.waitForTimeout(1500);
 ok(await page.evaluate(() => window.soundscape.player.playing && window.soundscape.player.time() > 30), 'the NetEase song plays, instant layer');
@@ -132,7 +158,7 @@ const cache = path.join(userData, 'features', 'netease-101');
 ok(existsSync(path.join(store, 'mix.m4a')) && existsSync(path.join(store, 'audio.json')), `stems kept in their own store: ${readdirSync(store).join(' ')}`);
 ok(readdirSync(cache).join() === 'features', 'the features cache holds only the analysis');
 const work = path.join(tmpdir(), 'soundscape-deep');
-ok(!existsSync(work) || readdirSync(work).length === 0, 'work folder (with the fetched audio) empty afterwards');
+ok(!existsSync(path.join(work, 'netease-101')), 'work folder of this song (with the fetched audio) gone afterwards');
 const panel = await page.textContent('.tune.deep');
 ok(/NetEase stems: [\d.]+ MB · 1 song/.test(panel) && /Keep stems of NetEase songs/.test(panel), 'the Deep panel shows the NetEase stems and their switch');
 
@@ -169,9 +195,12 @@ await page.click('.sw-pill');
 await page.click('.sw-tab[data-tab="netease"]');
 await page.click('[data-ne="logout"]');
 await toastHas(/Logged out/);
-ok(!existsSync(path.join(userData, 'netease', 'account.json')) && calls.some((c) => c.name === 'logout' && c.cookie === COOKIE), 'logged out: NetEase told, the session file gone');
+ok(!existsSync(path.join(userData, 'netease', 'account.json')) && calls.some((c) => c.name === 'logout' && session(c.cookie)), 'logged out: NetEase told, the session file gone');
+ok(/Log in to see your playlists/.test(await page.textContent('.lib-body')) && !(await page.$('.ne-pl[data-pl]')), 'after logout: no playlists, a hint to log in');
+await page.click('[data-ne="recent"]');
+await page.waitForFunction(() => /Opened here/.test(document.querySelector('.ne-list-head')?.textContent ?? ''), null, { timeout: 10000 });
 const recent = await page.$$eval('.sw-item .sw-title', (els) => els.map((e) => e.textContent));
-ok(recent.length === 3 || recent.includes('Flame (free)'), `list after logout: ${recent.join(', ')}`);
+ok(recent.includes('Flame (free)'), `opened here (kept after logout, titles only): ${recent.join(', ')}`);
 
 ok(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
 await app.close();

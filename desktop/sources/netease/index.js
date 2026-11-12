@@ -1,6 +1,7 @@
 // NetEase Cloud Music as a song source (main process). Kept in this folder so it can become a separate
 // plug-in later. Same interface as the other sources (list / songDetail / audio / lyrics), plus the
-// account: QR login (the user scans the code with their own phone), status, logout.
+// account: login with the cookies of the user's own NetEase web login (web-login.js), status, logout, and what the
+// account has: its playlists (created and collected), a playlist's songs, the daily recommendations.
 //
 // Boundaries (DESIGN.md): only the play URL NetEase gives the logged-in account is used. When there is
 // none (VIP, purchase, no copyright) or only a preview, the song is not played and the reason is shown;
@@ -51,6 +52,7 @@ function song(s, privilege = s.privilege, loggedIn = true) {
     artist: (s.ar ?? s.artists ?? []).map((a) => a.name).filter(Boolean).join(' / '),
     album: s.al?.name ?? s.album?.name ?? '',
     duration: (s.dt ?? s.duration) ? (s.dt ?? s.duration) / 1000 : null,
+    cover: s.al?.picUrl ?? null,
     note: noteOf(s.fee, privilege, loggedIn),
   };
 }
@@ -133,34 +135,32 @@ export class NeteaseSource {
     return { loggedIn: !!a.cookie, nickname: a.nickname ?? null, encryption: this.safe.isEncryptionAvailable() };
   }
 
-  // a new QR code: { key, image (data URL) }
-  async qrStart() {
-    if (!this.safe.isEncryptionAvailable()) throw new NeteaseError('login', 'This system has no keychain encryption, so the login cannot be stored safely');
-    const k = await this.api.call('login_qr_key');
-    const key = k?.data?.unikey;
-    if (!key) throw new NeteaseError('network', 'NetEase did not give a login code: try again');
-    const c = await this.api.call('login_qr_create', { key, qrimg: true });
-    return { key, image: c?.data?.qrimg ?? '' };
+  // the account behind a cookie: { profile } when NetEase confirms it, { loggedOut } when NetEase says
+  // the cookie is not logged in, else { code } (a refusal such as -460 risk control: not an answer)
+  async whoIs(cookie) {
+    let code = null;
+    for (const name of ['login_status', 'user_account']) {
+      const r = await this.api.call(name, { cookie });
+      const profile = r?.data?.profile ?? r?.profile ?? null;
+      if (profile) return { profile };
+      const c = r?.data?.code ?? r?.code;
+      if (c === 200) return { loggedOut: true };
+      code ??= `${c ?? 'no answer'}${r?.message ? ` ${r.message}` : ''}`;
+    }
+    return { code };
   }
 
-  // the code's state: waiting | scanned | expired | ok (then logged in)
-  async qrCheck(key) {
-    const r = await this.api.call('login_qr_check', { key });
-    switch (r?.code) {
-      case 801: return { state: 'waiting' };
-      case 802: return { state: 'scanned' };
-      case 800: return { state: 'expired' };
-      case 803: {
-        if (!r.cookie) throw new NeteaseError('login', 'NetEase confirmed the login but sent no session');
-        const clean = cleanCookie(r.cookie);
-        const s = await this.api.call('login_status', { cookie: clean });
-        const profile = s?.data?.profile ?? s?.profile ?? null;
-        this.account = { cookie: this.safe.encryptString(clean).toString('base64'), nickname: profile?.nickname ?? null, userId: profile?.userId ?? null };
-        await this.writeJson('account.json', this.account);
-        return { state: 'ok', ...(await this.status()) };
-      }
-      default: throw new NeteaseError('failed', r?.message ?? `NetEase login check failed (${r?.code})`);
-    }
+  // log in with the cookies of a NetEase web session (the user logged in on music.163.com in the app's
+  // login window, web-login.js), stored encrypted. When NetEase refuses to say who it is (risk control),
+  // the login is kept anyway (the web page logged in) and the account is asked for again later.
+  async loginWithCookie(raw) {
+    if (!this.safe.isEncryptionAvailable()) throw new NeteaseError('login', 'This system has no keychain encryption, so the login cannot be stored safely');
+    const cookie = cleanCookie(raw);
+    const who = await this.whoIs(cookie);
+    if (who.loggedOut) throw new NeteaseError('login', 'NetEase says this session is not logged in: log in again');
+    this.account = { cookie: this.safe.encryptString(cookie).toString('base64'), nickname: who.profile?.nickname ?? null, userId: who.profile?.userId ?? null };
+    await this.writeJson('account.json', this.account);
+    return { ...(await this.status()), warning: who.profile ? null : `NetEase did not confirm the account (${who.code})` };
   }
 
   async logout() {
@@ -182,9 +182,57 @@ export class NeteaseSource {
     const loggedIn = !!(await this.cookie());
     const r = await this.call('cloudsearch', { keywords: q, type: 1, limit: 50, offset: 0 });
     if (r?.code && r.code !== 200) throw new NeteaseError('failed', `NetEase search failed (${r.code}${r.message ? `: ${r.message}` : ''})`);
-    const songs = (r?.result?.songs ?? []).map((s) => song(s, s.privilege, loggedIn));
+    return this.rememberSongs((r?.result?.songs ?? []).map((s) => song(s, s.privilege, loggedIn)));
+  }
+
+  // ---- the account's music (logged in) ----
+
+  async loggedInCall(name, params) {
+    const a = await this.loadAccount();
+    if (!a.cookie) throw new NeteaseError('login', 'Log in to NetEase first');
+    const r = await this.call(name, params);
+    if (r?.code === 301) throw new NeteaseError('login', 'The NetEase login has expired: log in again');
+    if (r?.code && r.code !== 200) throw new NeteaseError('failed', `NetEase: ${r.message ?? r.code}`);
+    return r;
+  }
+
+  rememberSongs(songs) {
     for (const s of songs) this.known.set(s.id, s);
     return songs;
+  }
+
+  // the account's playlists: [{ id, name, count, cover, mine, liked }], "liked" first, then its own, then
+  // the collected ones (NetEase's order)
+  async playlists() {
+    const a = await this.loadAccount();
+    if (a.cookie && !a.userId) {
+      // logged in while NetEase would not say who: ask again
+      const who = await this.whoIs(await this.cookie());
+      if (!who.profile) throw new NeteaseError('login', `NetEase did not confirm the account (${who.code ?? 'logged out'}): try again later, or log out and in`);
+      Object.assign(a, { nickname: who.profile.nickname ?? null, userId: who.profile.userId ?? null });
+      await this.writeJson('account.json', a);
+    }
+    const r = await this.loggedInCall('user_playlist', { uid: a.userId, limit: 1000 });
+    return (r.playlist ?? []).map((p) => ({
+      id: String(p.id),
+      name: p.name ?? '',
+      count: p.trackCount ?? 0,
+      cover: p.coverImgUrl ?? null,
+      mine: String(p.creator?.userId ?? p.userId) === String(a.userId),
+      liked: p.specialType === 5,
+    }));
+  }
+
+  // a playlist's songs (up to 1000)
+  async playlist(id) {
+    const r = await this.loggedInCall('playlist_track_all', { id: String(id), limit: 1000 });
+    return this.rememberSongs((r.songs ?? []).map((s, i) => song(s, r.privileges?.[i] ?? s.privilege)));
+  }
+
+  // today's recommendations for the account
+  async daily() {
+    const r = await this.loggedInCall('recommend_songs', {});
+    return this.rememberSongs((r.data?.dailySongs ?? []).map((s) => song(s, s.privilege)));
   }
 
   async songDetail(id) {

@@ -4,7 +4,8 @@
 //   song   = { key, source, id, title, artist, version?, year?, bpm?, duration?, colors: [c1, c2],
 //              analysis: 'curated' | 'none', note? (NetEase: 'VIP' / 'purchase' / 'no copyright') }
 // NetEase (desktop app): list() without a query gives the songs opened here, with a query a search; its
-// `account` is the login (status / qrStart / qrCheck / logout), handled in the main process.
+// `account` is the login (status / login / logout), handled in the main process; playlists(),
+// playlist(id), daily(): the account's playlists, a playlist's songs, the daily picks.
 // `key` names a song across sources (the ?song= value): a curated song's own id, else `<source>:<id>`.
 // Curated songs (config/songs.json + their offline features) work in the browser; the others go through
 // the desktop app's bridge (window.soundscapeDesktop, see desktop/preload.cjs).
@@ -63,6 +64,7 @@ function desktopSource(id, label) {
   return {
     id,
     label,
+    withMeta,
     async list(opts = {}) {
       return (await plain(desktop.sources.list(id, opts))).map(withMeta);
     },
@@ -80,7 +82,15 @@ function desktopSource(id, label) {
 }
 
 function neteaseSource() {
-  return { ...desktopSource('netease', 'NetEase'), account: desktop.netease };
+  const base = desktopSource('netease', 'NetEase');
+  const songs = async (p) => (await plain(p)).map(base.withMeta);
+  return {
+    ...base,
+    account: desktop.netease,
+    playlists: () => plain(desktop.netease.playlists()),
+    playlist: (id) => songs(desktop.netease.playlist(id)),
+    daily: () => songs(desktop.netease.daily()),
+  };
 }
 
 // the sources available here, in tab order

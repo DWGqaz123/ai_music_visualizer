@@ -641,3 +641,22 @@ path in the player, an unreferenced research script; made the tests delete their
 12 GB had piled up) and fixed an outdated assertion. All suites pass: Python 13, web 56, desktop 21, end to
 end plain 19 / piano + guitar 22 / guitar 22 / instrumental 22 / NetEase 23 / import 7 / instant 7.
 
+### Song library drawer: Local / NetEase (2026-11-12)
+
+**Student decided** the drawer on the left, playlists shown without a play queue, and daily picks in the NetEase
+mode, modelled on MineRadio's features (AI looked at MineRadio's routes and element ids only; no code copied).
+**AI (Claude Code) implemented it:** `web/src/ui/Library.js` (drawer, Local mode, pin), `NeteaseView.js`
+(account, search, daily picks, playlists, song lists), `songList.js` (shared rows, album covers), the pill
+reduced to the current song; main process `playlists / playlist / daily` (user_playlist, playlist_track_all,
+recommend_songs). Tests: desktop 22, web 56, NetEase end to end 27, import 8, instant 7, deep 19 PASS.
+
+### NetEase login through NetEase's web page (2026-11-12)
+
+**Student reported** `-460 检测到您的网络环境存在风险` on the campus network while the official app and MineRadio worked.
+**AI (Claude Code)** compared: MineRadio ships the identical library (4.32.0) and adds no device / IP handling; the
+difference is the login (NetEase's own web page in a window, then that session's cookies). AI replaced the API
+QR login with the same approach in its own code (`desktop/sources/netease/web-login.js`: separate persistent
+partition, sandbox, 163.com pages only; cookies checked with `login_status`, stored encrypted; partition cleared
+on logout). Tests: desktop 22, web 56, NetEase end to end 28 (mock login page), deep 19 PASS. The real login on
+the campus network: by the student.
+

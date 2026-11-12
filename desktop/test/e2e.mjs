@@ -45,7 +45,7 @@ await page.click('.sw-tab[data-tab="local"]');
 await page.click('.sw-import');
 await page.waitForFunction(() => window.soundscape.song.id.startsWith('local:'), null, { timeout: 30000 });
 await settle();
-const listed = await page.evaluate(() => [...document.querySelectorAll('.sw-tab')].map((t) => t.textContent));
+const listed = await page.evaluate(() => [...document.querySelectorAll('.lib-section')].map((t) => t.textContent.replace(/\s+/g, ' ').trim()));
 ok(listed.some((t) => t.startsWith('My files') && t.endsWith(String(files.length))), `My files lists ${files.length} songs (${listed.join(' / ')})`);
 
 for (const [i, f] of files.entries()) {

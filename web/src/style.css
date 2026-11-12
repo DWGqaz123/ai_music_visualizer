@@ -235,8 +235,7 @@ body {
   }
 }
 
-.sw-pill:hover,
-.sw.open .sw-pill {
+.sw-pill:hover {
   border-color: rgba(255, 255, 255, 0.22);
   background: rgba(20, 20, 34, 0.7);
 }
@@ -271,10 +270,6 @@ body {
   flex: none;
   color: var(--muted);
   transition: transform 0.25s ease;
-}
-
-.sw.open .sw-chev {
-  transform: rotate(180deg);
 }
 
 /* mini vinyl in the song's colours */
@@ -316,41 +311,6 @@ body {
 }
 
 /* list */
-.sw-menu {
-  position: absolute;
-  top: calc(100% + 10px);
-  left: 50%;
-  width: min(380px, calc(100vw - 32px));
-  box-sizing: border-box;
-  padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
-  background: rgba(12, 12, 22, 0.72);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-  opacity: 0;
-  visibility: hidden;
-  transform: translate(-50%, -6px) scale(0.98);
-  transform-origin: top center;
-  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s 0.2s;
-}
-
-.sw.open .sw-menu {
-  opacity: 1;
-  visibility: visible;
-  transform: translate(-50%, 0) scale(1);
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.sw-head {
-  padding: 6px 10px 8px;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
 .sw-item {
   position: relative;
   display: flex;
@@ -464,15 +424,6 @@ body {
     max-width: calc(100vw - 110px);
   }
 
-  .sw-menu {
-    left: 0;
-    transform: translate(0, -6px) scale(0.98);
-    transform-origin: top left;
-  }
-
-  .sw.open .sw-menu {
-    transform: translate(0, 0) scale(1);
-  }
 }
 
 /* ---------- stem mute strip ---------- */
@@ -687,6 +638,170 @@ body {
   }
 }
 
+/* ---------- song library: a drawer on the left ---------- */
+.lib {
+  position: fixed;
+  top: 12px;
+  bottom: 112px; /* above the stem strip and the transport bar */
+  left: 12px;
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 24px));
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: rgba(12, 12, 22, 0.78);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-16px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s 0.2s;
+}
+
+.lib.open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.lib.busy {
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+.lib-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 0;
+}
+
+.lib-head .sw-tabs {
+  flex: 1;
+  padding: 2px 0 8px;
+}
+
+.lib-title {
+  flex: 1;
+  padding: 0 8px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lib-btn {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.lib-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--fg);
+}
+
+.lib-pin {
+  font-size: 12px;
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.lib-pin.is-on {
+  filter: none;
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.lib-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+
+.lib-body .sw-list {
+  max-height: none;
+  overflow: visible;
+}
+
+.lib-section {
+  padding: 12px 10px 6px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.lib-section span {
+  font: 10px ui-monospace, Menlo, monospace;
+  letter-spacing: 0;
+  opacity: 0.7;
+}
+
+.sw-cover {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* a playlist (or Daily picks / Opened here) in the NetEase mode */
+.ne-pl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ne-pl:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ne-pl img,
+.ne-pl-art {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.ne-pl-art {
+  background: linear-gradient(135deg, rgba(255, 120, 120, 0.5), rgba(120, 140, 255, 0.5));
+}
+
+.ne-list-head {
+  padding: 8px 4px 4px;
+}
+
+.ne-list-head .sw-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
 /* ---------- song sources: tabs, import ---------- */
 .sw-tabs {
   display: flex;
@@ -810,25 +925,6 @@ body {
   background: rgba(0, 0, 0, 0.25);
   color: var(--fg);
   font: 13px ui-sans-serif, system-ui, -apple-system, sans-serif;
-}
-
-.ne-qr {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 6px 4px;
-}
-
-.ne-qr img {
-  border-radius: 8px;
-  background: #fff;
-  padding: 6px;
-}
-
-.ne-qr-text {
-  color: var(--muted);
-  text-align: center;
 }
 
 .sw-tags span.sw-note {

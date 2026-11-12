@@ -3,8 +3,8 @@
 //   libraryApi()   the NeteaseCloudMusicApi package (MIT) used as a function library: no local HTTP
 //                  server, requests go to music.163.com / interface.music.163.com only
 //   httpApi(base)  a mock server for tests: POST <base>/<name> with the params as JSON
-// Only these functions are used: QR login (key / create / check), login status, logout, search, song
-// detail, song URL, lyrics. Nothing here looks for a song anywhere else, changes where the request seems
+// Only these functions are used: login status / account, logout, search, song
+// detail, song URL, lyrics, the account's playlists, a playlist's songs, the daily recommendations. Nothing here looks for a song anywhere else, changes where the request seems
 // to come from, or decrypts anything.
 // (Without a login NetEase's risk control may refuse some calls, e.g. the play URL: "-460 检测到您的网络
 // 环境存在风险". The package's own anonymous-device registration is answered with code 400 at present
@@ -12,7 +12,7 @@
 
 import { createRequire } from 'node:module';
 
-export const FUNCTIONS = ['login_qr_key', 'login_qr_create', 'login_qr_check', 'login_status', 'logout', 'cloudsearch', 'song_detail', 'song_url_v1', 'lyric'];
+export const FUNCTIONS = ['login_status', 'user_account', 'logout', 'cloudsearch', 'song_detail', 'song_url_v1', 'lyric', 'user_playlist', 'playlist_track_all', 'recommend_songs'];
 
 export function libraryApi() {
   let lib = null; // loaded on first use (it writes an empty anonymous_token file to the temp folder)
