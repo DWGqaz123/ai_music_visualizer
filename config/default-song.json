@@ -1,5 +1,5 @@
 {
-  "_comment": "Generic config for the desktop app's deep layer (any song, no per-song tuning). deep.py fills in id / title, picks the tier's sources and writes <work>/config/<id>.json. The MVSEP jobs of each tier: `input` is the original mix or a stem of an earlier job (job/stem); a job with `when` runs only if deep.py detect finds that instrument (deep.routing).",
+  "_comment": "Generic config for the desktop app's deep layer (any song, no per-song tuning). deep.py fills in id / title, picks the tier's sources and writes <work>/config/<id>.json. The MVSEP jobs of each tier: `input` is the original mix or a stem of an earlier job (job/stem); a job with `when` runs only if deep.py detect finds that instrument (deep.routing). A job with `parts` is sent as overlapping parts of about targetSec (at most maxParts, overlapSec each side of a boundary) side by side and joined back (analysis/chunks.py); `ref` are the outputs that together should equal the part's input (checks each part's lag and gain).",
   "id": "",
   "title": "",
   "artist": "",
@@ -13,12 +13,6 @@
   "analysis": {
     "hop": 512,
     "nFft": 2048,
-    "bandEdgesHz": [
-      20,
-      250,
-      2000,
-      16000
-    ],
     "gateDb": -60
   },
   "deep": {
@@ -30,7 +24,20 @@
             "name": "sw",
             "sepType": 63,
             "opts": {},
-            "input": "original"
+            "input": "original",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "vocals",
+                "bass",
+                "drums",
+                "guitar",
+                "piano",
+                "other"
+              ]
+            }
           },
           {
             "name": "drumsep",
@@ -40,7 +47,15 @@
               "add_opt2": 0
             },
             "input": "sw/drums",
-            "when": "drums"
+            "when": "drums",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "drums"
+              ]
+            }
           },
           {
             "name": "transkun",
@@ -95,13 +110,34 @@
               "add_opt2": 0
             },
             "input": "original",
-            "when": "drums"
+            "when": "drums",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "drums"
+              ]
+            }
           },
           {
             "name": "sw",
             "sepType": 63,
             "opts": {},
-            "input": "original"
+            "input": "original",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "vocals",
+                "bass",
+                "drums",
+                "guitar",
+                "piano",
+                "other"
+              ]
+            }
           },
           {
             "name": "transkun",
@@ -138,7 +174,6 @@
     {
       "id": "bass",
       "role": "core",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.01,
@@ -148,14 +183,6 @@
           "attack": 0.15,
           "release": 0.6
         }
-      },
-      "onset": {
-        "delta": 0.12,
-        "minIntervalMs": 120
-      },
-      "pitch": {
-        "fmin": 30,
-        "fmax": 300
       },
       "spectrum": {
         "midiLo": 24,
@@ -172,7 +199,6 @@
     {
       "id": "drums",
       "role": "dots",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.005,
@@ -234,7 +260,6 @@
     {
       "id": "piano",
       "role": "disc",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.01,
@@ -244,10 +269,6 @@
           "attack": 0.2,
           "release": 0.8
         }
-      },
-      "onset": {
-        "delta": 0.12,
-        "minIntervalMs": 90
       },
       "source": "",
       "chroma": {
@@ -268,7 +289,6 @@
     {
       "id": "vocals",
       "role": "ribbon",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.01,
@@ -279,10 +299,6 @@
           "release": 0.8
         }
       },
-      "onset": {
-        "delta": 0.15,
-        "minIntervalMs": 120
-      },
       "pitch": {
         "fmin": 80,
         "fmax": 1000
@@ -292,7 +308,6 @@
     {
       "id": "guitar",
       "role": "strings",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.01,
@@ -335,7 +350,6 @@
     {
       "id": "other",
       "role": "halo",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.02,
@@ -346,13 +360,8 @@
           "release": 1.0
         }
       },
-      "onset": {
-        "delta": 0.15,
-        "minIntervalMs": 150
-      },
       "source": "@remainder"
     }
   ],
-  "hiddenStems": [],
-  "cues": []
+  "hiddenStems": []
 }

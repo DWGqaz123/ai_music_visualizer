@@ -12,11 +12,14 @@ The app (desktop/deep/) calls it in two steps around the MVSEP jobs it runs itse
       stem drives each role. The last line lists the jobs: {"done": true, "jobs": [...], ...}
   uv run python deep.py compute <work> <id> --tier lite|hq [--export] [--title T] [--artist A]
       with the MVSEP downloads in <work>/songs/<id>/stems/mvsep/<job>/: write <work>/config/<id>.json
-      from config/default-song.json and routing.json (roles: the stem behind each, `instrument` for the
-      real instrument; a role without one is left out), then ingest -> finalize -> features -> events (-> export, web
-      audio for stem mute / solo). A part that is missing is left out (no transcription: no piano notes;
-      no DrumSep: no drum pieces) and listed in deep.json, and the app falls back to its instant layer
-      for that module.
+      from config/default-song.json and routing.json (a role without its instrument is left out and listed
+      in deep.json as missing: the app uses its instant layer for the mountain and the beams there; the
+      piano rings come from the remainder or stay dark, the vocal ring stays still), then ingest ->
+      finalize -> features -> events (-> export: web audio for stem mute / solo).
+
+  uv run python deep.py split <input> <out dir> [--target 30] [--max-parts 7] [--overlap 3]
+  uv run python deep.py join <plan.json> <parts dir> <out dir> --tag sw --ref vocals,bass,...
+      a long MVSEP job sent as overlapping parts side by side and joined back (chunks.py)
 
 Progress: one JSON object per line on stdout ({"stage": ..., ...}); the last one is {"done": true, ...}.
 """
@@ -98,55 +101,34 @@ def detect(work: Path, song_id: str, tier: str) -> None:
     say(done=True, jobs=p["jobs"], roles=p["roles"], summary=out["summary"], seconds=out["seconds"])
 
 
-def build_config(work: Path, song_id: str, tier: str, title: str, artist: str) -> tuple[dict, list[str], dict | None]:
-    """the song's config from the generic one and routing.json; returns it, the missing parts and the routing"""
+def build_config(work: Path, song_id: str, tier: str, title: str, artist: str) -> tuple[dict, list[str], dict]:
+    """the song's config from the generic one and routing.json (deep.py detect): each role from its own
+    instrument's stem (the tier's source), a role without one left out (listed as missing: the app's
+    instant layer there, or the object stays still); returns it, the missing roles and the routing"""
     base = load_base()
     t = base.pop("deep")["tiers"][tier]
     base.pop("_comment", None)
     conf = {**base, "id": song_id, "title": title, "artist": artist, "deep": {"tier": tier}}
-    song = work / "songs" / song_id
-    mvsep = song / "stems" / "mvsep"
-    rfile = song / "routing.json"
-    route = json.loads(rfile.read_text()) if rfile.exists() else None
+    route = json.loads((work / "songs" / song_id / "routing.json").read_text())
     missing = []
     stems = []
-    harmony_from_other = route is not None and route["roles"].get("piano", {}).get("instrument") == "other"
     for stem in conf["stems"]:
         stem = dict(stem)
         sid = stem["id"]
-        role = {}
+        lead = stem.pop("leadPitch", None)
         if sid in t["sources"]:
-            inst = sid
-            role = route["roles"].get(sid, {}) if route is not None else {}
-            if route is not None:
-                inst = role.get("instrument")
-            if sid == "guitar" and (route is None or inst != "guitar"):
-                continue  # no string ring (its stem, if any, stays inside `other`); nothing to fall back on
-            if inst is None or inst == "other":
-                missing.append(sid)  # no instrument for this role (other: see below)
-                continue
-            # the role's own instrument from the tier's source (HQ: dedicated models), another from SW
-            src = t["sources"][sid] if inst == sid else f"mvsep/sw/{inst}"
-            if not (mvsep / src.split("/")[1]).is_dir():
+            role = route["roles"].get(sid, {})
+            if role.get("instrument") != sid:
+                # no instrument for this role; the guitar has no fallback (no string ring). The piano
+                # role played by the remainder: `other` gets the rings below
                 if sid != "guitar":
                     missing.append(sid)
                 continue
-            stem["source"] = src
-            stem["instrument"] = inst
-        lead = stem.pop("leadPitch", None)
-        if role.get("lead") and lead:
-            stem["lead"] = True
-            stem["pitch"] = lead  # instrumental music: the strings follow the guitar's pitch
-        if "pieces" in stem and not (mvsep / "drumsep").is_dir():
-            missing.append("drum pieces")
-            stem.pop("pieces")
-            stem.pop("eventFields", None)
-            stem.pop("pieceOnset", None)
-        if "transcription" in stem and (stem.get("instrument", "piano") != "piano" or not list((mvsep / "transkun").glob("*.mid*"))):
-            missing.append("piano transcription")
-            stem.pop("transcription")
-            stem["chroma"] = {**stem["chroma"], "rings": True}  # the rings from this stem's pitch classes
-        if sid == "other" and harmony_from_other:
+            stem["source"] = t["sources"][sid]
+            if role.get("lead") and lead:
+                stem["lead"] = True
+                stem["pitch"] = lead  # instrumental music: the strings follow the guitar's pitch
+        if sid == "other" and route["roles"].get("piano", {}).get("instrument") == "other":
             # the piano rings from the remainder's pitch classes
             piano = next(s for s in base["stems"] if s["id"] == "piano")
             stem["chroma"] = {**piano["chroma"], "rings": True}
@@ -189,23 +171,47 @@ def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artis
             wav.unlink()  # the app plays the compressed copies
     summary = {"id": song_id, "tier": tier, "missing": missing, "stems": [s["id"] for s in conf["stems"]],
                "seconds": times, "totalSeconds": round(time.time() - t0, 1)}
-    if route is not None:
-        import soundfile as sf
+    import soundfile as sf
 
-        minutes = sf.info(song / "original.flac").duration / 60
-        ran = sorted(d.name for d in (song / "stems" / "mvsep").iterdir() if d.is_dir() and not d.name.endswith(".part"))
-        # standard MVSEP models: about 1 credit per minute of audio per job
-        summary["routing"] = {**{k: route.get(k) for k in ("stems", "roles", "present", "skipped", "summary", "thresholds", "hidden")},
-                              "detectSeconds": route["seconds"], "jobsRun": ran, "creditsEstimate": round(minutes * len(ran), 1)}
-        # the stem strip's names: the real instrument behind a role
-        summary["instruments"] = {s["id"]: s["instrument"] for s in conf["stems"] if s.get("instrument")}
+    minutes = sf.info(song / "original.flac").duration / 60
+    ran = sorted(d.name for d in (song / "stems" / "mvsep").iterdir() if d.is_dir() and "." not in d.name)
+    # standard MVSEP models: about 1 credit per minute of audio per job
+    summary["routing"] = {**{k: route.get(k) for k in ("stems", "roles", "present", "skipped", "summary", "thresholds", "hidden")},
+                          "detectSeconds": route["seconds"], "jobsRun": ran, "creditsEstimate": round(minutes * len(ran), 1)}
     (song / "features" / "deep.json").write_text(json.dumps(summary, indent=1))
     say(done=True, **summary)
+
+
+def split_cmd(src: Path, out: Path, target: float, max_parts: int, overlap: float) -> None:
+    import chunks
+
+    plan = chunks.split(src, out, target, max_parts, overlap)
+    say(done=True, parts=[{k: q[k] for k in ("index", "file", "start", "end")} for q in plan["parts"]], sr=plan["sr"], frames=plan["frames"])
+
+
+def join_cmd(plan: Path, parts: Path, out: Path, tag: str, ref: str) -> None:
+    import chunks
+
+    t = time.time()
+    r = chunks.join(plan, parts, out, tag, [x for x in ref.split(",") if x])
+    say(done=True, **r, seconds=round(time.time() - t, 1))
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("split")
+    s.add_argument("input", type=Path)
+    s.add_argument("out", type=Path)
+    s.add_argument("--target", type=float, default=30.0)
+    s.add_argument("--max-parts", type=int, default=7)
+    s.add_argument("--overlap", type=float, default=3.0)
+    j = sub.add_parser("join")
+    j.add_argument("plan", type=Path)
+    j.add_argument("parts", type=Path)
+    j.add_argument("out", type=Path)
+    j.add_argument("--tag", required=True)
+    j.add_argument("--ref", required=True)
     a = sub.add_parser("prepare")
     a.add_argument("work", type=Path)
     a.add_argument("id")
@@ -225,6 +231,10 @@ if __name__ == "__main__":
     try:
         if args.cmd == "prepare":
             prepare(args.work, args.id, args.input)
+        elif args.cmd == "split":
+            split_cmd(args.input, args.out, args.target, args.max_parts, args.overlap)
+        elif args.cmd == "join":
+            join_cmd(args.plan, args.parts, args.out, args.tag, args.ref)
         elif args.cmd == "detect":
             detect(args.work, args.id, args.tier)
         else:

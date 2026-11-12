@@ -1,6 +1,7 @@
 // Song switcher (top centre): a pill with the current song that opens a list of song cards, each with
 // a small vinyl in the song's colours, one tab per song source (sources/index.js: Curated, and in the
-// desktop app My files with an import button). Choosing a song calls onSelect(key) (the page changes the
+// desktop app My files with an import button, NetEase with its own header: heads[sourceId] = { html(),
+// bind(menu, switcher), list() }, ui/NeteaseTab.js). Choosing a song calls onSelect(key) (the page changes the
 // song in place and calls setCurrent once it has); without onSelect the page is reloaded with ?song=<key>.
 // The full-screen fade only covers the first load (reveal). Keys: Esc closes the list.
 
@@ -21,9 +22,10 @@ const vinyl = (song, spinning) =>
   `<span class="sw-vinyl${spinning ? ' spin' : ''}" style="--c1:${song.colors[0]};--c2:${song.colors[1]}"><span class="sw-label"></span></span>`;
 
 export class SongSwitcher {
-  constructor(container, current, { sources, onSelect = null, onImport = null }) {
+  constructor(container, current, { sources, onSelect = null, onImport = null, heads = {} }) {
     this.current = current;
     this.sources = sources;
+    this.heads = heads;
     this.onSelect = onSelect;
     this.onImport = onImport;
     this.lists = null; // source id -> songs
@@ -53,7 +55,7 @@ export class SongSwitcher {
     const lists = {};
     await Promise.all(this.sources.map(async (src) => {
       try {
-        lists[src.id] = await src.list();
+        lists[src.id] = await (this.heads[src.id]?.list() ?? src.list());
       } catch (err) {
         console.error(err);
         lists[src.id] = [];
@@ -61,6 +63,18 @@ export class SongSwitcher {
     }));
     this.lists = lists;
     this.tab ??= this.find(this.current)?.source ?? this.sources[0].id;
+    this.render();
+  }
+
+  // read one source's list again (a NetEase search) and redraw
+  async refreshSource(id) {
+    const src = this.sources.find((x) => x.id === id);
+    if (!src || !this.lists) return;
+    try {
+      this.lists[id] = await (this.heads[id]?.list() ?? src.list());
+    } catch (err) {
+      console.error(err);
+    }
     this.render();
   }
 
@@ -88,7 +102,9 @@ export class SongSwitcher {
     const importRow = this.tab === 'local' && this.onImport
       ? `<button class="sw-import">Import audio files…</button><div class="sw-hint">or drop mp3 / m4a / flac / wav files onto the window</div>`
       : '';
-    const empty = !songs.length ? `<div class="sw-empty">${this.tab === 'local' ? 'No imported songs yet.' : 'No songs.'}</div>` : '';
+    const head = this.heads[this.tab]?.html() ?? '';
+    const emptyText = { local: 'No imported songs yet.', netease: 'Search for a song above.' }[this.tab] ?? 'No songs.';
+    const empty = !songs.length ? `<div class="sw-empty">${emptyText}</div>` : '';
     this.root.innerHTML = `
       <button class="sw-pill" aria-haspopup="listbox" aria-expanded="false">
         <span class="sw-face">${vinyl(cur, true)}
@@ -96,7 +112,7 @@ export class SongSwitcher {
         <svg class="sw-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="sw-menu" role="listbox" aria-label="Choose a song">
-        ${tabs}${importRow}${empty}
+        ${tabs}${importRow}${head}${empty}
         <div class="sw-list">${songs
           .map(
             (s, i) => `
@@ -106,7 +122,7 @@ export class SongSwitcher {
             <span class="sw-info">
               <span class="sw-title">${esc(s.title)}</span>
               <span class="sw-meta">${esc(s.artist || (s.format ? s.format.toUpperCase() + ' file' : ''))}${s.version ? ` · ${esc(s.version)}` : ''}</span>
-              <span class="sw-tags">${s.year ? `<span>${s.year}</span>` : ''}${s.bpm ? `<span>${s.bpm} BPM</span>` : ''}${s.duration ? `<span>${fmt(s.duration)}</span>` : ''}${s.analysis === 'none' ? '<span>not analysed</span>' : ''}</span>
+              <span class="sw-tags">${s.year ? `<span>${s.year}</span>` : ''}${s.bpm ? `<span>${s.bpm} BPM</span>` : ''}${s.duration ? `<span>${fmt(s.duration)}</span>` : ''}${s.note ? `<span class="sw-note">${esc(s.note)}</span>` : ''}${s.analysis === 'none' && !s.note ? '<span>not analysed</span>' : ''}</span>
             </span>
             ${s.key === this.current ? '<span class="sw-eq" aria-label="Now playing"><i></i><i></i><i></i></span>' : ''}
           </button>`,
@@ -136,6 +152,7 @@ export class SongSwitcher {
         this.showSource(tab.dataset.tab);
       });
     }
+    this.heads[this.tab]?.bind(this.root.querySelector('.sw-menu'), this);
     this.root.querySelector('.sw-import')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.open(false);

@@ -36,6 +36,7 @@ import { LiveSampler } from './instant/live.js';
 import { blendSampler, loadDeep, withFallback } from './sources/deep.js';
 import { DeepPanel, stageText } from './ui/DeepPanel.js';
 import { SongSwitcher } from './ui/SongSwitcher.js';
+import { NeteaseTab } from './ui/NeteaseTab.js';
 import { toast } from './ui/Toast.js';
 import { StemMixer } from './ui/StemMixer.js';
 import { TunePanel } from './ui/TunePanel.js';
@@ -55,7 +56,7 @@ const STEM_UI = {
   drums: { label: 'Drums', color: '#8cd9ff' },
   piano: { label: 'Piano', color: '#e6e6ff' },
   vocals: { label: 'Vocals', color: '#b894ff' },
-  guitar: { label: 'Guitar', color: '#ffa83d' },
+  guitar: { label: 'Guitar → string ring', color: '#ffa83d' }, // (deep layer only: its element is new)
   strings: { label: 'Strings', color: '#7fe0b0' },
   brass: { label: 'Brass', color: '#ffd25e' },
   other: { label: 'Other', color: '#9999e6' },
@@ -75,11 +76,10 @@ function median(arr) {
 async function loadSongData(key, ctx) {
   const source = sourceOf(key);
   const { id } = parseKey(key);
-  if (source.id !== 'curated' && desktop?.deep && (await desktop.deep.status(source.id, id)).ready) {
+  if (source.id !== 'curated' && desktop && (await desktop.deep.status(source.id, id)).ready) {
     // deep layer from the cache: its stems when kept, its missing parts from the instant layer
     const d = await loadDeep(source.id, id);
     const player = d.hasStems ? await SongPlayer.load(ctx, 'web', { bytes: d.bytes }) : await SongPlayer.fromBytes(ctx, await source.audio(id));
-    player.stemLabels = d.labels;
     const a = d.missing.length ? withFallback(d, await analyseSong(key, player.tracks.get('mix').buffer)) : d;
     return { sampler: a.sampler, events: a.events, piano: a.piano, guitar: a.guitar, player, analysis: 'deep' };
   }
@@ -156,10 +156,12 @@ async function main() {
   const app = document.getElementById('app');
   const status = document.getElementById('status');
   const say = (msg) => (status.textContent = msg);
+  const netease = SOURCES.find((x) => x.id === 'netease');
   const switcher = new SongSwitcher(document.body, songFromUrl(), {
     sources: SOURCES,
     onSelect: (key) => switchTo(key),
     onImport: desktop ? () => desktop.library.pick() : null,
+    heads: netease ? { netease: new NeteaseTab(netease, { toast }) } : {},
   });
   status.style.zIndex = 25; // keep the loading message above the fade
   if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (use Chrome, Edge or Safari 26+)');
@@ -336,7 +338,7 @@ async function main() {
     deepPanel?.refresh();
     toast('Deep analysis in use' + (a.missing?.length ? ` (instant layer for: ${a.missing.join(', ')})` : ''));
   }
-  if (desktop?.deep) {
+  if (desktop) {
     desktop.deep.onProgress((p) => {
       if (S.id !== `${p.source}:${p.id}`) return;
       if (p.state === 'done') useDeep(S).catch((err) => toast(`Could not load the deep analysis: ${err.message}`));

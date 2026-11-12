@@ -37,11 +37,11 @@ class Channels:
 
 
 def level_features(ch, sid, y, sr, hop, n_fft, gate_db, cfg, resolved):
-    """RMS -> dB -> [0,1] with fast/slow one-pole envelopes; STFT band energies; centroid."""
+    """RMS -> dB -> [0,1] (auto dB range) with fast / slow one-pole envelopes."""
     dt = hop / sr
     rms = fit_length(librosa.feature.rms(y=y, frame_length=n_fft, hop_length=hop)[0], ch.frames)
     db = to_db(rms)
-    floor, ceil = auto_db_range(db, gate_db) if cfg["dbRange"] == "auto" else cfg["dbRange"]
+    floor, ceil = auto_db_range(db, gate_db)
     resolved["dbRange"] = [floor, ceil]
     level = db_map(db, floor, ceil)
     level[db < gate_db] = 0.0
@@ -51,31 +51,12 @@ def level_features(ch, sid, y, sr, hop, n_fft, gate_db, cfg, resolved):
         e = cfg["env"][kind]
         ch.add(sid, f"env_{kind}", one_pole(level, dt, e["attack"], e["release"]),
                unit="0-1", tauAttack=e["attack"], tauRelease=e["release"])
+    return level
 
-    S = np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop, window="hann")) ** 2
-    S = fit_length(S, ch.frames)
-    freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
-    edges = resolved["bandEdgesHz"]
-    for name, lo, hi in zip(("low", "mid", "high"), edges[:-1], edges[1:]):
-        bdb = power_to_db(S[(freqs >= lo) & (freqs < hi)].sum(axis=0))
-        bfloor, bceil = auto_db_range(bdb, gate_db)
-        ch.add(sid, f"band_{name}", db_map(bdb, bfloor, bceil), unit="0-1",
-               bandHz=[lo, hi], dbRange=[bfloor, bceil])
 
-    # Spectral centroid, frozen (held) while the stem is below the gate
-    cent = fit_length(librosa.feature.spectral_centroid(S=S, sr=sr)[0], ch.frames)
-    active = db >= gate_db
-    held = cent.copy()
-    last = float(np.median(cent[active])) if active.any() else 1000.0
-    for m in range(ch.frames):
-        if active[m]:
-            last = cent[m]
-        held[m] = last
-    lo, hi = np.percentile(held[active], [5, 95]) if active.any() else (100.0, 5000.0)
-    cnorm = np.clip(np.log(held / lo) / np.log(hi / lo), 0, 1)
-    ch.add(sid, "centroid_hz", held, unit="Hz")
-    ch.add(sid, "centroid", cnorm, unit="0-1 (log)", rangeHz=[round(float(lo), 1), round(float(hi), 1)])
-    return S, freqs, level
+def power_spectrogram(y, sr, hop, n_fft, frames):
+    S = fit_length(np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop, window="hann")) ** 2, frames)
+    return S, librosa.fft_frequencies(sr=sr, n_fft=n_fft)
 
 
 def pitch_features(ch, sid, y, sr, cfg):
@@ -160,8 +141,7 @@ def guitar_strings(ch, sid, y, sr, hop, cfg, env, gate_db, S, freqs, level, reso
     distortion       spectral flatness 80 Hz - 8 kHz in dB (each bin floored flatFloorDb below the frame's
                      peak, so empty bins do not decide it), 0.1 s smoothing, flatDbRange -> 0..1 (clean,
                      tonal 0 .. distorted, noise-like 1); held while the guitar is silent. Measured
-                     (floor 50 dB): SW guitar of Stop This Flame -29 dB, piano -25, vocals -20, drums -12
-    timbre_centroid  the stem's centroid (0..1, log), 0.1 s smoothing"""
+                     (floor 50 dB): SW guitar of Stop This Flame -29 dB, piano -25, vocals -20, drums -12"""
     dt = hop / sr
     regs = cfg["registersMidi"]
     lo, hi = regs[0], regs[-1]
@@ -202,10 +182,7 @@ def guitar_strings(ch, sid, y, sr, hop, cfg, env, gate_db, S, freqs, level, reso
         held[m] = last
     ts = cfg["timbreSmoothSec"]
     held = zero_phase_one_pole(held, dt, ts)
-    ch.add(sid, "flatness_db", held, unit="dB (spectral flatness, held, smoothed)")
     ch.add(sid, "distortion", db_map(held, *cfg["flatDbRange"]), unit="0-1", flatDbRange=cfg["flatDbRange"])
-    cent = next(d for d, m in zip(ch.data, ch.meta) if m["stem"] == sid and m["name"] == "centroid")
-    ch.add(sid, "timbre_centroid", zero_phase_one_pole(cent, dt, ts), unit="0-1 (log, smoothed)")
     resolved["strings"] = {**cfg, "dbRange": [floor, ceil], "strings": n,
                            "flatness": "exp(mean log P) / mean P over 80 Hz - 8 kHz (STFT power)"}
 
@@ -242,17 +219,6 @@ def midi_piano(ch, sid, song_id, sr, hop, chroma_cfg, cfg, resolved):
         ch.add(sid, f"{pre}_im", T.imag, unit="DFT k=1 imag", midi=[lo, hi])
         ch.add(sid, f"{pre}_mag", np.abs(T) * active, unit="0-1 (|T| x activity)", midi=[lo, hi])
         ch.add(sid, f"midi_register_{name}", active, unit="0-1 (roll energy / p95)", midi=[lo, hi])
-        if name == "all":
-            for p in range(12):
-                ch.add(sid, f"midi_chroma_{p}", chroma[p], unit="0-1 (L1, smoothed)",
-                       pitchClass=librosa.midi_to_note(60 + p, octave=False), fifthsPos=int(FIFTHS[p]))
-    # note density: onsets per second, smoothed with the slow envelope constants
-    starts = np.zeros(ch.frames)
-    for n in notes:
-        m = int(round(n.start * sr / hop))
-        if 0 <= m < ch.frames:
-            starts[m] += 1
-    ch.add(sid, "midi_density", zero_phase_one_pole(starts / dt, dt, 0.5), unit="notes/s (smoothed 0.5 s)")
 
 
 def bass_spectrum(ch, sid, y, sr, hop, cfg, gate_db, resolved):
@@ -275,24 +241,6 @@ def bass_spectrum(ch, sid, y, sr, hop, cfg, gate_db, resolved):
                unit="0-1", midi=[lo, lo + cfg["bandSemis"]], dbRange=[floor, ceil])
 
 
-def piece_levels(ch, sid, song_id, stem, sr, hop, n_fft, gate_db):
-    """Sub-stem (e.g. DrumSep kick/snare/hh) level + fast envelope, named <piece>_level etc."""
-    dt = hop / sr
-    e = stem["env"]["fast"]
-    resolved = {}
-    for piece, src in stem["pieces"].items():
-        y, _ = load_stem(song_id, {"source": src})
-        db = to_db(fit_length(librosa.feature.rms(y=y, frame_length=n_fft, hop_length=hop)[0], ch.frames))
-        floor, ceil = auto_db_range(db, gate_db)
-        level = db_map(db, floor, ceil)
-        level[db < gate_db] = 0.0
-        ch.add(sid, f"{piece}_level", level, unit="0-1", source=src, dbRange=[floor, ceil])
-        ch.add(sid, f"{piece}_env_fast", one_pole(level, dt, e["attack"], e["release"]),
-               unit="0-1", tauAttack=e["attack"], tauRelease=e["release"])
-        resolved[piece] = {"source": src, "dbRange": [floor, ceil]}
-    return resolved
-
-
 def main(song_id: str) -> None:
     conf = load_config(song_id)
     a = conf["analysis"]
@@ -308,9 +256,10 @@ def main(song_id: str) -> None:
         if ch is None:
             ch = Channels(1 + len(y) // hop)
             duration = len(y) / sr
-        resolved = {"source": stem["source"], "bandEdgesHz": a["bandEdgesHz"]}
-        print(f"[{sid}] level/bands/centroid")
-        S, freqs, level = level_features(ch, sid, y, sr, hop, n_fft, gate_db, stem, resolved)
+        resolved = {"source": stem["source"]}
+        print(f"[{sid}] level")
+        level = level_features(ch, sid, y, sr, hop, n_fft, gate_db, stem, resolved)
+        S, freqs = power_spectrogram(y, sr, hop, n_fft, ch.frames) if stem["role"] == "ribbon" or "strings" in stem else (None, None)
         if "pitch" in stem:
             print(f"[{sid}] pyin")
             pitch_features(ch, sid, y, sr, stem["pitch"])
@@ -329,9 +278,6 @@ def main(song_id: str) -> None:
         if "spectrum" in stem:
             print(f"[{sid}] spectrum")
             bass_spectrum(ch, sid, y, sr, hop, stem["spectrum"], gate_db, resolved)
-        if "pieces" in stem:
-            print(f"[{sid}] pieces")
-            resolved["pieces"] = piece_levels(ch, sid, song_id, stem, sr, hop, n_fft, gate_db)
         stems_meta[sid] = resolved
 
     np.stack(ch.data).astype("<f4").tofile(out / "features.f32")

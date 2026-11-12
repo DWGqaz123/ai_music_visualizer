@@ -12,12 +12,6 @@
   "analysis": {
     "hop": 512,
     "nFft": 2048,
-    "bandEdgesHz": [
-      20,
-      250,
-      2000,
-      16000
-    ],
     "gateDb": -60
   },
   "stems": [
@@ -25,7 +19,6 @@
       "id": "bass",
       "role": "core",
       "source": "final/bass",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.01,
@@ -59,7 +52,6 @@
       "id": "drums",
       "role": "dots",
       "source": "final/drums",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.005,
@@ -121,7 +113,6 @@
       "id": "piano",
       "role": "disc",
       "source": "final/piano",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.01,
@@ -156,7 +147,6 @@
       "id": "vocals",
       "role": "ribbon",
       "source": "final/vocals",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.01,
@@ -180,7 +170,6 @@
       "id": "other",
       "role": "halo",
       "source": "final/other",
-      "dbRange": "auto",
       "env": {
         "fast": {
           "attack": 0.02,
@@ -198,7 +187,6 @@
     }
   ],
   "hiddenStems": [],
-  "cues": [],
   "separation": {
     "bass": "MVSEP Bass, BS Roformer SW + SCNet XL (sep_type 41, opt1 5)",
     "drums": "MVSEP Drums, Mel + SCNet XL + BS Roformer SW (sep_type 44, opt1 6)",

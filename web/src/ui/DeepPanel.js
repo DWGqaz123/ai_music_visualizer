@@ -14,9 +14,11 @@ const STAGES = {
   detect: 'Finding the instruments',
   features: 'Computing the features',
 };
-// one MVSEP job (several can run at once with a premium account)
+// one MVSEP job (several can run at once with a premium account; SW and DrumSep in parts)
 const PART = {
   waiting: 'waiting',
+  split: 'splitting into parts',
+  join: 'joining the parts',
   busy: 'waiting for your previous job',
   upload: 'uploading',
   queue: 'queued',
@@ -39,7 +41,8 @@ export function stageText(p) {
   if (p.parts) {
     s += ': ' + p.parts.map((q) => {
       let t = `${q.job} ${PART[q.stage] ?? q.stage}`;
-      if (q.stage === 'queue' && q.position != null) t += ` (#${q.position}${q.queue != null ? ` of ${q.queue}` : ''})`;
+      if (q.partsTotal && !['done', 'join', 'skipped'].includes(q.stage)) t += ` (${q.partsDone}/${q.partsTotal} parts done)`;
+      else if (q.stage === 'queue' && q.position != null) t += ` (#${q.position}${q.queue != null ? ` of ${q.queue}` : ''})`;
       return t;
     }).join(' · ');
   }
@@ -90,7 +93,6 @@ export class DeepPanel {
       if (!this.box.hidden) for (const other of document.querySelectorAll('.tune:not(.deep)')) other.hidden = true;
       if (!this.box.hidden) this.render();
     });
-    if (!desktop.deep) return; // an app started before the page code was updated: render() says so
     desktop.deep.onProgress((p) => {
       const cur = this.song();
       if (cur && p.source === cur.source && p.id === cur.id) this.progress = p;
@@ -100,17 +102,12 @@ export class DeepPanel {
 
   // the current song changed (or its analysis did)
   async refresh() {
-    if (!this.desktop.deep) return;
     const cur = this.song();
     this.progress = cur && cur.source !== 'curated' ? (await this.desktop.deep.status(cur.source, cur.id)).progress : null;
     if (!this.box.hidden) this.render();
   }
 
   async render() {
-    if (!this.desktop.deep) {
-      this.box.innerHTML = '<div class="tune-head"><span>Deep analysis</span></div><div class="deep-note">The app is older than this page: quit it (⌘Q) and start it again.</div>';
-      return;
-    }
     let s;
     let cache;
     try {
@@ -148,8 +145,10 @@ export class DeepPanel {
       <label class="deep-row"><input type="radio" name="tier" value="lite" ${s.tier === 'lite' ? 'checked' : ''}> Lite · about 12 credits for 4 min</label>
       <label class="deep-row"><input type="radio" name="tier" value="hq" ${s.tier === 'hq' ? 'checked' : ''}> High quality · about 24 credits</label>
       <label class="deep-row"><input type="checkbox" class="deep-stems" ${s.keepStems ? 'checked' : ''}> Keep stems of imported files (stem mute / solo)</label>
+      ${cache.stores?.netease ? `<label class="deep-row"><input type="checkbox" class="deep-ne-stems" ${s.keepNeteaseStems ? 'checked' : ''}> Keep stems of NetEase songs (course project; kept in their own folder)</label>` : ''}
       <div class="tune-section">Cache</div>
       <div class="deep-row"><span class="deep-note">${mb(cache.bytes)} · ${cache.songs} song${cache.songs === 1 ? '' : 's'}</span><button class="deep-btn" data-act="clearCache" ${cache.bytes ? '' : 'disabled'}>Clear cache</button></div>
+      ${cache.stores?.netease ? `<div class="deep-row"><span class="deep-note">NetEase stems: ${mb(cache.stores.netease.bytes)} · ${cache.stores.netease.songs} song${cache.stores.netease.songs === 1 ? '' : 's'}</span><button class="deep-btn" data-act="clearStore" ${cache.stores.netease.bytes ? '' : 'disabled'}>Delete</button></div>` : ''}
       <div class="deep-modal" hidden><div class="deep-modal-box"><p>${esc(NOTICE)}</p><div class="deep-row"><button class="deep-btn" data-act="noticeNo">Cancel</button><button class="deep-btn primary" data-act="noticeYes">I understand</button></div></div></div>`;
     const field = this.box.querySelector('.deep-key');
     if (field && keep) {
@@ -158,6 +157,7 @@ export class DeepPanel {
     }
     this.box.querySelectorAll('[name="tier"]').forEach((r) => r.addEventListener('change', () => this.desktop.deep.setSettings({ tier: r.value })));
     this.box.querySelector('.deep-stems').addEventListener('change', (e) => this.desktop.deep.setSettings({ keepStems: e.target.checked }));
+    this.box.querySelector('.deep-ne-stems')?.addEventListener('change', (e) => this.desktop.deep.setSettings({ keepNeteaseStems: e.target.checked }));
     this.box.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => this.act(b.dataset.act, s)));
   }
 
@@ -188,6 +188,9 @@ export class DeepPanel {
         await this.desktop.deep.clearCache();
         this.routes?.clear();
         this.toast('Cache cleared');
+      } else if (what === 'clearStore') {
+        await this.desktop.deep.clearStore('netease');
+        this.toast('NetEase stems deleted');
       } else if (what === 'saveKey') {
         if (!s.consented) {
           this.box.querySelector('.deep-modal').hidden = false; // the notice first

@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, before, beforeEach, test } from 'node:test';
+import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { MvsepClient } from '../deep/mvsep.js';
 import { DeepPipeline } from '../deep/pipeline.js';
 import { Settings } from '../deep/settings.js';
@@ -15,7 +15,7 @@ import { Settings } from '../deep/settings.js';
 const analysisDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'analysis');
 
 // --- mock MVSEP: jobs finish after two polls; scripted failures through `mock` ---
-const mock = { creates: [], uploads: [], busyOnce: false, badToken: false, credits: false, failJob: null, neverDone: false, polls: new Map(), premium: false, balance: 42, active: 0, maxActive: 0, slow: 3 };
+const mock = { creates: [], uploads: [], busyOnce: false, badToken: false, credits: false, failJob: null, failFile: null, failAt: 1, neverDone: false, polls: new Map(), premium: false, balance: 42, active: 0, maxActive: 0, slow: 3 };
 const STEMS = { 63: ['vocals', 'bass', 'drums', 'guitar', 'piano', 'other'], 37: ['kick', 'snare', 'toms', 'hh', 'ride', 'crash', 'drums'], 113: ['midi'] };
 let server;
 let base;
@@ -51,7 +51,7 @@ before(async () => {
       const job = mock.creates.find((c) => c.hash === hash);
       const n = (mock.polls.get(hash) ?? 0) + 1;
       mock.polls.set(hash, n);
-      if (mock.failJob === job.sepType) {
+      if (n >= mock.failAt && (mock.failJob === job.sepType || (mock.failFile && mock.failFile === `${job.sepType}/${job.file}`))) {
         if (!job.over) mock.active--;
         job.over = true;
         return json(res, 200, { success: true, status: 'failed', data: { message: 'Separation error' } });
@@ -76,11 +76,32 @@ after(() => server.close());
 // keychain stand-in: reversible, but not plain text
 const safe = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from([...s].reverse().join('')), decryptString: (b) => [...b.toString()].reverse().join('') };
 
-// fake deep.py: prepare writes the original, compute writes the analysis files
+// fake deep.py: prepare writes the original, split / join the parts of a job, compute writes the analysis
 const pyCalls = [];
+const splits = []; // the files split into parts
 let plan = null; // what fake detect finds: the further jobs to run
+let nParts = 1; // parts per split job
 const fakePy = async (args) => {
   pyCalls.push(args[0]);
+  if (args[0] === 'split') {
+    const [, input, out] = args;
+    splits.push(path.basename(input));
+    await mkdir(out, { recursive: true });
+    const parts = Array.from({ length: nParts }, (_, i) => ({ index: i, file: `part-${String(i).padStart(2, '0')}.flac`, start: i * 100, end: (i + 1) * 100 }));
+    for (const q of parts) await writeFile(path.join(out, q.file), 'part');
+    await writeFile(path.join(out, 'plan.json'), JSON.stringify({ parts }));
+    return { done: true, parts };
+  }
+  if (args[0] === 'join') {
+    const [, planFile, partsDir, out] = args;
+    const tag = args[args.indexOf('--tag') + 1];
+    const n = JSON.parse(await readFile(planFile, 'utf8')).parts.length;
+    const stems = (await readdir(path.join(partsDir, '0'))).filter((f) => /\.(flac|wav)$/.test(f)).map((f) => f.replace(/\.(flac|wav)$/, '').split('_').pop());
+    for (let i = 0; i < n; i++) assert.ok(existsSync(path.join(partsDir, String(i))), `part ${i} downloaded`);
+    await mkdir(out, { recursive: true });
+    for (const st of stems) await writeFile(path.join(out, `original._${tag}_mt_0_${st}.wav`), `joined ${st}`);
+    return { done: true, stems, parts: n, maxLag: 0, checks: [], seconds: 0.1 };
+  }
   const [cmd, work, id] = args;
   const song = path.join(work, 'songs', id);
   if (cmd === 'detect') return { done: true, jobs: plan ?? ['drumsep', 'transkun'], summary: plan ? 'vocals · drums · bass · guitar (for piano)' : 'vocals · drums · bass · piano' };
@@ -90,7 +111,8 @@ const fakePy = async (args) => {
     return { done: true };
   }
   await mkdir(path.join(song, 'features'), { recursive: true });
-  for (const f of ['manifest.json', 'events.json', 'piano_notes.json', 'deep.json']) await writeFile(path.join(song, 'features', f), '{}');
+  for (const f of ['manifest.json', 'events.json', 'piano_notes.json']) await writeFile(path.join(song, 'features', f), '{}');
+  await writeFile(path.join(song, 'features', 'deep.json'), JSON.stringify({ routing: { roles: {} } }));
   await writeFile(path.join(song, 'features', 'features.f32'), 'f32');
   if (args.includes('--export')) {
     await mkdir(path.join(song, 'web'), { recursive: true });
@@ -105,14 +127,18 @@ let settings;
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'soundscape-deep-'));
   settings = new Settings(dir, safe);
-  Object.assign(mock, { creates: [], busyOnce: false, badToken: false, credits: false, failJob: null, neverDone: false, polls: new Map(), premium: false, balance: 42, active: 0, maxActive: 0, slow: 3 });
+  Object.assign(mock, { creates: [], busyOnce: false, badToken: false, credits: false, failJob: null, failFile: null, failAt: 1, neverDone: false, polls: new Map(), premium: false, balance: 42, active: 0, maxActive: 0, slow: 3 });
   pyCalls.length = 0;
+  splits.length = 0;
   plan = null;
+  nParts = 1;
 });
+afterEach(() => rm(dir, { recursive: true, force: true }));
 
-function makePipeline(extra = {}) {
+function makePipeline(extra = {}, more = {}) {
   const events = [];
   const p = new DeepPipeline({
+    ...more,
     dataDir: dir,
     workRoot: path.join(dir, 'work'),
     analysisDir,
@@ -155,17 +181,18 @@ test('lite tier end to end: jobs in order on the right inputs, stems kept for a 
   await settings.setDeep({ tier: 'lite', consented: true });
   mock.busyOnce = true; // a free account's previous job is still in the queue
   const { p, events, finished } = makePipeline();
-  p.enqueue({ source: 'local', id: 'abc', title: 'T', input: '/x/song.mp3', keepStems: true });
+  p.enqueue({ source: 'local', id: 'abc', title: 'T', input: '/x/song.mp3', keepSetting: 'keepStems' });
   const s = await finished('local-abc');
   assert.equal(s.state, 'done', s.message);
-  assert.deepEqual(mock.creates.map((c) => c.sepType), [63, 37, 113]);
-  assert.equal(mock.creates[0].file, 'original.flac');
-  assert.match(mock.creates[1].file, /_drums\.flac$/); // DrumSep on SW's drums
-  assert.match(mock.creates[2].file, /_piano\.flac$/); // Transkun on SW's piano
-  assert.deepEqual(mock.creates[1].opts, { add_opt1: '7', add_opt2: '0' });
+  assert.equal(mock.creates[0].sepType, 63);
+  assert.deepEqual(mock.creates.slice(1).map((c) => c.sepType).sort(), [113, 37]); // (DrumSep splits first)
+  assert.equal(splits[0], 'original.flac'); // SW in parts of the original
+  assert.match(splits[1], /_drums\.wav$/); // DrumSep in parts of SW's joined drums
+  assert.match(mock.creates.find((c) => c.sepType === 113).file, /_piano\.wav$/); // Transkun on SW's joined piano (whole)
+  assert.deepEqual(mock.creates.find((c) => c.sepType === 37).opts, { add_opt1: '7', add_opt2: '0' });
   const stages = events.flatMap((e) => [e.stage, ...(e.parts ?? []).map((q) => q.stage)]);
   for (const st of ['prepare', 'mvsep', 'detect', 'busy', 'upload', 'queue', 'separate', 'download', 'done', 'features']) assert.ok(stages.includes(st), st);
-  assert.deepEqual(pyCalls, ['prepare', 'detect', 'compute']);
+  assert.deepEqual(pyCalls, ['prepare', 'split', 'join', 'detect', 'split', 'join', 'compute']);
   const cached = path.join(dir, 'features', 'local-abc');
   assert.deepEqual((await readdir(path.join(cached, 'features'))).sort(), ['deep.json', 'events.json', 'features.f32', 'manifest.json', 'piano_notes.json']);
   assert.ok(existsSync(path.join(cached, 'web', 'mix.m4a')));
@@ -175,14 +202,49 @@ test('lite tier end to end: jobs in order on the right inputs, stems kept for a 
   await assert.rejects(p.file('local', 'abc', '../settings.json'), /not a deep-layer file/);
 });
 
-test('a song that must not keep stems (NetEase) keeps only the analysis', async () => {
+test('a NetEase song: its audio fetched into the work folder, its stems kept in their own store', async () => {
   await settings.setKey('good');
   await settings.setDeep({ consented: true });
-  const { p, finished } = makePipeline();
-  p.enqueue({ source: 'netease', id: '42', input: '/tmp/x.m4a', keepStems: false });
+  const store = path.join(dir, 'restricted', 'netease');
+  const { p, finished } = makePipeline({}, { stemStores: { netease: store } });
+  let fetchedInto = null;
+  const fetchInput = async (work) => {
+    fetchedInto = work;
+    const f = path.join(work, 'input.mp3');
+    await writeFile(f, 'mp3');
+    return f;
+  };
+  p.enqueue({ source: 'netease', id: '42', fetchInput, keepSetting: 'keepNeteaseStems' });
+  const ne = await finished('netease-42');
+  assert.equal(ne.state, 'done', ne.message);
+  assert.equal(fetchedInto, path.join(dir, 'work', 'netease-42'));
+  // the features in the cache, the stems apart
+  assert.deepEqual(await readdir(path.join(dir, 'features', 'netease-42')), ['features']);
+  assert.ok(existsSync(path.join(store, '42', 'web', 'mix.m4a')));
+  assert.equal((await p.file('netease', '42', 'web/mix.m4a')).toString(), 'aac');
+  assert.ok(!existsSync(path.join(dir, 'work', 'netease-42')), 'the fetched audio went with the work folder');
+  const info = await p.cacheInfo();
+  assert.equal(info.stores.netease.songs, 1);
+  assert.ok(info.stores.netease.bytes > 0);
+  // clearing the cache keeps the store; clearing the store keeps the features
+  await p.clearCache();
+  assert.ok(existsSync(path.join(store, '42', 'web', 'mix.m4a')));
+  await p.clearStore('netease');
+  assert.ok(!existsSync(store));
+});
+
+test('with NetEase stems switched off only the analysis is kept (and older stems go)', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ consented: true, keepNeteaseStems: false });
+  const store = path.join(dir, 'restricted', 'netease');
+  await mkdir(path.join(store, '42', 'web'), { recursive: true });
+  await writeFile(path.join(store, '42', 'web', 'mix.m4a'), 'old');
+  const { p, finished } = makePipeline({}, { stemStores: { netease: store } });
+  p.enqueue({ source: 'netease', id: '42', input: '/tmp/x.m4a', keepSetting: 'keepNeteaseStems' });
   const ne = await finished('netease-42');
   assert.equal(ne.state, 'done', ne.message);
   assert.deepEqual(await readdir(path.join(dir, 'features', 'netease-42')), ['features']);
+  assert.ok(!existsSync(path.join(store, '42')));
   assert.ok(!existsSync(path.join(dir, 'work', 'netease-42')));
 });
 
@@ -254,7 +316,7 @@ test('jobs run side by side once their input is there; time and credits are reco
   mock.premium = true;
   mock.slow = 6;
   const { p, events, finished } = makePipeline();
-  p.enqueue({ source: 'local', id: 'pp', input: '/x.mp3', keepStems: true });
+  p.enqueue({ source: 'local', id: 'pp', input: '/x.mp3', keepSetting: 'keepStems' });
   const s = await finished('local-pp');
   assert.equal(s.state, 'done', s.message);
   assert.equal(mock.creates[0].sepType, 63, 'SW first: the others need its stems');
@@ -275,12 +337,13 @@ test('a failed job stops the other, and the retry waits for the started one inst
   mock.premium = true;
   mock.slow = 30; // DrumSep is still running when Transkun fails
   mock.failJob = 113;
+  mock.failAt = 4; // (after DrumSep has split its input and sent its part)
   const { p, finished } = makePipeline();
   p.enqueue({ source: 'local', id: 'rs', input: '/x.mp3' });
   const s = await finished('local-rs');
   assert.equal(s.state, 'error');
   const mv = path.join(dir, 'work', 'local-rs', 'songs', 'rs', 'stems', 'mvsep');
-  assert.ok(existsSync(path.join(mv, 'drumsep.hash')), 'the started DrumSep job is remembered');
+  assert.ok(existsSync(path.join(mv, 'drumsep.parts', '0.hash')), 'the started DrumSep job is remembered');
   mock.failJob = null;
   mock.slow = 3;
   const before = mock.creates.length;
@@ -304,5 +367,53 @@ test('detect decides the further jobs: a song without piano does not pay for Tra
   const summary = JSON.parse(await readFile(path.join(dir, 'features', 'local-np', 'features', 'deep.json'), 'utf8'));
   assert.deepEqual(summary.mvsep.skipped, ['transkun']);
   // and nothing runs before SW and the detection: every later job came after detect
-  assert.deepEqual(pyCalls, ['prepare', 'detect', 'compute']);
+  assert.deepEqual(pyCalls, ['prepare', 'split', 'join', 'detect', 'split', 'join', 'compute']);
+});
+
+test('SW and DrumSep go in parts side by side, within the account limit; a retry resends only the failed part', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true });
+  mock.premium = true;
+  mock.slow = 6;
+  nParts = 3;
+  mock.failFile = '37/part-02.flac'; // one DrumSep part fails, the others are still running
+  const { p, events, finished } = makePipeline();
+  p.enqueue({ source: 'local', id: 'parts', input: '/x.mp3' });
+  let s = await finished('local-parts');
+  assert.equal(s.state, 'error');
+  assert.deepEqual(mock.creates.map((c) => `${c.sepType}/${c.file}`).slice(0, 3).sort(), ['63/part-00.flac', '63/part-01.flac', '63/part-02.flac']);
+  assert.ok(mock.maxActive >= 3, 'the SW parts at the same time');
+  assert.ok(events.some((e) => e.parts?.some((q) => q.job === 'sw' && q.partsTotal === 3 && q.partsDone === 1)), 'progress per part');
+  mock.failFile = null;
+  mock.slow = 3;
+  const before = mock.creates.length;
+  p.enqueue({ source: 'local', id: 'parts', input: '/x.mp3' });
+  s = await finished('local-parts');
+  assert.equal(s.state, 'done', s.message);
+  assert.deepEqual(mock.creates.slice(before).map((c) => `${c.sepType}/${c.file}`), ['37/part-02.flac'], 'only the failed part is sent again');
+  const summary = JSON.parse(await readFile(path.join(dir, 'features', 'local-parts', 'features', 'deep.json'), 'utf8'));
+  const sw = summary.mvsep.jobs.find((j) => j.name === 'sw');
+  assert.equal(sw.parts, 3);
+  assert.equal(typeof sw.wallSec, 'number');
+});
+
+test('slots: never more separations at once than the account allows', async () => {
+  const { Slots } = await import('../deep/pipeline.js');
+  const slots = new Slots(2);
+  let busy = 0;
+  let most = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    await slots.take();
+    most = Math.max(most, ++busy);
+    await new Promise((r) => setTimeout(r, 5));
+    busy--;
+    slots.give();
+  }));
+  assert.equal(most, 2);
+  const stop = new AbortController();
+  await slots.take();
+  await slots.take();
+  const waiting = slots.take(stop.signal);
+  stop.abort();
+  await assert.rejects(waiting, (e) => e.kind === 'cancelled');
 });

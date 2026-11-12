@@ -2,7 +2,9 @@
 //   source = { id, label, list({ query }) -> song[], songDetail(id) -> song, audio(id) -> ArrayBuffer | { url },
 //              lyrics(id) -> string | null }
 //   song   = { key, source, id, title, artist, version?, year?, bpm?, duration?, colors: [c1, c2],
-//              analysis: 'curated' | 'none' }
+//              analysis: 'curated' | 'none', note? (NetEase: 'VIP' / 'purchase' / 'no copyright') }
+// NetEase (desktop app): list() without a query gives the songs opened here, with a query a search; its
+// `account` is the login (status / qrStart / qrCheck / logout), handled in the main process.
 // `key` names a song across sources (the ?song= value): a curated song's own id, else `<source>:<id>`.
 // Curated songs (config/songs.json + their offline features) work in the browser; the others go through
 // the desktop app's bridge (window.soundscapeDesktop, see desktop/preload.cjs).
@@ -50,6 +52,11 @@ const curated = {
   },
 };
 
+// a main-process error without Electron's "Error invoking remote method ..." prefix
+const plain = (promise) => promise.catch((err) => {
+  throw new Error(String(err?.message ?? err).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, ''));
+});
+
 // a source living in the desktop app's main process
 function desktopSource(id, label) {
   const withMeta = (s) => ({ ...s, key: songKey(id, s.id), colors: colorsFor(s.id), analysis: 'none' });
@@ -57,23 +64,31 @@ function desktopSource(id, label) {
     id,
     label,
     async list(opts = {}) {
-      return (await desktop.sources.list(id, opts)).map(withMeta);
+      return (await plain(desktop.sources.list(id, opts))).map(withMeta);
     },
     async songDetail(songId) {
-      return withMeta(await desktop.sources.detail(id, songId));
+      return withMeta(await plain(desktop.sources.detail(id, songId)));
     },
     async audio(songId) {
-      const { data } = await desktop.sources.audio(id, songId);
+      const { data } = await plain(desktop.sources.audio(id, songId));
       return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
     },
     async lyrics(songId) {
-      return desktop.sources.lyrics(id, songId);
+      return plain(desktop.sources.lyrics(id, songId));
     },
   };
 }
 
+function neteaseSource() {
+  return { ...desktopSource('netease', 'NetEase'), account: desktop.netease };
+}
+
 // the sources available here, in tab order
-export const SOURCES = [curated, ...(desktop ? [desktopSource('local', 'My files')] : [])];
+export const SOURCES = [
+  curated,
+  ...(desktop ? [desktopSource('local', 'My files')] : []),
+  ...(desktop ? [neteaseSource()] : []),
+];
 
 export function sourceOf(key) {
   const { source } = parseKey(key);

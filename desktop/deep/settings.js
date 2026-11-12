@@ -5,7 +5,8 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const DEFAULTS = { deep: { tier: 'lite', keepStems: true, consented: false }, secrets: {} };
+// keepNeteaseStems: course-project phase only (2026-11-11, student): NetEase stems kept in their own store
+const DEFAULTS = { deep: { tier: 'lite', keepStems: true, keepNeteaseStems: true, consented: false }, secrets: {} };
 
 export class Settings {
   // safe: { isEncryptionAvailable(), encryptString(s) -> Buffer, decryptString(Buffer) -> s }
@@ -38,10 +39,11 @@ export class Settings {
     return { ...d.deep, hasKey: !!d.secrets.mvsep, encryption: this.safe.isEncryptionAvailable() };
   }
 
-  async setDeep({ tier, keepStems, consented }) {
+  async setDeep({ tier, keepStems, keepNeteaseStems, consented }) {
     const d = await this.load();
     if (tier === 'lite' || tier === 'hq') d.deep.tier = tier;
     if (typeof keepStems === 'boolean') d.deep.keepStems = keepStems;
+    if (typeof keepNeteaseStems === 'boolean') d.deep.keepNeteaseStems = keepNeteaseStems;
     if (consented === true) d.deep.consented = true;
     await this.save();
     return this.public();

@@ -1,6 +1,6 @@
 """Onset events per stem + beats/downbeats -> songs/<id>/features/events.json.
 
-Onsets: spectral flux (librosa onset_strength, log-mel, positive differences),
+Onsets (stems with an `onset` setting): spectral flux (librosa onset_strength, log-mel, positive differences),
 normalised by its 99th percentile, then peak-picked against a local moving
 average (+delta) with a minimum inter-onset interval. Event time = flux peak
 frame centre. For drums, `low` / `high` / `snare` / `toms` are DrumSep piece
@@ -23,12 +23,6 @@ import numpy as np
 import soundfile as sf
 
 from common import EPS, fit_length, load_config, load_stem, song_dir, to_db
-
-
-def band_flux(S_db: np.ndarray, freqs: np.ndarray, lo: float, hi: float) -> np.ndarray:
-    band = S_db[(freqs >= lo) & (freqs < hi)]
-    d = np.maximum(0.0, np.diff(band, axis=1, prepend=band[:, :1]))
-    return d.mean(axis=0)
 
 
 def p99_norm(x: np.ndarray) -> tuple[np.ndarray, float]:
@@ -55,11 +49,6 @@ def stem_onsets(song_id, y, sr, hop, n_fft, frames, stem, level_db, gate_db):
             piece_flux[piece] = p99_norm(f)[0]
         bands = {field: np.max([piece_flux[p] for p in pieces], axis=0)
                  for field, pieces in stem["eventFields"].items()}
-    elif "drumBandsHz" in stem:
-        S_db = librosa.power_to_db(np.abs(librosa.stft(y, n_fft=n_fft, hop_length=hop)) ** 2, ref=1.0)
-        S_db = fit_length(S_db, frames)
-        freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
-        bands = {k: p99_norm(band_flux(S_db, freqs, *v))[0] for k, v in stem["drumBandsHz"].items()}
 
     events = []
     for p in peaks:
@@ -75,8 +64,6 @@ def stem_onsets(song_id, y, sr, hop, n_fft, frames, stem, level_db, gate_db):
     if "eventFields" in stem:
         params["eventFields"] = {"from": "DrumSep piece onset_strength / p99, max over pieces, +-1 frame",
                                  "pieces": stem["pieces"], "fields": stem["eventFields"]}
-    elif bands:
-        params["drumBandsHz"] = stem["drumBandsHz"]
     return events, params
 
 
@@ -122,6 +109,8 @@ def main(song_id: str) -> None:
     out = {"song": song_id, "onsets": {}, "onsetParams": {}}
     for stem in conf["stems"]:
         sid = stem["id"]
+        if "onset" not in stem:
+            continue
         y, sr = load_stem(song_id, stem)
         db_idx = next(c["index"] for c in manifest["channels"] if c["stem"] == sid and c["name"] == "db")
         ev, params = stem_onsets(song_id, y, sr, hop, n_fft, frames, stem, raw[db_idx], gate_db)

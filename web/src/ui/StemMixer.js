@@ -8,8 +8,7 @@
 // to the next song by stem id (muting vocals stays a karaoke mode across songs): carry() applies them to
 // the next player as soon as it exists, setPlayer() shows its chips (with a 3D carousel turn: the old
 // row turns up and away, the new one comes up from below, chip by chip).
-// stems: { id: { label, color: css colour } } for display; unknown ids show their id in grey; a player's
-// own `stemLabels` (deep layer: "Guitar → piano rings") replace the label.
+// stems: { id: { label, color: css colour } } for display; unknown ids show their id in grey.
 
 const DOUBLE_MS = 250;
 
@@ -70,8 +69,7 @@ export class StemMixer {
     face.className = 'mixer-face';
     face.innerHTML = `${ids
       .map((id, i) => {
-        const base = this.stems[id] ?? { label: id, color: '#888' };
-        const s = player.stemLabels?.[id] ? { ...base, label: player.stemLabels[id] } : base;
+        const s = this.stems[id] ?? { label: id, color: '#888' };
         return `<button class="mixer-chip" data-id="${id}" style="--c:${s.color};--i:${i}" aria-pressed="false" title="Click: mute · Double-click: solo">
           <i class="mixer-dot"></i><span>${s.label}</span><b class="mixer-solo">Solo</b></button>`;
       })

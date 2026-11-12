@@ -6,7 +6,9 @@ import { BeatGrid } from '../src/data/BeatGrid.js';
 import { computePiano } from '../src/sim/frameState.js';
 import { DEFAULT_PARAMS } from '../src/sim/params.js';
 import { parseKey, songKey } from '../src/sources/index.js';
-import { DEFAULT_REGISTERS, silentEvents, silentNotes, silentSampler } from '../src/sources/silent.js';
+import { DEFAULT_REGISTERS, silentEvents, silentNotes } from '../src/sources/silent.js';
+
+const silentSampler = { has: () => false, sample: () => 0, channel: () => new Float32Array(1) }; // every feature 0
 
 describe('song keys', () => {
   it('a curated song keeps its id, other sources are prefixed', () => {

@@ -2,13 +2,18 @@
 //   prepare   decode the audio to <work>/songs/<id>/original.flac (analysis/deep.py prepare)
 //   MVSEP     the tier's jobs (config/default-song.json): upload -> queue -> separate -> download into
 //             <work>/songs/<id>/stems/mvsep/<job>/. A job starts once its input exists, side by side
-//             with the others (premium account assumed). Finished and started jobs are
+//             with the others (premium account assumed). A job with `parts` (SW, DrumSep: the slow ones)
+//             is split into overlapping parts sent side by side and joined back (analysis/chunks.py). Finished and started jobs are
 //             kept, so a retry does not pay again. First the jobs every song needs (SW), then
 //   detect    analysis/deep.py detect: which instruments the song has; the jobs marked `when` run only
 //             for those (DrumSep with drums, Transkun with piano)
 //   features  analysis/deep.py compute: ingest, finalize, features, events (+ export: web audio)
-//   then      copy features/ (+ web/ when the stems are kept) to <data>/features/<source>-<id>/ and
-//             delete the work folder: no audio of the song is left there.
+//   then      copy features/ to <data>/features/<source>-<id>/ and, when the stems are kept, web/ to
+//             the song's stem store (imported files: next to the features; a source with its own store,
+//             NetEase: <store>/<id>/web, kept apart so access can be managed later), and delete the work
+//             folder: no other audio of the song is left there.
+// A job's audio is a file (job.input) or fetched when the job starts (job.fetchInput(work) -> its path,
+// written inside the work folder, so it goes with it).
 // Progress goes to onProgress({ key, state, stage, parts: [{ job, stage, position, queue }], step,
 // message, kind }); when done, features/deep.json gets `mvsep`: per-job queue / separate times, credits.
 // A failure leaves the work folder (downloads kept for a retry); cancel deletes it.
@@ -73,11 +78,45 @@ async function dirSize(dir) {
   return total;
 }
 
+// the account's parallel jobs: take() waits for a free one (or rejects when the signal aborts)
+export class Slots {
+  constructor(n) {
+    this.free = n;
+    this.waiting = [];
+  }
+
+  take(signal) {
+    if (signal?.aborted) return Promise.reject(new MvsepError('cancelled', 'Cancelled'));
+    if (this.free > 0) {
+      this.free--;
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const w = { resolve, reject };
+      this.waiting.push(w);
+      signal?.addEventListener('abort', () => {
+        const i = this.waiting.indexOf(w);
+        if (i >= 0) {
+          this.waiting.splice(i, 1);
+          reject(new MvsepError('cancelled', 'Cancelled'));
+        }
+      }, { once: true });
+    });
+  }
+
+  give() {
+    const w = this.waiting.shift();
+    if (w) w.resolve();
+    else this.free++;
+  }
+}
+
 export class DeepPipeline {
   // dataDir: features cache root; workRoot: temporary folder; analysisDir: analysis/ (deep.py, uv env);
   // client(token) -> MvsepClient; runPy(args, opts) -> deep.py runner (replaced in tests)
-  constructor({ dataDir, workRoot, analysisDir, settings, client, runPy = (args, o) => runDeepPy(analysisDir, args, o), onProgress = () => {} }) {
-    Object.assign(this, { dataDir, workRoot, analysisDir, settings, client, runPy, onProgress });
+  // stemStores: source -> folder of its kept stems (default: inside the features cache)
+  constructor({ dataDir, workRoot, analysisDir, settings, client, runPy = (args, o) => runDeepPy(analysisDir, args, o), onProgress = () => {}, stemStores = {} }) {
+    Object.assign(this, { dataDir, workRoot, analysisDir, settings, client, runPy, onProgress, stemStores });
     this.cacheDir = path.join(dataDir, 'features');
     this.tiers = JSON.parse(readFileSync(path.join(analysisDir, '..', 'config', 'default-song.json'), 'utf8')).deep.tiers;
     this.queue = []; // { key, ... } waiting
@@ -93,12 +132,15 @@ export class DeepPipeline {
     return path.join(this.cacheDir, DeepPipeline.key(source, id));
   }
 
+  // where a song's web stems are kept
+  webDir(source, id) {
+    return this.stemStores[source] ? path.join(this.stemStores[source], String(id), 'web') : path.join(this.dir(source, id), 'web');
+  }
+
+  // the song's analysis summary, when it has one in the current format (with its routing)
   async ready(source, id) {
-    try {
-      return JSON.parse(await readFile(path.join(this.dir(source, id), 'features', 'deep.json'), 'utf8'));
-    } catch {
-      return null;
-    }
+    const d = JSON.parse(await readFile(path.join(this.dir(source, id), 'features', 'deep.json'), 'utf8').catch(() => 'null'));
+    return d?.routing ? d : null;
   }
 
   status(source, id) {
@@ -111,7 +153,8 @@ export class DeepPipeline {
     this.onProgress(s);
   }
 
-  // job: { source, id, title, artist, input (path of the audio), keepStems }
+  // job: { source, id, title, artist, input (path of the audio) | fetchInput(work),
+  //        keepSetting (the setting that keeps its stems: keepStems / keepNeteaseStems) }
   enqueue(job) {
     job.key = DeepPipeline.key(job.source, job.id);
     if (this.current?.key === job.key || this.queue.some((j) => j.key === job.key)) return;
@@ -165,13 +208,17 @@ export class DeepPipeline {
     const client = this.client(token);
 
     this.progress(job, { state: 'running', stage: 'prepare' });
+    if (job.fetchInput) {
+      await mkdir(work, { recursive: true });
+      job.input = await job.fetchInput(work);
+    }
     await this.runPy(['prepare', work, job.id, job.input], { signal });
 
     // jobs always run side by side (the app assumes a premium account); the credits before and after
     // give the cost
     const account = await client.user(signal);
     const parts = new Map(tier.jobs.map((j) => [j.name, { job: j.name, stage: 'waiting' }]));
-    const ctx = { song, mvsep, client, signal, parallel: MAX_PARALLEL, parts, finished: new Set() };
+    const ctx = { song, mvsep, client, signal, slots: new Slots(MAX_PARALLEL), parts, finished: new Set() };
     // 1. the jobs every song needs (SW; on hq also the dedicated models), side by side
     const mv = await this.runJobs(job, tier.jobs.filter((j) => !j.when), ctx);
     // 2. what the song really has (analysis/deep.py detect, local, a few seconds): DrumSep only with
@@ -184,7 +231,7 @@ export class DeepPipeline {
     mv.push(...(await this.runJobs(job, later, ctx)));
 
     this.progress(job, { state: 'running', stage: 'features' });
-    const keep = job.keepStems && settings.keepStems;
+    const keep = !!settings[job.keepSetting];
     const done = await this.runPy(['compute', work, job.id, '--tier', settings.tier, '--title', job.title ?? '', '--artist', job.artist ?? '', ...(keep ? ['--export'] : [])], {
       signal,
       onLine: (m) => this.progress(job, { state: 'running', stage: 'features', step: m.stage }),
@@ -195,7 +242,10 @@ export class DeepPipeline {
     await rm(dest, { recursive: true, force: true });
     await mkdir(dest, { recursive: true });
     await cp(path.join(song, 'features'), path.join(dest, 'features'), { recursive: true });
-    if (keep) await cp(path.join(song, 'web'), path.join(dest, 'web'), { recursive: true });
+    const web = this.webDir(job.source, job.id);
+    // (stems of an earlier analysis; in a store the song's whole folder)
+    await rm(this.stemStores[job.source] ? path.dirname(web) : web, { recursive: true, force: true });
+    if (keep) await cp(path.join(song, 'web'), web, { recursive: true });
     await rm(work, { recursive: true, force: true });
 
     // what it took (the deep layer's timing table): written next to the analysis
@@ -208,12 +258,13 @@ export class DeepPipeline {
     this.progress(job, { state: 'done', missing: done.missing, seconds: report.totalSec, credits: used, routing: plan.summary ?? null });
   }
 
-  // MVSEP jobs: each starts once its input is there (the original, or a stem of an earlier job), up to
-  // `parallel` at a time. A job that finished in an earlier try is skipped; one that was started is
-  // waited for again (its hash is kept), so a retry does not pay twice. When one job fails the others
-  // stop too (they stay resumable) and the error is reported. parts: job name -> its shown state;
-  // finished: names of the jobs done so far (shared between the rounds).
-  async runJobs(job, jobs, { song, mvsep, client, signal, parallel, parts, finished }) {
+  // MVSEP jobs: each starts once its input is there (the original, or a stem of an earlier job). Every
+  // separation (a whole job, or one part of a job sent in parts) holds one of the account's `slots`
+  // (MAX_PARALLEL) from its upload to the end of its separation. A job that finished in an earlier try
+  // is skipped; one that was started is waited for again (its hash is kept), so a retry does not pay
+  // twice. When one job fails the others stop too (they stay resumable) and the error is reported.
+  // parts: job name -> its shown state; finished: names of the jobs done so far (shared between rounds).
+  async runJobs(job, jobs, { song, mvsep, client, signal, slots, parts, finished }) {
     const report = () => this.progress(job, { state: 'running', stage: 'mvsep', parts: [...parts.values()].map((p) => ({ ...p })) });
     const set = (name, p) => {
       Object.assign(parts.get(name), p);
@@ -236,10 +287,10 @@ export class DeepPipeline {
     try {
       for (;;) {
         for (const j of jobs) {
-          if (failure || running.size >= parallel) break;
+          if (failure) break;
           const dep = j.input === 'original' ? null : j.input.split('/')[0];
           if (finished.has(j.name) || running.has(j.name) || (dep && !finished.has(dep))) continue;
-          running.set(j.name, this.runJob(j, { song, mvsep, client, signal: stop.signal, set: (p) => set(j.name, p) })
+          running.set(j.name, this.runJob(j, { song, mvsep, client, signal: stop.signal, slots, set: (p) => set(j.name, p) })
             .then((t) => {
               finished.add(j.name);
               timing[j.name] = t;
@@ -259,74 +310,175 @@ export class DeepPipeline {
       signal.removeEventListener('abort', abort);
     }
     if (failure) throw failure;
-    const left = jobs.filter((j) => !finished.has(j.name)).map((j) => j.name);
-    if (left.length) throw new MvsepError('failed', `MVSEP jobs never started (their input is missing): ${left.join(', ')}`);
     return jobs.map((j) => ({ name: j.name, ...timing[j.name] }));
   }
 
-  // one MVSEP job: upload -> queue -> separate -> download into mvsep/<job>/; returns its timing
-  async runJob(j, { song, mvsep, client, signal, set }) {
+  // one job of the tier into mvsep/<job>/ (files named original._<job>_..., as the pipeline reads them),
+  // whole or in parts; writes mvsep.done and returns its timing
+  async runJob(j, { song, mvsep, client, signal, slots, set }) {
     const out = path.join(mvsep, j.name);
+    const input = j.input === 'original' ? path.join(song, 'original.flac') : await this.stemFile(mvsep, j.input);
+    const t = j.parts
+      ? await this.runParts(j, input, { mvsep, client, signal, slots, set })
+      : await this.separate({ input, out, tag: j.name, sepType: j.sepType, opts: j.opts }, { client, signal, slots, onStage: set });
+    await writeFile(path.join(out, 'mvsep.done'), JSON.stringify({ sepType: j.sepType, ...t }));
+    return { sepType: j.sepType, ...t };
+  }
+
+  // a job sent as overlapping parts side by side (analysis/chunks.py): split -> separate each part ->
+  // join the parts' stems back into one file per stem. Parts done in an earlier try are kept.
+  async runParts(j, input, { mvsep, client, signal, slots, set }) {
+    const t0 = Date.now();
+    const dir = path.join(mvsep, `${j.name}.parts`);
+    const inDir = path.join(dir, 'in');
+    const planFile = path.join(inDir, 'plan.json');
+    let plan = JSON.parse(await readFile(planFile, 'utf8').catch(() => 'null'));
+    if (!plan) {
+      set({ stage: 'split' });
+      await rm(dir, { recursive: true, force: true });
+      const { targetSec = 30, maxParts = 7, overlapSec = 3 } = j.parts;
+      await this.runPy(['split', input, inDir, '--target', String(targetSec), '--max-parts', String(maxParts), '--overlap', String(overlapSec)], { signal });
+      plan = JSON.parse(await readFile(planFile, 'utf8'));
+    }
+    const n = plan.parts.length;
+    const stages = plan.parts.map(() => ({ stage: 'waiting' }));
+    const ORDER = ['waiting', 'busy', 'upload', 'queue', 'separate', 'download', 'done'];
+    const show = () => {
+      const done = stages.filter((q) => q.stage === 'done').length;
+      const active = stages.filter((q) => q.stage !== 'done');
+      // the least advanced part that is still going
+      const stage = active.length ? active.reduce((a, q) => (ORDER.indexOf(q.stage) < ORDER.indexOf(a.stage) ? q : a)).stage : 'download';
+      const queued = active.filter((q) => q.position != null);
+      set({ stage, partsDone: done, partsTotal: n, position: queued.length ? Math.min(...queued.map((q) => q.position)) : null, queue: queued[0]?.queue ?? null });
+    };
+    const stop = new AbortController();
+    const abort = () => stop.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    const times = [];
+    try {
+      const runs = plan.parts.map(async (p, i) => {
+        const out = path.join(dir, String(i));
+        const done = await readFile(path.join(out, 'part.done'), 'utf8').catch(() => null);
+        if (done) {
+          stages[i].stage = 'done';
+          times[i] = JSON.parse(done);
+          return;
+        }
+        const t = await this.separate({ input: path.join(inDir, p.file), out, tag: `${j.name}-${i}`, sepType: j.sepType, opts: j.opts }, {
+          client,
+          signal: stop.signal,
+          slots,
+          onStage: (st) => {
+            Object.assign(stages[i], st);
+            show();
+          },
+        });
+        await writeFile(path.join(out, 'part.done'), JSON.stringify(t));
+        stages[i].stage = 'done';
+        times[i] = t;
+        show();
+      });
+      let first = null; // the failure itself, not the parts stopped because of it
+      const settled = await Promise.allSettled(runs.map((r) => r.catch((err) => {
+        first ??= err;
+        stop.abort(); // one part failed: stop the others (they stay resumable)
+        throw err;
+      })));
+      if (settled.some((r) => r.status === 'rejected')) throw signal.aborted ? new MvsepError('cancelled', 'Cancelled') : first;
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
+    set({ stage: 'join', partsDone: n, partsTotal: n, position: null, queue: null });
+    const out = path.join(mvsep, j.name);
+    const tmp = `${out}.part`;
+    await rm(tmp, { recursive: true, force: true });
+    const joined = await this.runPy(['join', planFile, dir, tmp, '--tag', j.name, '--ref', (j.parts.ref ?? []).join(',')], { signal });
+    await rm(out, { recursive: true, force: true });
+    await rename(tmp, out);
+    const max = (k) => Math.max(0, ...times.map((x) => x?.[k] ?? 0));
+    return {
+      parts: n,
+      wallSec: sec(Date.now() - t0),
+      uploadSec: max('uploadSec'),
+      slotSec: max('slotSec'),
+      queueSec: max('queueSec'),
+      separateSec: max('separateSec'),
+      downloadSec: max('downloadSec'),
+      joinSec: joined.seconds ?? null,
+      maxLag: joined.maxLag ?? null,
+      gains: (joined.checks ?? []).map((c) => c.gainRel),
+      resumedParts: times.filter((x) => x?.resumed).length,
+    };
+  }
+
+  // one MVSEP separation of `input` into `out` (audio files named original._<tag>_...): upload -> queue
+  // -> separate -> download. Resumable through `${out}.hash`. Holds one of `slots` while MVSEP has it.
+  async separate({ input, out, tag, sepType, opts }, { client, signal, slots, onStage }) {
     const hashFile = `${out}.hash`;
+    const tSlot = Date.now();
+    await slots.take(signal);
     const t0 = Date.now();
     let created = t0;
     let started = null;
-    const onStatus = (s) => {
-      if (s.status !== 'waiting' && started == null) started = Date.now();
-      set({ stage: s.status === 'waiting' ? 'queue' : 'separate', position: s.position, queue: s.queue });
-    };
-    let hash = await readFile(hashFile, 'utf8').catch(() => null);
     let data = null;
     let resumed = false;
-    if (hash) {
-      // started in an earlier try: its result may still be there
-      set({ stage: 'queue' });
-      try {
-        data = await client.wait(hash, { signal, onStatus });
-        resumed = true;
-      } catch (err) {
-        if (['cancelled', 'network', 'timeout'].includes(err.kind)) throw err;
-        hash = null; // gone or failed on MVSEP: start it again
+    let hash = null;
+    try {
+      const onStatus = (s) => {
+        if (s.status !== 'waiting' && started == null) started = Date.now();
+        onStage({ stage: s.status === 'waiting' ? 'queue' : 'separate', position: s.position, queue: s.queue });
+      };
+      hash = await readFile(hashFile, 'utf8').catch(() => null);
+      if (hash) {
+        // started in an earlier try: its result may still be there
+        onStage({ stage: 'queue' });
+        try {
+          data = await client.wait(hash, { signal, onStatus });
+          resumed = true;
+        } catch (err) {
+          if (['cancelled', 'network', 'timeout'].includes(err.kind)) throw err;
+          hash = null; // gone or failed on MVSEP: start it again
+        }
       }
-    }
-    if (!data) {
-      const input = j.input === 'original' ? path.join(song, 'original.flac') : await this.stemFile(mvsep, j.input);
-      set({ stage: 'upload' });
-      hash = await client.create(input, j.sepType, j.opts, { signal, onWait: () => set({ stage: 'busy' }) });
-      created = Date.now();
-      await mkdir(mvsep, { recursive: true });
-      await writeFile(hashFile, hash);
-      try {
-        data = await client.wait(hash, { signal, onStatus });
-      } catch (err) {
-        // only a job still running on MVSEP is worth waiting for again
-        if (!['cancelled', 'network', 'timeout'].includes(err.kind)) await rm(hashFile, { force: true });
-        throw err;
+      if (!data) {
+        onStage({ stage: 'upload' });
+        hash = await client.create(input, sepType, opts, { signal, onWait: () => onStage({ stage: 'busy' }) });
+        created = Date.now();
+        await mkdir(path.dirname(out), { recursive: true });
+        await writeFile(hashFile, hash);
+        try {
+          data = await client.wait(hash, { signal, onStatus });
+        } catch (err) {
+          // only a job still running on MVSEP is worth waiting for again
+          if (!['cancelled', 'network', 'timeout'].includes(err.kind)) await rm(hashFile, { force: true });
+          throw err;
+        }
       }
+    } finally {
+      slots.give();
     }
     const separated = Date.now();
-    set({ stage: 'download', position: null, queue: null });
+    onStage({ stage: 'download', position: null, queue: null });
     const tmp = `${out}.part`;
     await rm(tmp, { recursive: true, force: true });
     const files = await client.download(data, tmp, { signal });
     // the pipeline reads <job>/original.*: name the audio files after the uploaded original
     for (const f of files) {
       const name = path.basename(f);
-      if (/\.(flac|wav)$/i.test(name) && !name.startsWith('original.')) await rename(f, path.join(tmp, `original._${j.name}_${name}`));
+      if (/\.(flac|wav)$/i.test(name) && !name.startsWith('original.')) await rename(f, path.join(tmp, `original._${tag}_${name}`));
     }
     await rm(out, { recursive: true, force: true });
     await rename(tmp, out);
-    const t = {
-      sepType: j.sepType,
+    await rm(hashFile, { force: true });
+    return {
+      hash,
+      slotSec: sec(t0 - tSlot),
       uploadSec: sec(created - t0),
       queueSec: sec((started ?? separated) - created),
       separateSec: started == null ? null : sec(separated - started), // null: done before a poll saw it running
       downloadSec: sec(Date.now() - separated),
       ...(resumed ? { resumed: true } : {}),
     };
-    await writeFile(path.join(out, 'mvsep.done'), JSON.stringify({ hash, ...t }));
-    await rm(hashFile, { force: true });
-    return t;
   }
 
   // the file of a job's stem, e.g. "sw/drums" -> mvsep/sw/original._..._drums.flac
@@ -340,7 +492,16 @@ export class DeepPipeline {
 
   async cacheInfo() {
     const songs = (await readdir(this.cacheDir).catch(() => [])).length;
-    return { bytes: (await dirSize(this.cacheDir)) + (await dirSize(this.workRoot)), songs };
+    const stores = {};
+    for (const [source, dir] of Object.entries(this.stemStores)) stores[source] = { bytes: await dirSize(dir), songs: (await readdir(dir).catch(() => [])).length };
+    return { bytes: (await dirSize(this.cacheDir)) + (await dirSize(this.workRoot)), songs, stores };
+  }
+
+  // delete one source's stem store (the features stay; those songs then play from the source again)
+  async clearStore(source) {
+    if (!this.stemStores[source]) throw new Error(`no stem store for ${source}`);
+    if (this.current?.source === source) throw new Error('An analysis is running: cancel it first');
+    await rm(this.stemStores[source], { recursive: true, force: true });
   }
 
   async clearCache() {
@@ -353,6 +514,7 @@ export class DeepPipeline {
   // one of a song's cached files, for the page (only these names)
   async file(source, id, rel) {
     if (!/^(features\/(manifest\.json|features\.f32|events\.json|piano_notes\.json|deep\.json)|web\/(audio\.json|[a-z]+\.m4a))$/.test(rel)) throw new Error(`not a deep-layer file: ${rel}`);
+    if (rel.startsWith('web/')) return readFile(path.join(this.webDir(source, id), rel.slice(4)));
     return readFile(path.join(this.dir(source, id), rel));
   }
 }

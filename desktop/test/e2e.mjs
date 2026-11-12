@@ -59,8 +59,8 @@ for (const [i, f] of files.entries()) {
   await page.evaluate(() => window.soundscape.player.play());
   await page.waitForTimeout(1200);
   const s = await state();
-  ok(s.key.startsWith('local:') && s.playing && s.t > 0.5 && s.finite && s.beams === 0 && !s.stemStrip,
-    `${path.basename(f)}: plays (t ${s.t} s of ${s.duration} s), finite picture, no beams, no stem strip`);
+  ok(s.key.startsWith('local:') && s.playing && s.t > 0.5 && s.finite && !s.stemStrip,
+    `${path.basename(f)}: plays (t ${s.t} s of ${s.duration} s), finite picture, no stem strip`);
   await page.screenshot({ path: path.join(out, `imported-${i}.png`) });
   await page.evaluate(() => window.soundscape.player.pause());
 }

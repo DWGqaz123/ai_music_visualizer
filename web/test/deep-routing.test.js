@@ -1,17 +1,6 @@
-// Deep layer routing on the page: names of stand-in instruments, piano rings from a stem's pitch classes.
+// Deep layer routing on the page: piano rings from the remainder's pitch classes, the instant layer for a missing role.
 import { describe, expect, it } from 'vitest';
-import { pianoFromStem, ringsFromStem, stemLabels, withFallback } from '../src/sources/deep.js';
-
-describe('stem labels', () => {
-  it('names a stand-in by its instrument and what it draws; a role played by its own instrument keeps its name', () => {
-    expect(stemLabels({ piano: 'other', vocals: 'vocals', bass: 'bass' })).toEqual({ piano: 'Other → piano rings' });
-    expect(stemLabels(undefined)).toEqual({});
-  });
-
-  it('always says what the guitar draws: its element is new', () => {
-    expect(stemLabels({ piano: 'piano', guitar: 'guitar' })).toEqual({ guitar: 'Guitar → string ring' });
-  });
-});
+import { pianoFromStem, ringsFromStem, withFallback } from '../src/sources/deep.js';
 
 describe('piano rings from a stem', () => {
   // a fake sampler: 8 s at 86 fps; the middle ring plays G (pitch class 7) from 2 s, silence before
@@ -39,10 +28,6 @@ describe('piano rings from a stem', () => {
     expect(pulses.at(-1)).toMatchObject({ ring: 1, fifths: 1 });
     expect(pulses.at(-1).start).toBeGreaterThan(1.9);
     expect(pulses.at(-1).start).toBeLessThan(2.4);
-  });
-
-  it('is not made without the pitch-class channels', () => {
-    expect(ringsFromStem({ ...sampler, has: () => false }, 'piano')).toBeNull();
   });
 });
 

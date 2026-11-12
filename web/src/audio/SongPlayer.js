@@ -28,17 +28,10 @@ export class SongPlayer {
   // base: songs/<id>/web/ (with audio.json from analysis/export.py)
   // bytes(path, signal) -> ArrayBuffer reads the files (default: fetch)
   static async load(ctx, base, { excerptStart = 0, signal, bytes = httpBytes } = {}) {
-    const info = JSON.parse(new TextDecoder().decode(await bytes(`${base}/audio.json`, signal)));
-    const c = info.compressed;
-    if (c) {
-      const mix = await decode(ctx, `${base}/${c.mix}`, signal, bytes);
-      const stems = Object.fromEntries(Object.entries(c.stems).map(([id, f]) => [id, `${base}/${f}`]));
-      return new SongPlayer(ctx, { mix, stems, excerptStart, bytes });
-    }
-    // older export without compressed files: every stem (wav) is loaded and plays, no mix
-    const stems = Object.fromEntries(info.files.map((f) => [f.replace(/\.wav$/, ''), `${base}/${f}`]));
-    const buffers = Object.fromEntries(await Promise.all(Object.entries(stems).map(async ([id, u]) => [id, await decode(ctx, u, signal, bytes)])));
-    return new SongPlayer(ctx, { stems, buffers, excerptStart });
+    const c = JSON.parse(new TextDecoder().decode(await bytes(`${base}/audio.json`, signal))).compressed;
+    const mix = await decode(ctx, `${base}/${c.mix}`, signal, bytes);
+    const stems = Object.fromEntries(Object.entries(c.stems).map(([id, f]) => [id, `${base}/${f}`]));
+    return new SongPlayer(ctx, { mix, stems, excerptStart, bytes });
   }
 
   // a whole song from its encoded bytes (an imported file): the mix only, no stems
@@ -52,7 +45,7 @@ export class SongPlayer {
     return new SongPlayer(ctx, { mix, stems: {} });
   }
 
-  constructor(ctx, { mix = null, stems, buffers = {}, excerptStart = 0, bytes = httpBytes }) {
+  constructor(ctx, { mix, stems, excerptStart = 0, bytes = httpBytes }) {
     this.ctx = ctx;
     this.bytes = bytes;
     this.excerptStart = excerptStart;
@@ -62,10 +55,8 @@ export class SongPlayer {
     this.stemUrls = stems;
     this.state = Object.fromEntries(this.stemIds.map((id) => [id, { mute: false, solo: false }]));
     this.tracks = new Map(); // name -> { buffer, gain, src, on }
-    if (mix) this.addTrack('mix', mix);
-    for (const [id, b] of Object.entries(buffers)) this.addTrack(id, b);
-    this.hasMix = !!mix;
-    this.duration = Math.min(...[...this.tracks.values()].map((tr) => tr.buffer.duration));
+    this.addTrack('mix', mix);
+    this.duration = mix.duration;
     this.loading = new Map(); // stem id -> promise of its buffer
     this.abort = new AbortController();
     this.playing = false;
@@ -106,7 +97,7 @@ export class SongPlayer {
     const solo = ids.filter((id) => this.state[id].solo);
     const changed = solo.length > 0 || ids.some((id) => this.state[id].mute);
     const g = {};
-    if (this.hasMix && !changed) {
+    if (!changed) {
       g.mix = 1;
       return g;
     }

@@ -3,6 +3,7 @@
 //   library.pick()            open-file dialog, imports the chosen files
 //   library.importFiles(files) import File objects dropped on the page (their paths stay in here)
 //   library.onChanged(fn)     after any import (also from the File menu): fn({ added, skipped })
+//   netease.*                 NetEase account: status / qrStart / qrCheck(key) / logout (no cookie here)
 //   deep.*                    deep layer: settings, key (checked with MVSEP, stored in the keychain),
 //                             analyse / cancel / status, cached files, cache size; onProgress(fn)
 
@@ -25,12 +26,19 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     cancel: (source, id) => ipcRenderer.invoke('deep:cancel', source, id),
     cache: () => ipcRenderer.invoke('deep:cache'),
     clearCache: () => ipcRenderer.invoke('deep:clearCache'),
+    clearStore: (source) => ipcRenderer.invoke('deep:clearStore', source),
     file: (source, id, rel) => ipcRenderer.invoke('deep:file', source, id, rel),
     onProgress: (fn) => {
       const listener = (_e, p) => fn(p);
       ipcRenderer.on('deep:progress', listener);
       return () => ipcRenderer.removeListener('deep:progress', listener);
     },
+  },
+  netease: {
+    status: () => ipcRenderer.invoke('netease:status'),
+    qrStart: () => ipcRenderer.invoke('netease:qrStart'),
+    qrCheck: (key) => ipcRenderer.invoke('netease:qrCheck', key),
+    logout: () => ipcRenderer.invoke('netease:logout'),
   },
   library: {
     pick: () => ipcRenderer.invoke('library:pick'),

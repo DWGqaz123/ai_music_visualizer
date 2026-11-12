@@ -599,3 +599,45 @@ it and chose the starting values.**
   the piano rings, lead mode, muted, seek = play); Electron end to end with a mock premium MVSEP on three
   songs built from Stop This Flame's real stems: 22 / 21 / 22 PASS, plain song 19 PASS.
 
+### Desktop phase 3: NetEase Cloud Music (2026-11-11)
+
+**Student decided** the source (the `NeteaseCloudMusicApi` package as a function library, phase 0), the
+boundaries, and on 2026-11-11 that during the course project NetEase songs may keep their stems locally,
+in a separate store so access can be managed later. **AI (Claude Code) implemented it.**
+- `desktop/sources/netease/`: 9 library calls behind one module (QR login, status, logout, search, detail,
+  play URL, lyrics); cookie encrypted with safeStorage, never sent to the page; only the play URL NetEase
+  gives the account is used, otherwise the reason is shown (VIP, purchase, no copyright, preview only).
+  AI checked the installed package: requests only to music.163.com / interface.music.163.com, no code that
+  fetches songs from other platforms.
+- Deep layer: the audio is fetched into the job's work folder when it starts; kept stems of NetEase songs go
+  to `<userData>/restricted/netease/<id>/` (own switch, size and delete button in the Deep panel).
+- Page: a NetEase tab in the song switcher (account, QR code, search, songs opened here); hints on results.
+- Tests with mock servers only (no real account was used): 5 source tests, 2 pipeline tests, Electron end to
+  end with a mock NetEase and a mock MVSEP, 23 PASS. The real login and playback are for the student.
+
+### Deep layer: SW and DrumSep in parallel parts (2026-11-11)
+
+**Student asked** how long a deep analysis takes and chose options A + B (DrumSep and SW in parts).
+**AI (Claude Code)** measured it from the timing the app records (no key was used by AI): two premium runs,
+1.25-1.3 x the song length, DrumSep's separation 62 % of it; proposed the options and implemented them.
+- `analysis/chunks.py` (+ `deep.py split / join`): up to 7 parts of ~30 s with 3 s on each side of a
+  boundary; per-part lag (cross-correlation) and gain (least squares, relative to the median) against the
+  part's own input; linear crossfades across the overlaps; joined files named as before.
+- `desktop/deep/pipeline.js`: a shared pool of the account's 8 parallel jobs (`Slots`), jobs with `parts`
+  split -> sent side by side -> joined; each part resumable on its own.
+- Tests: 3 Python (part plan, split + join recovers stems with a shifted and a rescaled part, stem names);
+  2 new desktop tests (parts side by side and only the failed part resent; slot limit) and the existing ones
+  updated; mock-MVSEP end to end now cuts the real stems per part: plain 19, piano + guitar 22, guitar 22,
+  NetEase 23 PASS, detection numbers identical to the whole-song runs. Real time and credits: by the student.
+
+### Code clean-up (2026-11-12)
+
+**Student asked** for a review by the simplest-possible principle: redundant checks, fallbacks, debug
+scripts, abandoned designs, dead code; **decided** to keep the free-account wait-and-retry and the old
+design documents. **AI (Claude Code)** found and removed: deep-layer fallbacks that can no longer happen,
+the stand-in label mechanism, feature channels nothing reads (and the work to compute them, e.g. pyin on
+the bass and onsets of four stems in the deep layer), dead config keys and branches, the old WAV export
+path in the player, an unreferenced research script; made the tests delete their temp folders (about
+12 GB had piled up) and fixed an outdated assertion. All suites pass: Python 13, web 56, desktop 21, end to
+end plain 19 / piano + guitar 22 / guitar 22 / instrumental 22 / NetEase 23 / import 7 / instant 7.
+

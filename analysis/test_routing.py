@@ -159,7 +159,13 @@ class DetectAndFinalize(unittest.TestCase):
             self.assertEqual(r["stems"]["piano"]["verdict"], "absent")
             self.assertEqual(r["skipped"], ["transkun"])
 
-            # the config from the plan, then ingest + finalize (no DrumSep result: no pieces)
+            # DrumSep ran (drums are present): its pieces of SW's drums
+            ds = song / "stems" / "mvsep" / "drumsep"
+            ds.mkdir()
+            d = parts["drums"] * 0.7
+            for piece, k in {"kick": 0.5, "snare": 0.5, "toms": 0, "hh": 0, "ride": 0, "crash": 0, "drums": 1}.items():
+                sf.write(ds / f"original._drumsep_mt_7_{piece}.wav", stereo(d * k), 44100, subtype="FLOAT")
+            # the config from the plan, then ingest + finalize
             sys.path.insert(0, str(HERE))
             import deep
 
@@ -169,7 +175,7 @@ class DetectAndFinalize(unittest.TestCase):
             self.assertNotIn("piano", ids)  # the rings come from the remainder
             self.assertIn("piano", missing)
             guitar = next(s for s in conf["stems"] if s["id"] == "guitar")
-            self.assertEqual((guitar["source"], guitar["instrument"]), ("mvsep/sw/guitar", "guitar"))
+            self.assertEqual(guitar["source"], "mvsep/sw/guitar")
             self.assertNotIn("lead", guitar)  # the song has vocals
             self.assertNotIn("pitch", guitar)
             other = next(s for s in conf["stems"] if s["id"] == "other")
@@ -190,7 +196,7 @@ class DetectAndFinalize(unittest.TestCase):
             features.main("x")
             man = json.loads((song / "features" / "manifest.json").read_text())
             names = {c["name"] for c in man["channels"] if c["stem"] == "guitar"}
-            for n in ["str_0", "str_5", "str_r0_0", "str_r5_11", "distortion", "timbre_centroid"]:
+            for n in ["str_0", "str_5", "str_r0_0", "str_r5_11", "distortion"]:
                 self.assertIn(n, names)
             raw = np.fromfile(song / "features" / "features.f32", dtype="<f4").reshape(-1, man["frames"])
             ch = {c["name"]: raw[c["index"]] for c in man["channels"] if c["stem"] == "guitar"}

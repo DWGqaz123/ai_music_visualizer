@@ -3,13 +3,18 @@
 //
 // Sources: the two hand-tuned songs are served with the page (HTTP, as in the browser); the other
 // sources live here, behind the same interface (list / songDetail / audio / lyrics):
-//   local  - imported audio files (sources/local.js)
+//   local    - imported audio files (sources/local.js)
+//   netease  - NetEase Cloud Music (sources/netease/: QR login with the user's own phone, search, the
+//              play URL NetEase gives that account; the login cookie stays in the keychain and here)
 // Deep layer (deep/): the user's own MVSEP key (keychain-encrypted, never sent to the page), one song
-// analysed at a time, features cached in <userData>/features/<source>-<id>/.
+// analysed at a time, features cached in <userData>/features/<source>-<id>/. Kept stems: imported files
+// next to their features; NetEase songs in their own store <userData>/restricted/netease/<id>/ (course
+// project phase only, so access can be managed apart later).
 //
 // Page URL: SOUNDSCAPE_URL (scripts/run.mjs starts the web dev server and sets it).
 
 import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage } from 'electron';
+import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +22,8 @@ import { MvsepClient } from './deep/mvsep.js';
 import { DeepPipeline } from './deep/pipeline.js';
 import { Settings } from './deep/settings.js';
 import { AUDIO_EXTENSIONS, LocalLibrary } from './sources/local.js';
+import { httpApi, libraryApi } from './sources/netease/api.js';
+import { NeteaseSource } from './sources/netease/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_URL = process.env.SOUNDSCAPE_URL ?? 'http://localhost:5322/garden.html';
@@ -24,6 +31,8 @@ const PAGE_ORIGIN = new URL(PAGE_URL).origin;
 // tests point the app at a throwaway data folder and a mock MVSEP server
 if (process.env.SOUNDSCAPE_USER_DATA) app.setPath('userData', process.env.SOUNDSCAPE_USER_DATA);
 const MVSEP_TEST = process.env.SOUNDSCAPE_MVSEP_API ? { base: process.env.SOUNDSCAPE_MVSEP_API, pollMs: 200, busyRetryMs: 200 } : {};
+// and at a mock NetEase server (no account)
+const neteaseApi = () => (process.env.SOUNDSCAPE_NETEASE_API ? httpApi(process.env.SOUNDSCAPE_NETEASE_API) : libraryApi());
 
 let win = null;
 let sources = null;
@@ -107,7 +116,10 @@ function buildMenu() {
 }
 
 app.whenReady().then(() => {
-  sources = { local: new LocalLibrary(app.getPath('userData')) };
+  sources = {
+    local: new LocalLibrary(app.getPath('userData')),
+    netease: new NeteaseSource(app.getPath('userData'), { api: neteaseApi(), safe: safeStorage }),
+  };
   handle('source:list', (sourceId, opts) => source(sourceId).list(opts));
   handle('source:detail', (sourceId, id) => source(sourceId).songDetail(id));
   handle('source:audio', async (sourceId, id) => {
@@ -116,6 +128,11 @@ app.whenReady().then(() => {
   });
   handle('source:lyrics', (sourceId, id) => source(sourceId).lyrics(id));
   handle('library:pick', () => pickAndImport());
+  // NetEase account: the page sees the state and the QR image, never the cookie
+  handle('netease:status', () => sources.netease.status());
+  handle('netease:qrStart', () => sources.netease.qrStart());
+  handle('netease:qrCheck', (key) => sources.netease.qrCheck(String(key)));
+  handle('netease:logout', () => sources.netease.logout());
 
   // deep layer
   settings = new Settings(app.getPath('userData'), safeStorage);
@@ -126,6 +143,7 @@ app.whenReady().then(() => {
     settings,
     client: (token) => new MvsepClient({ token, ...MVSEP_TEST }),
     onProgress: (p) => win?.webContents.send('deep:progress', p),
+    stemStores: { netease: path.join(app.getPath('userData'), 'restricted', 'netease') },
   });
   handle('deep:settings', () => settings.public());
   handle('deep:setSettings', (s) => settings.setDeep(s ?? {}));
@@ -139,13 +157,25 @@ app.whenReady().then(() => {
   handle('deep:clearKey', () => settings.clearKey());
   handle('deep:status', async (sourceId, id) => ({ ready: await deep.ready(sourceId, id), progress: deep.status(sourceId, id) }));
   handle('deep:analyse', async (sourceId, id) => {
-    if (sourceId !== 'local') throw new Error(`Deep analysis is not available for ${sourceId} songs yet`);
-    const song = await sources.local.songDetail(id);
-    deep.enqueue({ source: 'local', id, title: song.title, artist: song.artist, input: await sources.local.filePath(id), keepStems: true });
+    if (sourceId === 'local') {
+      const song = await sources.local.songDetail(id);
+      deep.enqueue({ source: 'local', id, title: song.title, artist: song.artist, input: await sources.local.filePath(id), keepSetting: 'keepStems' });
+    } else if (sourceId === 'netease') {
+      const song = await sources.netease.songDetail(id);
+      // the audio is fetched (same play URL rules) when the job starts, into its work folder
+      const fetchInput = async (work) => {
+        const { data, ext } = await sources.netease.audio(id);
+        const file = path.join(work, `input${ext}`);
+        await writeFile(file, data);
+        return file;
+      };
+      deep.enqueue({ source: 'netease', id, title: song.title, artist: song.artist, fetchInput, keepSetting: 'keepNeteaseStems' });
+    } else throw new Error(`Deep analysis is not available for ${sourceId} songs`);
   });
   handle('deep:cancel', (sourceId, id) => deep.cancel(sourceId, id));
   handle('deep:cache', () => deep.cacheInfo());
   handle('deep:clearCache', () => deep.clearCache());
+  handle('deep:clearStore', (sourceId) => deep.clearStore(String(sourceId)));
   handle('deep:file', async (sourceId, id, rel) => {
     const b = await deep.file(sourceId, id, rel);
     return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
