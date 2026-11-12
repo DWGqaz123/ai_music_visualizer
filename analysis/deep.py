@@ -5,9 +5,15 @@ The app (desktop/deep/) calls it in two steps around the MVSEP jobs it runs itse
   uv run python deep.py prepare <work> <id> <input audio>
       decode the input (mp3 / m4a / flac / wav) to <work>/songs/<id>/original.flac (ffmpeg): MVSEP gets
       this file, so the stems line up with it sample for sample
+  uv run python deep.py detect <work> <id> --tier lite|hq
+      after the first MVSEP jobs (SW; on hq also the dedicated vocals / drums / bass): ingest them, measure
+      each SW stem against the mix (routing.py) and write <work>/songs/<id>/routing.json: which instruments
+      are there, which further jobs to run (DrumSep only with drums, Transkun only with piano) and which
+      stem drives each role. The last line lists the jobs: {"done": true, "jobs": [...], ...}
   uv run python deep.py compute <work> <id> --tier lite|hq [--export] [--title T] [--artist A]
       with the MVSEP downloads in <work>/songs/<id>/stems/mvsep/<job>/: write <work>/config/<id>.json
-      from config/default-song.json, then ingest -> finalize -> features -> events (-> export, web
+      from config/default-song.json and routing.json (roles: the stem behind each, `instrument` for the
+      real instrument; a role without one is left out), then ingest -> finalize -> features -> events (-> export, web
       audio for stem mute / solo). A part that is missing is left out (no transcription: no piano notes;
       no DrumSep: no drum pieces) and listed in deep.json, and the app falls back to its instant layer
       for that module.
@@ -43,44 +49,116 @@ def prepare(work: Path, song_id: str, src: Path) -> None:
     say(done=True, file=str(out), seconds=round(info.duration, 2))
 
 
-def build_config(work: Path, song_id: str, tier: str, title: str, artist: str) -> tuple[dict, list[str]]:
-    """the song's config from the generic one; returns it and the parts that are missing"""
-    base = json.loads((HERE.parent / "config" / "default-song.json").read_text())
+def load_base() -> dict:
+    return json.loads((HERE.parent / "config" / "default-song.json").read_text())
+
+
+def env_for(work: Path) -> None:
+    # the pipeline modules read these when imported
+    os.environ["SOUNDSCAPE_SONGS_DIR"] = str(work / "songs")
+    os.environ["SOUNDSCAPE_CONFIG_DIR"] = str(work / "config")
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+
+
+def detect(work: Path, song_id: str, tier: str) -> None:
+    """measure the SW stems, decide the further jobs and the roles; writes routing.json"""
+    env_for(work)
+    t0 = time.time()
+    base = load_base()
+    t = base["deep"]["tiers"][tier]
+    song = work / "songs" / song_id
+    # ingest needs a config for the song: the generic one is enough here
+    (work / "config").mkdir(parents=True, exist_ok=True)
+    (work / "config" / f"{song_id}.json").write_text(json.dumps({**{k: v for k, v in base.items() if k != "deep"}, "id": song_id}))
+    say(stage="detect")
+    import ingest_mvsep
+    import routing
+    import soundfile as sf
+
+    ingest_mvsep.main(song_id)
+    mix, sr = sf.read(song / "original.flac", dtype="float32", always_2d=True)
+    sw = song / "stems" / "mvsep" / "sw"
+    stems = {}
+    for name in ["vocals", "bass", "drums", "guitar", "piano", "other"]:
+        f = sw / f"{name}.wav"
+        if f.exists():
+            stems[name] = sf.read(f, dtype="float32", always_2d=True)[0].mean(axis=1)
+    if not stems:
+        raise RuntimeError("detect: no SW stems (stems/mvsep/sw)")
+    a = base["analysis"]
+    cfg = {k: v for k, v in base["deep"].get("routing", {}).items() if not k.startswith("_")}
+    measured = routing.measure(stems, mix.mean(axis=1), sr, a["nFft"], a["hop"], cfg)
+    conditional = [j["name"] for j in t["jobs"] if j.get("when")]
+    p = routing.plan(measured, conditional, cfg)
+    out = {"tier": tier, "thresholds": {**routing.DEFAULTS, **cfg}, "stems": measured,
+           **p, "skipped": [j for j in conditional if j not in p["jobs"]], "summary": routing.summary(p["roles"]),
+           "seconds": round(time.time() - t0, 1)}
+    (song / "routing.json").write_text(json.dumps(out, indent=1))
+    say(done=True, jobs=p["jobs"], roles=p["roles"], summary=out["summary"], seconds=out["seconds"])
+
+
+def build_config(work: Path, song_id: str, tier: str, title: str, artist: str) -> tuple[dict, list[str], dict | None]:
+    """the song's config from the generic one and routing.json; returns it, the missing parts and the routing"""
+    base = load_base()
     t = base.pop("deep")["tiers"][tier]
     base.pop("_comment", None)
     conf = {**base, "id": song_id, "title": title, "artist": artist, "deep": {"tier": tier}}
-    mvsep = work / "songs" / song_id / "stems" / "mvsep"
+    song = work / "songs" / song_id
+    mvsep = song / "stems" / "mvsep"
+    rfile = song / "routing.json"
+    route = json.loads(rfile.read_text()) if rfile.exists() else None
     missing = []
     stems = []
+    harmony_from_other = route is not None and route["roles"].get("piano", {}).get("instrument") == "other"
     for stem in conf["stems"]:
         stem = dict(stem)
-        if stem["id"] in t["sources"]:
-            src = t["sources"][stem["id"]]
-            job = src.split("/")[1]
-            if not (mvsep / job).is_dir():
-                missing.append(stem["id"])
+        sid = stem["id"]
+        role = {}
+        if sid in t["sources"]:
+            inst = sid
+            role = route["roles"].get(sid, {}) if route is not None else {}
+            if route is not None:
+                inst = role.get("instrument")
+            if sid == "guitar" and (route is None or inst != "guitar"):
+                continue  # no string ring (its stem, if any, stays inside `other`); nothing to fall back on
+            if inst is None or inst == "other":
+                missing.append(sid)  # no instrument for this role (other: see below)
+                continue
+            # the role's own instrument from the tier's source (HQ: dedicated models), another from SW
+            src = t["sources"][sid] if inst == sid else f"mvsep/sw/{inst}"
+            if not (mvsep / src.split("/")[1]).is_dir():
+                if sid != "guitar":
+                    missing.append(sid)
                 continue
             stem["source"] = src
+            stem["instrument"] = inst
+        lead = stem.pop("leadPitch", None)
+        if role.get("lead") and lead:
+            stem["lead"] = True
+            stem["pitch"] = lead  # instrumental music: the strings follow the guitar's pitch
         if "pieces" in stem and not (mvsep / "drumsep").is_dir():
             missing.append("drum pieces")
             stem.pop("pieces")
             stem.pop("eventFields", None)
             stem.pop("pieceOnset", None)
-        if "transcription" in stem and not list((mvsep / "transkun").glob("*.mid*")):
+        if "transcription" in stem and (stem.get("instrument", "piano") != "piano" or not list((mvsep / "transkun").glob("*.mid*"))):
             missing.append("piano transcription")
             stem.pop("transcription")
+            stem["chroma"] = {**stem["chroma"], "rings": True}  # the rings from this stem's pitch classes
+        if sid == "other" and harmony_from_other:
+            # the piano rings from the remainder's pitch classes
+            piano = next(s for s in base["stems"] if s["id"] == "piano")
+            stem["chroma"] = {**piano["chroma"], "rings": True}
         stems.append(stem)
     conf["stems"] = stems
     (work / "config").mkdir(parents=True, exist_ok=True)
     (work / "config" / f"{song_id}.json").write_text(json.dumps(conf, indent=2, ensure_ascii=False) + "\n")
-    return conf, missing
+    return conf, missing, route
 
 
 def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artist: str) -> None:
-    # the pipeline modules read these when imported
-    os.environ["SOUNDSCAPE_SONGS_DIR"] = str(work / "songs")
-    os.environ["SOUNDSCAPE_CONFIG_DIR"] = str(work / "config")
-    sys.path.insert(0, str(HERE))
+    env_for(work)
     t0 = time.time()
     times = {}
 
@@ -90,7 +168,7 @@ def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artis
         fn()
         times[name] = round(time.time() - t, 1)
 
-    conf, missing = build_config(work, song_id, tier, title, artist)
+    conf, missing, route = build_config(work, song_id, tier, title, artist)
     song = work / "songs" / song_id
     import events
     import export as export_mod
@@ -111,6 +189,16 @@ def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artis
             wav.unlink()  # the app plays the compressed copies
     summary = {"id": song_id, "tier": tier, "missing": missing, "stems": [s["id"] for s in conf["stems"]],
                "seconds": times, "totalSeconds": round(time.time() - t0, 1)}
+    if route is not None:
+        import soundfile as sf
+
+        minutes = sf.info(song / "original.flac").duration / 60
+        ran = sorted(d.name for d in (song / "stems" / "mvsep").iterdir() if d.is_dir() and not d.name.endswith(".part"))
+        # standard MVSEP models: about 1 credit per minute of audio per job
+        summary["routing"] = {**{k: route.get(k) for k in ("stems", "roles", "present", "skipped", "summary", "thresholds", "hidden")},
+                              "detectSeconds": route["seconds"], "jobsRun": ran, "creditsEstimate": round(minutes * len(ran), 1)}
+        # the stem strip's names: the real instrument behind a role
+        summary["instruments"] = {s["id"]: s["instrument"] for s in conf["stems"] if s.get("instrument")}
     (song / "features" / "deep.json").write_text(json.dumps(summary, indent=1))
     say(done=True, **summary)
 
@@ -122,6 +210,10 @@ if __name__ == "__main__":
     a.add_argument("work", type=Path)
     a.add_argument("id")
     a.add_argument("input", type=Path)
+    d = sub.add_parser("detect")
+    d.add_argument("work", type=Path)
+    d.add_argument("id")
+    d.add_argument("--tier", choices=["lite", "hq"], default="lite")
     c = sub.add_parser("compute")
     c.add_argument("work", type=Path)
     c.add_argument("id")
@@ -133,6 +225,8 @@ if __name__ == "__main__":
     try:
         if args.cmd == "prepare":
             prepare(args.work, args.id, args.input)
+        elif args.cmd == "detect":
+            detect(args.work, args.id, args.tier)
         else:
             compute(args.work, args.id, args.tier, args.export, args.title, args.artist)
     except Exception as err:  # the app shows this message

@@ -889,3 +889,10 @@ body.dropping::after {
 .deep-modal-box .deep-row {
   justify-content: flex-end;
 }
+
+/* Deep panel: what the detection found */
+.deep-routing summary { cursor: pointer; font-size: 12px; opacity: 0.9; margin: 2px 0 6px; }
+.deep-routing table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 6px; }
+.deep-routing th { text-align: left; font-weight: 500; opacity: 0.6; padding: 2px 4px; }
+.deep-routing td { padding: 2px 4px; opacity: 0.85; }
+.deep-routing tr.absent td, .deep-routing tr.leak td, .deep-routing tr.hidden td { opacity: 0.45; }

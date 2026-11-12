@@ -577,7 +577,7 @@ function downbeatPhase(beats, pc, fKick, fSnare) {
 
 // piano rings from chroma: per ring, the pitch-class distribution sharpened (strongest class = the ring's
 // activity) and smoothed like a struck note; rises of it are the hammer pulses (notes)
-function pianoFromChroma(chroma, frames, gain) {
+export function pianoFromChroma(chroma, frames, gain) {
   const act = new Float32Array(frames * 36);
   const notes = [];
   for (let r = 0; r < 3; r++) {

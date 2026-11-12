@@ -9,6 +9,9 @@ normalised by its p99.
 
 Beats: beat_this if installed, else librosa.beat.beat_track (no downbeats).
 
+Strums (a stem with `strings`, the deep layer's guitar): every onset gets `dir`, 1 = down stroke (low
+string to high, nearer a beat) or -1 = up stroke (nearer an off-beat, halfway between two beats).
+
 Usage: uv run python events.py stop-this-flame
 """
 
@@ -93,6 +96,21 @@ def beats(song_id: str):
                 "tempo": float(np.atleast_1d(tempo)[0]), "beats": np.round(t, 4).tolist(), "downbeats": []}
 
 
+def strum_dirs(times, beat_times) -> list[int]:
+    """1 (down) for an onset nearer a beat than an off-beat, else -1 (up). Off-beats: midpoints of
+    neighbouring beats. Without beats everything is a down stroke."""
+    b = np.asarray(beat_times, dtype=float)
+    if len(b) < 2:
+        return [1] * len(times)
+    off = (b[:-1] + b[1:]) / 2
+    out = []
+    for t in times:
+        db = np.min(np.abs(b - t))
+        do = np.min(np.abs(off - t))
+        out.append(1 if db <= do else -1)
+    return out
+
+
 def main(song_id: str) -> None:
     conf = load_config(song_id)
     a = conf["analysis"]
@@ -122,6 +140,12 @@ def main(song_id: str) -> None:
             print(f"[{sid}/{piece}] {len(pev)} onsets")
     out["beats"] = beats(song_id)
     print(f"beats: {len(out['beats']['beats'])} ({out['beats']['source']})")
+    for stem in conf["stems"]:
+        if "strings" in stem:
+            ev = out["onsets"][stem["id"]]
+            for e, d in zip(ev, strum_dirs([e["t"] for e in ev], out["beats"]["beats"])):
+                e["dir"] = d
+            out["onsetParams"][stem["id"]]["strum"] = "dir 1 = down (nearer a beat), -1 = up (nearer an off-beat)"
     (song_dir(song_id) / "features" / "events.json").write_text(json.dumps(out))
 
 

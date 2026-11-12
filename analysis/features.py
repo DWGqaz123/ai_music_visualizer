@@ -139,6 +139,75 @@ def piano_chroma(ch, sid, y, sr, hop, cfg, level, resolved):
             for p in range(12):
                 ch.add(sid, f"chroma_{p}", chroma[p], unit="0-1 (L1, smoothed)",
                        pitchClass=librosa.midi_to_note(60 + p, octave=False), fifthsPos=int(FIFTHS[p]))
+        elif cfg.get("rings"):
+            # the piano rings without a transcription (deep layer: guitar / other / untranscribed piano
+            # behind the piano role): pitch classes per register, lightly smoothed, times the register's
+            # energy so quiet passages stay dark (linear power, normalised by the app)
+            raw = np.zeros((12, ch.frames))
+            for i in np.where(sel)[0]:
+                raw[midi[i] % 12] += C[i]
+            raw = zero_phase_one_pole(raw.T, dt, cfg.get("ringsSmoothSec", 0.05)).T
+            for p in range(12):
+                ch.add(sid, f"ring_{name}_{p}", raw[p], unit="linear power (CQT)", midi=[lo, hi])
+
+
+def guitar_strings(ch, sid, y, sr, hop, cfg, env, gate_db, S, freqs, level, resolved):
+    """String ring (deep layer, a guitar stem): one string per register, low to high.
+    str_<i>          the register's CQT energy in dB, one dB range shared by the six strings (a register
+                     the guitar never reaches stays dark), mapped to 0..1, fast one-pole envelope
+    str_r<i>_<p>     pitch classes of the register: CQT bins folded to 12, lightly smoothed (as the piano
+                     rings' ring_r*), L1 per frame (0..1, sums to 1 where the register sounds)
+    distortion       spectral flatness 80 Hz - 8 kHz in dB (each bin floored flatFloorDb below the frame's
+                     peak, so empty bins do not decide it), 0.1 s smoothing, flatDbRange -> 0..1 (clean,
+                     tonal 0 .. distorted, noise-like 1); held while the guitar is silent. Measured
+                     (floor 50 dB): SW guitar of Stop This Flame -29 dB, piano -25, vocals -20, drums -12
+    timbre_centroid  the stem's centroid (0..1, log), 0.1 s smoothing"""
+    dt = hop / sr
+    regs = cfg["registersMidi"]
+    lo, hi = regs[0], regs[-1]
+    C = np.abs(librosa.cqt(y, sr=sr, hop_length=hop, fmin=librosa.midi_to_hz(lo), n_bins=hi - lo,
+                           bins_per_octave=12)) ** 2
+    C = fit_length(C, ch.frames)
+    midi = np.arange(lo, hi)
+    n = len(regs) - 1
+    energy = np.stack([C[(midi >= a) & (midi < b)].sum(axis=0) for a, b in zip(regs[:-1], regs[1:])])
+    edb = power_to_db(energy)
+    floor, ceil = auto_db_range(edb.ravel(), -80, span_max=40)
+    e = env["fast"]
+    tau = cfg["smoothSec"]
+    for i, (a, b) in enumerate(zip(regs[:-1], regs[1:])):
+        lv = db_map(edb[i], floor, ceil) * (level > 0)
+        ch.add(sid, f"str_{i}", one_pole(lv, dt, e["attack"], e["release"]), unit="0-1", midi=[a, b],
+               dbRange=[floor, ceil], tauAttack=e["attack"], tauRelease=e["release"])
+        sel = (midi >= a) & (midi < b)
+        raw = np.zeros((12, ch.frames))
+        for k in np.where(sel)[0]:
+            raw[midi[k] % 12] += C[k]
+        raw = zero_phase_one_pole(raw.T, dt, tau).T
+        raw = raw / (raw.sum(axis=0) + EPS)
+        for pc in range(12):
+            ch.add(sid, f"str_r{i}_{pc}", raw[pc], unit="0-1 (L1)", midi=[a, b], pitchClass=pc)
+
+    band = (freqs >= 80) & (freqs < 8000)
+    P = S[band] + 1e-12
+    P = np.maximum(P, P.max(axis=0) * 10 ** (-cfg["flatFloorDb"] / 10))
+    flat = np.exp(np.mean(np.log(P), axis=0)) / np.mean(P, axis=0)  # geometric / arithmetic mean
+    fdb = power_to_db(flat)
+    active = level > 0
+    held = fdb.copy()
+    last = float(np.median(fdb[active])) if active.any() else cfg["flatDbRange"][0]
+    for m in range(ch.frames):
+        if active[m]:
+            last = fdb[m]
+        held[m] = last
+    ts = cfg["timbreSmoothSec"]
+    held = zero_phase_one_pole(held, dt, ts)
+    ch.add(sid, "flatness_db", held, unit="dB (spectral flatness, held, smoothed)")
+    ch.add(sid, "distortion", db_map(held, *cfg["flatDbRange"]), unit="0-1", flatDbRange=cfg["flatDbRange"])
+    cent = next(d for d, m in zip(ch.data, ch.meta) if m["stem"] == sid and m["name"] == "centroid")
+    ch.add(sid, "timbre_centroid", zero_phase_one_pole(cent, dt, ts), unit="0-1 (log, smoothed)")
+    resolved["strings"] = {**cfg, "dbRange": [floor, ceil], "strings": n,
+                           "flatness": "exp(mean log P) / mean P over 80 Hz - 8 kHz (STFT power)"}
 
 
 def midi_piano(ch, sid, song_id, sr, hop, chroma_cfg, cfg, resolved):
@@ -251,6 +320,9 @@ def main(song_id: str) -> None:
         if "chroma" in stem:
             print(f"[{sid}] cqt chroma")
             piano_chroma(ch, sid, y, sr, hop, stem["chroma"], level, resolved)
+        if "strings" in stem:
+            print(f"[{sid}] strings")
+            guitar_strings(ch, sid, y, sr, hop, stem["strings"], stem["env"], gate_db, S, freqs, level, resolved)
         if "transcription" in stem:
             print(f"[{sid}] transcription")
             midi_piano(ch, sid, song_id, sr, hop, stem["chroma"], stem["transcription"], resolved)

@@ -3,7 +3,9 @@
 //   MVSEP     the tier's jobs (config/default-song.json): upload -> queue -> separate -> download into
 //             <work>/songs/<id>/stems/mvsep/<job>/. A job starts once its input exists, side by side
 //             with the others (premium account assumed). Finished and started jobs are
-//             kept, so a retry does not pay again.
+//             kept, so a retry does not pay again. First the jobs every song needs (SW), then
+//   detect    analysis/deep.py detect: which instruments the song has; the jobs marked `when` run only
+//             for those (DrumSep with drums, Transkun with piano)
 //   features  analysis/deep.py compute: ingest, finalize, features, events (+ export: web audio)
 //   then      copy features/ (+ web/ when the stems are kept) to <data>/features/<source>-<id>/ and
 //             delete the work folder: no audio of the song is left there.
@@ -168,7 +170,18 @@ export class DeepPipeline {
     // jobs always run side by side (the app assumes a premium account); the credits before and after
     // give the cost
     const account = await client.user(signal);
-    const mv = await this.runJobs(job, { tier, song, mvsep, client, signal, parallel: MAX_PARALLEL });
+    const parts = new Map(tier.jobs.map((j) => [j.name, { job: j.name, stage: 'waiting' }]));
+    const ctx = { song, mvsep, client, signal, parallel: MAX_PARALLEL, parts, finished: new Set() };
+    // 1. the jobs every song needs (SW; on hq also the dedicated models), side by side
+    const mv = await this.runJobs(job, tier.jobs.filter((j) => !j.when), ctx);
+    // 2. what the song really has (analysis/deep.py detect, local, a few seconds): DrumSep only with
+    //    drums, Transkun only with piano
+    this.progress(job, { state: 'running', stage: 'detect', parts: [...parts.values()].map((q) => ({ ...q })) });
+    const plan = await this.runPy(['detect', work, job.id, '--tier', settings.tier], { signal });
+    const later = tier.jobs.filter((j) => j.when && plan.jobs?.includes(j.name));
+    for (const j of tier.jobs) if (j.when && !later.includes(j)) parts.get(j.name).stage = 'skipped';
+    // 3. those, side by side
+    mv.push(...(await this.runJobs(job, later, ctx)));
 
     this.progress(job, { state: 'running', stage: 'features' });
     const keep = job.keepStems && settings.keepStems;
@@ -188,27 +201,26 @@ export class DeepPipeline {
     // what it took (the deep layer's timing table): written next to the analysis
     const after = await client.user(signal).catch(() => null);
     const used = account.credits != null && after?.credits != null ? Math.round((account.credits - after.credits) * 100) / 100 : null;
-    const report = { premium: account.premium, parallel: MAX_PARALLEL, totalSec: sec(Date.now() - t0), computeSec: done.totalSeconds ?? null, creditsUsed: used, jobs: mv };
+    const report = { premium: account.premium, parallel: MAX_PARALLEL, totalSec: sec(Date.now() - t0), computeSec: done.totalSeconds ?? null, creditsUsed: used, jobs: mv, skipped: tier.jobs.filter((j) => j.when && !later.includes(j)).map((j) => j.name) };
     const summaryFile = path.join(dest, 'features', 'deep.json');
     const summary = JSON.parse(await readFile(summaryFile, 'utf8').catch(() => '{}'));
     await writeFile(summaryFile, JSON.stringify({ ...summary, mvsep: report }, null, 1));
-    this.progress(job, { state: 'done', missing: done.missing, seconds: report.totalSec, credits: used });
+    this.progress(job, { state: 'done', missing: done.missing, seconds: report.totalSec, credits: used, routing: plan.summary ?? null });
   }
 
-  // MVSEP jobs of the tier: each starts once its input is there (the original, or a stem of an earlier
-  // job), up to `parallel` at a time. A job that finished in an earlier try is skipped; one that was
-  // started is waited for again (its hash is kept), so a retry does not pay twice. When one job fails
-  // the others stop too (they stay resumable) and the error is reported.
-  async runJobs(job, { tier, song, mvsep, client, signal, parallel }) {
-    const parts = new Map(tier.jobs.map((j) => [j.name, { job: j.name, stage: 'waiting' }]));
+  // MVSEP jobs: each starts once its input is there (the original, or a stem of an earlier job), up to
+  // `parallel` at a time. A job that finished in an earlier try is skipped; one that was started is
+  // waited for again (its hash is kept), so a retry does not pay twice. When one job fails the others
+  // stop too (they stay resumable) and the error is reported. parts: job name -> its shown state;
+  // finished: names of the jobs done so far (shared between the rounds).
+  async runJobs(job, jobs, { song, mvsep, client, signal, parallel, parts, finished }) {
     const report = () => this.progress(job, { state: 'running', stage: 'mvsep', parts: [...parts.values()].map((p) => ({ ...p })) });
     const set = (name, p) => {
       Object.assign(parts.get(name), p);
       report();
     };
     const timing = {};
-    const finished = new Set();
-    for (const j of tier.jobs) {
+    for (const j of jobs) {
       const doneFile = await readFile(path.join(mvsep, j.name, 'mvsep.done'), 'utf8').catch(() => null);
       if (!doneFile) continue;
       finished.add(j.name);
@@ -223,7 +235,7 @@ export class DeepPipeline {
     let failure = null;
     try {
       for (;;) {
-        for (const j of tier.jobs) {
+        for (const j of jobs) {
           if (failure || running.size >= parallel) break;
           const dep = j.input === 'original' ? null : j.input.split('/')[0];
           if (finished.has(j.name) || running.has(j.name) || (dep && !finished.has(dep))) continue;
@@ -247,9 +259,9 @@ export class DeepPipeline {
       signal.removeEventListener('abort', abort);
     }
     if (failure) throw failure;
-    const left = tier.jobs.filter((j) => !finished.has(j.name)).map((j) => j.name);
+    const left = jobs.filter((j) => !finished.has(j.name)).map((j) => j.name);
     if (left.length) throw new MvsepError('failed', `MVSEP jobs never started (their input is missing): ${left.join(', ')}`);
-    return tier.jobs.map((j) => ({ name: j.name, ...timing[j.name] }));
+    return jobs.map((j) => ({ name: j.name, ...timing[j.name] }));
   }
 
   // one MVSEP job: upload -> queue -> separate -> download into mvsep/<job>/; returns its timing

@@ -550,3 +550,52 @@ NeteaseCloudMusicApi npm package as a function library; browser version backed u
 - Tests: 9 deep tests (new: premium runs DrumSep and Transkun at once with time and credits recorded; a failure
   with a sibling still running, then a retry that sends only the failed job); Electron end to end with a mock
   premium MVSEP: 14 checks PASS (two jobs at once, 12 credits recorded and shown).
+
+### Deep layer: adaptive routing per song (task 2026-11-11)
+
+**Student decided** the approach (generic SW split -> detect -> further jobs only when needed -> roles by
+priority, stand-ins named in the UI). **AI (Claude Code) implemented it and chose the starting thresholds.**
+- `analysis/routing.py` (pure numpy): per SW stem level vs the mix, share of frames above "mix RMS - 40 dB",
+  leakage by 0.5 s dB-envelope correlation; plan of further jobs and roles. `deep.py detect` (ingest SW,
+  measure, routing.json); `build_config` from the plan (`instrument` field, absent roles left out, so the
+  remainder takes them and the stems still sum to the mix); `features.py` per-register pitch classes for
+  a piano role without notes.
+- Main process: SW (and HQ's dedicated jobs) -> detect -> only the planned jobs, still side by side;
+  skipped jobs shown as "not needed". Page: piano rings from a stand-in stem with the instant layer's
+  function, the garden's tonal channels mapped to that stem, stem chips named "Guitar -> piano rings",
+  Deep panel "Instruments" line with a per-stem table; no drums at all -> instant drum onsets.
+- Measured: detect 1.0-1.7 s. Offline on both curated songs' local SW stems (Stop This Flame separated
+  locally for this): verdicts match the manual diagnosis of song 2; closest call Stop This Flame's guitar
+  at -31.3 dB vs the -30 dB line (harmless either way).
+- Found while testing: reopening a song whose piano came from a stand-in stopped the render loop
+  (`piano/midi_tonal_re` missing, the instant fallback was no longer taken): fixed by mapping those channels
+  to the stand-in's own chroma DFT.
+- Tests: 7 Python (near-silent stem absent, rarely-heard absent, leakage of a stem 15 dB down, guitar takes
+  the harmony, no drums -> no DrumSep, instrumental, detect + finalize on synthetic SW output: stems sum to
+  the mix within 1e-5); 13 desktop (new: no piano -> no Transkun, 8 credits); 49 web (labels, rings from a
+  stem, channel mapping); Electron end to end with a mock premium MVSEP: normal song 18 PASS, "no piano,
+  with guitar" song (built from song 2's real stems) 18 PASS. Real runs on three songs: by the student.
+
+### Garden: guitar string ring (task 2026-11-11)
+
+**Student decided** that a guitar gets its own element when piano and guitar are both in a song, and that
+every instrument drives only its own object (the guitar no longer stands in for the piano; no guitar for
+the vocal ring). **AI (Claude Code) proposed the six-string ring and the plucked-string model, implemented
+it and chose the starting values.**
+- Routing: new `guitar` role (guitar only; `lead` without vocals), piano rings piano -> other -> none, vocal
+  ring vocals -> none; a guitar between -35 and -25 dB is not shown ("near the threshold"). Deep songs no
+  longer fill the vocal ring or the piano rings from the mix.
+- Features: per-register (6 strings) energy and pitch classes, spectral flatness with a 50 dB floor per frame
+  (without it empty bins decide: tonal stems all came out at -50 to -110 dB), smoothed centroid, pyin only
+  in lead mode; `events.py` labels every guitar onset a down or up stroke from the beats.
+- Page: `garden/guitarState.js` (pure in song time: sum of standing-wave modes per lit circle-of-fifths
+  sector, tau_n = tau_1 / n, strums 15 ms per string) and `garden/GuitarRing.js` (TSL vertex displacement,
+  additive). Two radius candidates for the student to pick.
+- Not settled: the distortion measure. Separated stems are noisy and a synthetic clipped chord measured only
+  2 dB flatter than a clean one; needs a real distorted guitar.
+- Tests: 10 Python (piano and guitar each their own role, guitar only, instrumental lead, near the
+  threshold, strum direction, string features on synthetic tones, lead adds pitch tracking); 59 web (pluck
+  and decay, higher modes faster, strum order, quiet register not plucked, sector direction shared with
+  the piano rings, lead mode, muted, seek = play); Electron end to end with a mock premium MVSEP on three
+  songs built from Stop This Flame's real stems: 22 / 21 / 22 PASS, plain song 19 PASS.
+

@@ -78,10 +78,12 @@ const safe = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.f
 
 // fake deep.py: prepare writes the original, compute writes the analysis files
 const pyCalls = [];
+let plan = null; // what fake detect finds: the further jobs to run
 const fakePy = async (args) => {
   pyCalls.push(args[0]);
   const [cmd, work, id] = args;
   const song = path.join(work, 'songs', id);
+  if (cmd === 'detect') return { done: true, jobs: plan ?? ['drumsep', 'transkun'], summary: plan ? 'vocals · drums · bass · guitar (for piano)' : 'vocals · drums · bass · piano' };
   if (cmd === 'prepare') {
     await mkdir(song, { recursive: true });
     await writeFile(path.join(song, 'original.flac'), 'pcm');
@@ -105,6 +107,7 @@ beforeEach(async () => {
   settings = new Settings(dir, safe);
   Object.assign(mock, { creates: [], busyOnce: false, badToken: false, credits: false, failJob: null, neverDone: false, polls: new Map(), premium: false, balance: 42, active: 0, maxActive: 0, slow: 3 });
   pyCalls.length = 0;
+  plan = null;
 });
 
 function makePipeline(extra = {}) {
@@ -161,8 +164,8 @@ test('lite tier end to end: jobs in order on the right inputs, stems kept for a 
   assert.match(mock.creates[2].file, /_piano\.flac$/); // Transkun on SW's piano
   assert.deepEqual(mock.creates[1].opts, { add_opt1: '7', add_opt2: '0' });
   const stages = events.flatMap((e) => [e.stage, ...(e.parts ?? []).map((q) => q.stage)]);
-  for (const st of ['prepare', 'mvsep', 'busy', 'upload', 'queue', 'separate', 'download', 'done', 'features']) assert.ok(stages.includes(st), st);
-  assert.deepEqual(pyCalls, ['prepare', 'compute']);
+  for (const st of ['prepare', 'mvsep', 'detect', 'busy', 'upload', 'queue', 'separate', 'download', 'done', 'features']) assert.ok(stages.includes(st), st);
+  assert.deepEqual(pyCalls, ['prepare', 'detect', 'compute']);
   const cached = path.join(dir, 'features', 'local-abc');
   assert.deepEqual((await readdir(path.join(cached, 'features'))).sort(), ['deep.json', 'events.json', 'features.f32', 'manifest.json', 'piano_notes.json']);
   assert.ok(existsSync(path.join(cached, 'web', 'mix.m4a')));
@@ -284,4 +287,22 @@ test('a failed job stops the other, and the retry waits for the started one inst
   p.enqueue({ source: 'local', id: 'rs', input: '/x.mp3' });
   assert.equal((await finished('local-rs')).state, 'done');
   assert.deepEqual(mock.creates.slice(before).map((c) => c.sepType), [113], 'only the failed job is sent again');
+});
+
+test('detect decides the further jobs: a song without piano does not pay for Transkun', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true });
+  plan = ['drumsep'];
+  const { p, events, finished } = makePipeline();
+  p.enqueue({ source: 'local', id: 'np', input: '/x.mp3' });
+  const s = await finished('local-np');
+  assert.equal(s.state, 'done', s.message);
+  assert.deepEqual(mock.creates.map((c) => c.sepType), [63, 37]);
+  assert.equal(s.credits, 8);
+  assert.equal(s.routing, 'vocals · drums · bass · guitar (for piano)');
+  assert.ok(events.some((e) => e.parts?.find((q) => q.job === 'transkun')?.stage === 'skipped'));
+  const summary = JSON.parse(await readFile(path.join(dir, 'features', 'local-np', 'features', 'deep.json'), 'utf8'));
+  assert.deepEqual(summary.mvsep.skipped, ['transkun']);
+  // and nothing runs before SW and the detection: every later job came after detect
+  assert.deepEqual(pyCalls, ['prepare', 'detect', 'compute']);
 });

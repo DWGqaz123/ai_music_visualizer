@@ -11,6 +11,7 @@ const STAGES = {
   waiting: 'Waiting for another song to finish',
   prepare: 'Preparing the audio',
   mvsep: 'MVSEP',
+  detect: 'Finding the instruments',
   features: 'Computing the features',
 };
 // one MVSEP job (several can run at once with a premium account)
@@ -22,6 +23,7 @@ const PART = {
   separate: 'separating',
   download: 'downloading',
   done: 'done',
+  skipped: 'not needed',
 };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -43,6 +45,20 @@ export function stageText(p) {
   }
   if (p.stage === 'features' && p.step) s += ` · ${p.step}`;
   return s;
+}
+
+// what the detection found (deep.json `routing`): one line, and per SW stem its numbers and verdict
+export function routingHtml(r) {
+  if (!r) return '';
+  const rows = Object.entries(r.stems ?? {})
+    .map(([k, m]) => `<tr class="${r.hidden?.[k] ? 'hidden' : m.verdict}"><td>${esc(k)}</td><td>${m.levelDb} dB</td><td>${Math.round(m.activeFrac * 100)}%</td><td>${esc(m.reason)}</td></tr>`)
+    .join('');
+  const skipped = r.skipped?.length ? `<div class="deep-note">Not run: ${esc(r.skipped.join(', '))}</div>` : '';
+  return `<div class="tune-section">Instruments</div>
+    <details class="deep-routing"><summary>${esc(r.summary ?? '')}</summary>
+      <table><tr><th>SW stem</th><th>level</th><th>heard</th><th></th></tr>${rows}</table>${skipped}
+      ${r.jobsRun ? `<div class="deep-note">MVSEP jobs: ${esc(r.jobsRun.join(', '))} · about ${r.creditsEstimate} credits</div>` : ''}
+    </details>`;
 }
 
 // "took 3 min 20 s · 12 credits" of a finished analysis
@@ -122,6 +138,7 @@ export class DeepPanel {
       <div class="tune-head"><span>Deep analysis</span></div>
       <div class="tune-section">This song${cur ? ` · ${esc(cur.title)}` : ''}</div>
       ${songPart}
+      ${routingHtml(await this.routing(cur))}
       <div class="tune-section">MVSEP key</div>
       ${s.hasKey
         ? `<div class="deep-note ok">Saved in the keychain.</div><button class="deep-btn" data-act="clearKey">Remove key</button>`
@@ -144,6 +161,23 @@ export class DeepPanel {
     this.box.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => this.act(b.dataset.act, s)));
   }
 
+  // the routing of the current song's deep analysis, when there is one (cached per song)
+  async routing(cur) {
+    if (!cur || cur.source === 'curated') return null;
+    const key = `${cur.source}:${cur.id}`;
+    this.routes ??= new Map();
+    if (!this.routes.has(key) || (this.routes.get(key) === null && this.progress?.state === 'done')) {
+      let r = null;
+      try {
+        r = JSON.parse(new TextDecoder().decode(await this.desktop.deep.file(cur.source, cur.id, 'features/deep.json'))).routing ?? null;
+      } catch {
+        // not analysed yet
+      }
+      this.routes.set(key, r);
+    }
+    return this.routes.get(key);
+  }
+
   async act(what, s) {
     const cur = this.song();
     try {
@@ -152,6 +186,7 @@ export class DeepPanel {
       else if (what === 'clearKey') await this.desktop.deep.clearKey();
       else if (what === 'clearCache') {
         await this.desktop.deep.clearCache();
+        this.routes?.clear();
         this.toast('Cache cleared');
       } else if (what === 'saveKey') {
         if (!s.consented) {
