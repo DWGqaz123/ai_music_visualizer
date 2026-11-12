@@ -11,7 +11,7 @@ const SECTOR = (2 * Math.PI) / 12;
 const GEO_TUBE = 0.1; // tube radius of the geometry (scaled to the real one in the shader)
 
 export class GuitarRing {
-  constructor(g = STRINGS, radii = g.radii.tight) {
+  constructor(g = STRINGS, radii = g.radii.wide) {
     this.g = g;
     this.radii = radii;
     this.chroma = uniformArray(new Array(g.count * 12).fill(0), 'float');
@@ -79,7 +79,7 @@ export class GuitarRing {
       return d.mul(r).add(vec3(0, 0, disp.mul(-g.lift))).add(tubeOff.mul(tube));
     })();
     const col = vec3(...g.color);
-    mat.colorNode = vec4(col.mul(this.glow.element(i).add(lit.mul(0.8))).mul(this.show).mul(this.gain), 1);
+    mat.colorNode = vec4(col.mul(this.glow.element(i).add(lit.mul(0.8))).mul(g.brightness).mul(this.show).mul(this.gain), 1);
     return mat;
   }
 

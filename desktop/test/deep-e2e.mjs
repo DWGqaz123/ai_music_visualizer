@@ -202,7 +202,7 @@ if (want.guitar) {
     await page.screenshot({ path: path.join(out, `strings-${mode}-${radii}-closeup.png`) });
     await page.evaluate((c) => { const s = window.soundscape; s.scene.camera.position.fromArray(c); s.scene.controls.target.set(0, 0.4, 0); s.scene.controls.autoRotate = true; }, cam);
   }
-  await page.evaluate((r) => window.soundscape.guitarRing.setRadii(window.soundscape.strings.radii.tight));
+  await page.evaluate(() => window.soundscape.guitarRing.setRadii(window.soundscape.strings.radii.wide));
   // muted guitar: the strings stop, the ring stays
   await page.click('.mixer-chip[data-id="guitar"]');
   await page.waitForTimeout(1500);

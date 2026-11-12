@@ -173,8 +173,8 @@ async function main() {
   const record = new RecordBase();
   const ballView = new SummitBallView();
   const vocal = new VocalRing();
-  // ?strings=wide: the second radius candidate of the string ring
-  const guitarRing = new GuitarRing(STRINGS, STRINGS.radii[new URLSearchParams(location.search).get('strings')] ?? STRINGS.radii.tight);
+  // ?strings=tight: the other radius candidate of the string ring
+  const guitarRing = new GuitarRing(STRINGS, STRINGS.radii[new URLSearchParams(location.search).get('strings')] ?? STRINGS.radii.wide);
   const beams = new Beams();
   const streaks = new FallStreaks();
   const levels = new Float32Array(MOUNTAIN_BANDS);

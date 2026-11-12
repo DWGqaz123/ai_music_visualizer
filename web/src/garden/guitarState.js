@@ -22,7 +22,8 @@ const SECTOR = (2 * Math.PI) / 12;
 
 export const STRINGS = {
   count: 6,
-  // two radius candidates (user picks): tight just outside the record edge (1.55), or wider
+  // two radius candidates: tight just outside the record edge (1.55), or wide (the default since
+  // 2026-11-11: the student wanted the strings further apart)
   radii: {
     tight: [1.62, 1.66, 1.70, 1.74, 1.78, 1.82],
     wide: [1.66, 1.76, 1.86, 1.96, 2.06, 2.16],
@@ -44,6 +45,7 @@ export const STRINGS = {
   leadFocus: 0.85, // lead mode: share of the pitch's sector in the string's weights
   leadDim: 0.35, // lead mode: brightness of the other strings
   color: [1.0, 0.66, 0.24], // warm amber (vocal ring light purple, piano rings white-blue)
+  brightness: 0.45, // overall factor (2026-11-11: the student found 1.0 too bright)
   fade: 0.8, // s, fade in / out of the whole ring (shown only with a guitar)
 };
 
