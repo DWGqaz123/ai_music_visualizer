@@ -50,7 +50,11 @@ function fakeApi() {
           if (id === 7) return refusals-- > 0 ? { code: -460, message: '检测到您的网络环境存在风险，请稍后再试' } : { data: [{ id, url: 'https://m.example/7.mp3', type: 'mp3', fee: 0, code: 200, freeTrialInfo: null }] };
           return { data: [{ id, url: null, fee: SONGS[id].fee, code: 404 }] };
         }
-        case 'lyric': return { lrc: { lyric: '[00:01.00]la' } };
+        // made-up lyrics: song 1 word-timed, song 5 line-timed only (from lyric_new), song 7 from the old call, others none
+        case 'lyric_new': return Number(params.id) === 1
+          ? { code: 200, yrc: { lyric: '{"t":0,"c":[{"tx":"作词: 某人"}]}\n[1000,1000](1000,400,0)星(1400,600,0)光' }, lrc: { lyric: '[00:01.00]星光' } }
+          : Number(params.id) === 5 ? { code: 200, lrc: { lyric: '[00:02.00]Low and slow\n[00:04.00]second line' } } : { code: 200 };
+        case 'lyric': return Number(params.id) === 7 ? { lrc: { lyric: '[00:01.00]la la' } } : { code: 200 };
         case 'user_playlist': return params.uid === 9 ? { code: 200, playlist: [
           { id: 11, name: 'Listener喜欢的音乐', trackCount: 2, coverImgUrl: 'https://p.example/11.jpg', specialType: 5, creator: { userId: 9 } },
           { id: 12, name: 'Mine', trackCount: 1, coverImgUrl: null, specialType: 0, creator: { userId: 9 } },
@@ -128,7 +132,6 @@ test('plays only the URL NetEase gives the account; otherwise the reason, nothin
   await assert.rejects(src.audio('6'), /NetEase refused the request \(-460: 检测到您的网络环境存在风险/);
   // what was played is listed for the tab (titles and ids only)
   assert.deepEqual((await src.list()).map((s) => [s.id, s.title]), [['5', 'Low Tune'], ['1', 'Free Song']]);
-  assert.equal(await src.lyrics('1'), '[00:01.00]la');
   await done();
 });
 
@@ -190,4 +193,41 @@ test('a refused play URL (risk control) is asked again later, at the same level;
   await assert.rejects(src.audio('6'), /NetEase refused the request \(-460: 检测到您的网络环境存在风险，请稍后再试\) \[exhigh: -460, again in 0 s, exhigh: -460, again in 0 s, exhigh: -460\]/);
   assert.deepEqual(urls().filter((u) => u.startsWith('6/')), ['6/exhigh', '6/exhigh', '6/exhigh']);
   await done();
+});
+
+test('lyrics, parsed: word-timed when NetEase has them, else line-timed, else none', async () => {
+  const { src, done } = await setup();
+  const word = await src.lyrics('1');
+  assert.equal(word.timing, 'word');
+  assert.deepEqual(word.lines.map((l) => [l.start, l.end, l.text]), [[1, 2, '星光']]); // the credit line dropped
+  assert.deepEqual(word.lines[0].words, [{ text: '星', start: 1, end: 1.4 }, { text: '光', start: 1.4, end: 2 }]);
+  const line = await src.lyrics('5'); // the last line ends at most 5 s on (the song is 100 s long)
+  assert.equal(line.timing, 'line');
+  assert.deepEqual(line.lines.map((l) => [l.start, l.end, l.words.length]), [[2, 4, 3], [4, 9, 2]]);
+  assert.deepEqual((await src.lyrics('7')).lines.map((l) => l.text), ['la la']); // from the older call
+  assert.equal(await src.lyrics('3'), null);
+  await done();
+});
+
+test('lyrics are kept on this computer: asked for once per song, "none" too', async () => {
+  const { cachedLyrics } = await import('../sources/lyrics-cache.js');
+  const dir = await mkdtemp(path.join(tmpdir(), 'soundscape-lyrics-test-'));
+  let asked = 0;
+  const get = (id, value) => cachedLyrics(dir, 'netease', id, async () => (asked++, value));
+  const lyrics = { lines: [{ start: 1, end: 2, text: 'a', words: [] }], timing: 'line' };
+  assert.deepEqual(await get('1', lyrics), lyrics);
+  assert.deepEqual(await get('1', 'not asked'), lyrics);
+  assert.equal(await get('2', null), null);
+  assert.equal(await get('2', 'not asked'), null);
+  assert.equal(asked, 2);
+  // a failure is not kept
+  await assert.rejects(cachedLyrics(dir, 'netease', '3', async () => { throw new Error('offline'); }), /offline/);
+  assert.equal(await get('3', null), null);
+  assert.equal(asked, 3);
+  await rm(dir, { recursive: true, force: true });
+});
+
+test('only the NetEase calls this app uses are let through (lyric_new among them)', async () => {
+  const { FUNCTIONS } = await import('../sources/netease/api.js');
+  assert.ok(FUNCTIONS.includes('lyric_new') && FUNCTIONS.includes('lyric'));
 });

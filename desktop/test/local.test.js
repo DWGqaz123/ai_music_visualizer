@@ -78,3 +78,21 @@ test('persists, searches, and reports a file that was moved away', async () => {
   await rename(path.join(dir, 'gone.bin'), path.join(dir, 'other.wav'));
   await assert.rejects(reopened.songDetail('0000000000000000'), /No imported song/);
 });
+
+test('lyrics: an .lrc of the same name next to the file (UTF-8 or GBK), else none', async () => {
+  const lib = new LocalLibrary(path.join(dir, 'data-lyrics'));
+  await writeFile(path.join(dir, 'Sung.wav'), wav(330, 6));
+  await writeFile(path.join(dir, 'Gbk song.wav'), wav(300, 6));
+  await writeFile(path.join(dir, 'Silent.wav'), wav(200, 1));
+  // made-up lyrics; the GBK file written as GBK bytes for 月光 (D4 C2 B9 E2)
+  await writeFile(path.join(dir, 'Sung.lrc'), '\uFEFF[00:01.00]星星在闪\n[00:03.00]Walking slow\n');
+  await writeFile(path.join(dir, 'Gbk song.lrc'), Buffer.concat([Buffer.from('[00:02.00]'), Buffer.from([0xd4, 0xc2, 0xb9, 0xe2])]));
+  const { added } = await lib.import(['Sung.wav', 'Gbk song.wav', 'Silent.wav'].map((f) => path.join(dir, f)));
+  const [sung, gbk, silent] = added;
+  const a = await lib.lyrics(sung.id);
+  assert.equal(a.timing, 'line');
+  assert.deepEqual(a.lines.map((l) => [l.start, l.end, l.text]), [[1, 3, '星星在闪'], [3, 6, 'Walking slow']]); // the song's end
+  assert.equal((await lib.lyrics(gbk.id)).lines[0].text, '月光');
+  assert.equal(await lib.lyrics(silent.id), null);
+  assert.equal(await lib.lyrics('unknown'), null);
+});

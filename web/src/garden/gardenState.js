@@ -91,12 +91,15 @@ export const GARDEN = {
         // the camera looks from 90 deg: crash in front, the other five on the two sides (left ~180 deg,
         // right ~0 deg), reaching back into the depth (up to ~40 deg past the side) but none behind,
         // 12 deg gaps between neighbouring pieces
-        snare: { sector: [132, 156], r: [2.4, 3.6], width: 0.08, tau: 0.25, ripple: 0.5, rippleLife: 0.6, step: 0.16, bits: 8, texture: 'spiral' },
-        hh: { sector: [168, 192], r: [2.4, 3.6], width: 0.025, tau: 0.12, ripple: 0.22, rippleLife: 0.35, step: 0.1, bits: 3, texture: 'sharp' },
-        toms: { sector: [204, 228], r: [2.4, 3.6], width: 0.1, tau: 0.35, ripple: 0.55, rippleLife: 0.9, step: 0.16, bits: 8, texture: 'core' },
-        kick: { sector: [-24, 12], r: [2.4, 3.6], width: 0.14, tau: 0.3, ripple: 0.7, rippleLife: 0.8, step: 0.18, bits: 10, texture: 'core' },
-        ride: { sector: [24, 48], r: [2.4, 3.6], width: 0.04, tau: 0.25, ripple: 0.3, rippleLife: 0.5, step: 0.12, bits: 4, texture: 'core' },
-        crash: { sector: [65, 115], r: [2.3, 3.0], width: 0.35, tau: 1.0, ripple: 1.4, rippleLife: 1.6, step: 0.3, bits: 18, texture: 'haze' },
+        // radii 0.5 further out since 2026-11-12 (the student: more room round the garden; the string ring now
+        // reaches 2.40, 2.6 swinging): was 2.4..3.6, crash 2.3..3.0
+        snare: { sector: [132, 156], r: [2.9, 4.1], width: 0.08, tau: 0.25, ripple: 0.5, rippleLife: 0.6, step: 0.16, bits: 8, texture: 'spiral' },
+        hh: { sector: [168, 192], r: [2.9, 4.1], width: 0.025, tau: 0.12, ripple: 0.22, rippleLife: 0.35, step: 0.1, bits: 3, texture: 'sharp' },
+        // (toms further out again, 2026-11-12: the student moved the green beams outwards)
+        toms: { sector: [204, 228], r: [3.6, 4.8], width: 0.1, tau: 0.35, ripple: 0.55, rippleLife: 0.9, step: 0.16, bits: 8, texture: 'core' },
+        kick: { sector: [-24, 12], r: [2.9, 4.1], width: 0.14, tau: 0.3, ripple: 0.7, rippleLife: 0.8, step: 0.18, bits: 10, texture: 'core' },
+        ride: { sector: [24, 48], r: [2.9, 4.1], width: 0.04, tau: 0.25, ripple: 0.3, rippleLife: 0.5, step: 0.12, bits: 4, texture: 'core' },
+        crash: { sector: [65, 115], r: [2.8, 3.5], width: 0.35, tau: 1.0, ripple: 1.4, rippleLife: 1.6, step: 0.3, bits: 18, texture: 'haze' },
       },
     },
     // kick: after landing, the kick column throbs like an under-damped second-order system (mass-spring-
@@ -112,7 +115,10 @@ export const GARDEN = {
   },
   // the original view (above the record, looking slightly down on the garden), pulled back ~1.35x so
   // the beams on the sides are in the frame
-  camera: { position: [0, 2.4, 6.6], target: [0, 0.4, 0] },
+  // autoRotate off (the student's choice, 2026-11-12): the camera stays where it is unless dragged; the garden's
+  // parts keep their own turning. (On before, from the first WebGL scene: an orbit of 3 deg/s at 120 Hz.)
+  // 2026-11-12: pulled back another 15 % (was [0, 2.4, 6.6]; the beams moved out), the same angle
+  camera: { position: [0, 2.7, 7.59], target: [0, 0.4, 0], autoRotate: false },
 };
 
 function hash01(a, b) {

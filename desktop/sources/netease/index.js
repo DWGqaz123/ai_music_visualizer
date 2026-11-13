@@ -17,6 +17,7 @@
 
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { parseLrc, parseYrc } from '../../../web/src/lyrics/parse.js';
 
 const RECENT_MAX = 50;
 // quality levels tried in turn, the first full URL wins: 320k is plenty for the garden and the analysis.
@@ -310,9 +311,15 @@ export class NeteaseSource {
     return audio;
   }
 
+  // lyrics, parsed (web/src/lyrics/parse.js): word-timed (yrc) when NetEase has them, else line-timed (LRC)
   async lyrics(id) {
-    const r = await this.call('lyric', { id: String(id) });
-    return r?.lrc?.lyric ?? null;
+    id = String(id);
+    const r = await this.call('lyric_new', { id });
+    const word = r?.yrc?.lyric ? parseYrc(r.yrc.lyric) : null;
+    if (word) return word;
+    const text = r?.lrc?.lyric ?? (await this.call('lyric', { id }))?.lrc?.lyric;
+    const duration = (await this.songDetail(id).catch(() => null))?.duration ?? Infinity;
+    return text ? parseLrc(text, { duration }) : null;
   }
 
   async remember(s) {

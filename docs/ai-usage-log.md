@@ -690,3 +690,69 @@ Found while testing: a job waiting on an input that is not an MVSEP job never st
 "never started" check removed in the clean-up was put back). Tests: Python 20, desktop 30, web 63; end-to-end
 and screenshots not run (Playwright paused by the student).
 
+### Lyrics on a far wall above the garden (task 2026-11-12, option B)
+
+**Student decided** that the lyrics go on a far wall above and behind the garden, in white with a glow,
+shaking with the drums (option A, lyrics along the vocal ring, was tried and dropped). **AI (Claude Code)**
+implemented the parsing (NetEase word-timed yrc / LRC, sibling .lrc in UTF-8 / GBK or timed lyrics in the tags;
+parsed in the main process, NetEase's cached locally), the layout (the wall placed from the default view so the
+line sits between the garden's top and the view's top edge, turned after the camera's azimuth with a 1 s lag,
+long lines shrunk to 80 % of the width), the sung part lighting up inside each word, and the shake (the kick's
+damped 8 Hz response reused: kick up / down, snare left / right, a kick flash). Placement check over a whole
+camera turn: the current line always above the garden (at least 22 px); the next line, under it, is below the
+garden's highest point 25 of 118 s. All test lyrics are made up; no real account was used. Tests: desktop 34,
+web 79; screenshots and the recording not taken yet (Playwright paused by the student).
+**Student then asked** for the wall to stay fixed (not turn with the camera) and for less brightness and a
+smaller glow: the wall now faces the default view, letters at 0.7 instead of 1.6 (the bloom is global, so the
+glow shrinks with the letters' brightness). With the camera's slow auto-rotation a long line is whole in the
+view 41 of 240 s of a turn. Tests: web 80.
+**Student clarified** that the lyrics should not move at all, neither with the camera nor with the garden: the
+"wall" (planes in the scene, first turning after the camera, then fixed in the world) was replaced by planes hung
+on the camera 60 units ahead, fixed on the screen and behind the whole garden, still in the bloom. Over a whole
+camera turn: the current line always above the garden (at least 23 px), the next line over its top 50 of 240 s.
+Tests: web 80.
+**Student then chose** to go back to the wall turning after the camera (1 s lag); the brightness stays at
+0.7. Tests: web 79.
+**Student asked** for the wall 50 units behind the garden and the current line lower: 8 % from the top (was
+5.5 %). Over a camera turn the current line now clears the garden's highest point by 3 px at least; the next
+line is over it 36 of 118 s.
+**Student asked** for the shake to go forward (towards the viewer), smaller and farther letters, and the line
+lower: kick and snare now push the line towards the camera (6 % / 4 % of the distance), letters 4.5 % of the view
+height (was 6 %), wall 75 units back, line at 9 % from the top (9.5 % touched the vocal ring's highest point; at
+9 % it clears it by 1 px). Tests: web 79.
+**Student asked** for the line at 13 % from the top and less brightness and glow: letters 0.45 (was 0.7). At 13 %
+the line is lower than the garden's highest point: the vocal ring at its top reaches the current line up to
+33 of 118 s (29 px at most), the next line 48 s; the test now counts this instead of requiring a gap. Tests: web 79.
+**Student dropped** the rule that the lyrics stay above the garden: the line now stands straight behind the
+garden centre at its height (the camera looks down, so on screen it is 16.6 % from the top in the default view,
+with the upper garden in front of it). AI pointed out that "behind" in depth is not the same as "behind" on
+screen (that would sink the wall ~22 units below the ground). Tests: web 79.
+**Student asked** to look at it with Playwright, the line lower and the shake at 20 %: the line 3 units below the
+garden centre (21.3 % from the top in the default view), shake 1.2 % / 0.8 % of the distance. AI ran the desktop
+app with a throwaway profile and made-up lyrics put into the page (no account) and checked the screenshots:
+both scripts render, the sung part lights up, the ball and the vocal ring pass in front. Tests: web 79.
+**Student cancelled** the shake entirely (with the kick flash) and moved the line to 30 % from the top: the wall's
+centre 8.7 units below the garden centre, worked out from the default view. Tests: web 76 (the shake tests removed).
+**Student asked** why the lyrics sat left of the middle. AI measured it in the app: the camera's auto-orbit (inherited
+from the first WebGL scene, 3 deg/s at 120 Hz) kept the 1 s follower 3 deg behind, 45 px to the left; a lead by
+the measured turn rate was tried and dropped (a drag made the wall overshoot). **Student decided** to turn the
+auto-orbit off: the camera stays still unless dragged, the lyrics are centred (0 px measured). Tests: web 77.
+**Student asked** for the lyrics 50 % farther: the wall at 112.5 units (was 75), the camera's far plane 200 (was
+100, which would have cut the wall off); the height is now worked out from the screen position (30 % from the top),
+so the distance no longer moves the line on screen. Checked in the app with a screenshot. Tests: web 77.
+**Student asked** for the wall back at 75 units and letters 50 % smaller: letters 2.25 % of the view height (about
+17 px at 760 px; the next line about 10 px); the camera's far plane back to 100. Checked in the app with a
+screenshot. Tests: web 77.
+**Student asked** for the letters at 75 % of the earlier size: 3.375 % of the view height (75 % of 4.5 %; about 26 px).
+
+### Guitar ring bigger, clear of the record (2026-11-12)
+
+**Student asked** for a bigger string ring with a gap between its inner string and the record. **AI (Claude Code)**
+noted that the inner string (1.66) was 0.11 from the record's edge while the strings swing 0.2, and moved the ring
+out to 1.90..2.40 (same spacing; a 0.35 gap). Checked in the desktop app with a made-up strum put into the page
+(a throwaway profile, the curated song). Tests: web 77.**Student then asked** for the drum beams further out and the default camera a little further back: every beam sector
+0.5 further out (crash 2.8..3.5, the others 2.9..4.1), clear of the string ring's swing (2.6); the camera 15 % further
+back along the same angle ([0, 2.7, 7.59]). Checked with a screenshot in the app. Tests: web 77.**Student asked** for the string ring bigger again: 2.05..2.55 (the outer string swings to ~2.75, just inside the
+crash beams from 2.8). Checked with a screenshot. Tests: web 77.**Student asked** for the green beams on the left further out: the toms (204..228 deg) at radius 3.6..4.8 (was
+2.9..4.1). Checked with a screenshot after a run of tom hits in the curated song. Tests: web 77.
+

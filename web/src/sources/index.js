@@ -1,6 +1,6 @@
 // Song sources behind one interface, so the garden does not care where a song comes from:
 //   source = { id, label, list({ query }) -> song[], songDetail(id) -> song, audio(id) -> ArrayBuffer | { url },
-//              lyrics(id) -> string | null }
+//              lyrics(id) -> parsed lyrics (lyrics/parse.js) | null }
 //   song   = { key, source, id, title, artist, version?, year?, bpm?, duration?, colors: [c1, c2],
 //              analysis: 'curated' | 'none', note? (NetEase: 'VIP' / 'purchase' / 'no copyright') }
 // NetEase (desktop app): list() without a query gives the songs opened here, with a query a search; its

@@ -9,6 +9,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseFile } from 'music-metadata';
+import { parseLrc } from '../../web/src/lyrics/parse.js';
 
 export const AUDIO_EXTENSIONS = ['.mp3', '.m4a', '.flac', '.wav'];
 const MIME = { '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.wav': 'audio/wav' };
@@ -97,8 +98,31 @@ export class LocalLibrary {
     return s.path;
   }
 
-  async lyrics() {
-    return null; // imported files have no lyrics source
+  // lyrics, parsed (web/src/lyrics/parse.js): an .lrc of the same name next to the file, else lyrics in its
+  // tags when they are timed (LRC text, or ID3 synchronised lyrics); else null
+  async lyrics(id) {
+    await this.load();
+    const s = this.songs[id];
+    if (!s) return null;
+    const duration = s.duration ?? Infinity;
+    const lrc = await readFile(path.join(path.dirname(s.path), `${path.basename(s.path, path.extname(s.path))}.lrc`)).catch(() => null);
+    if (lrc) return parseLrc(decodeText(lrc), { duration });
+    let tags;
+    try {
+      tags = (await parseFile(s.path, { skipCovers: true })).common.lyrics ?? [];
+    } catch {
+      return null;
+    }
+    for (const tag of tags) {
+      if (tag.syncText?.length) {
+        const text = tag.syncText.map((x) => `[${lrcTime(x.timestamp / 1000)}]${x.text}`).join('\n');
+        const r = parseLrc(text, { duration });
+        if (r) return r;
+      }
+      const text = typeof tag === 'string' ? tag : tag.text;
+      if (text && /\[\d{1,3}:\d{1,2}/.test(text)) return parseLrc(text, { duration });
+    }
+    return null;
   }
 
   // import files: { added: [song], skipped: [{ path, reason }] }. Re-importing a known file updates its path.
@@ -134,3 +158,16 @@ export class LocalLibrary {
 function publicSong(s) {
   return { source: 'local', id: s.id, title: s.title, artist: s.artist, album: s.album, duration: s.duration, format: s.ext.slice(1) };
 }
+
+// an .lrc's text: UTF-8, else GBK (many Chinese lyric files)
+function decodeText(buf) {
+  const utf8 = new TextDecoder('utf-8').decode(buf);
+  if (!utf8.includes('\uFFFD')) return utf8.replace(/^\uFEFF/, '');
+  try {
+    return new TextDecoder('gbk').decode(buf);
+  } catch {
+    return utf8;
+  }
+}
+
+const lrcTime = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${(sec % 60).toFixed(2).padStart(5, '0')}`;

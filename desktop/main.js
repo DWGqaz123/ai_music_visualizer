@@ -22,6 +22,7 @@ import { MvsepClient } from './deep/mvsep.js';
 import { DeepPipeline } from './deep/pipeline.js';
 import { Settings } from './deep/settings.js';
 import { AUDIO_EXTENSIONS, LocalLibrary } from './sources/local.js';
+import { cachedLyrics } from './sources/lyrics-cache.js';
 import { httpApi, libraryApi } from './sources/netease/api.js';
 import { NeteaseSource } from './sources/netease/index.js';
 import { clearWebLogin, webLogin } from './sources/netease/web-login.js';
@@ -127,7 +128,10 @@ app.whenReady().then(() => {
     const { data, mime } = await source(sourceId).audio(id);
     return { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), mime };
   });
-  handle('source:lyrics', (sourceId, id) => source(sourceId).lyrics(id));
+  // lyrics, parsed (never the raw text): NetEase's kept on this computer, an imported file's read each time
+  handle('source:lyrics', (sourceId, id) => (sourceId === 'netease'
+    ? cachedLyrics(path.join(app.getPath('userData'), 'lyrics'), sourceId, id, () => sources.netease.lyrics(id))
+    : source(sourceId).lyrics(id)));
   handle('library:pick', () => pickAndImport());
   // NetEase account: the page sees the state and the QR image, never the cookie
   handle('netease:status', () => sources.netease.status());

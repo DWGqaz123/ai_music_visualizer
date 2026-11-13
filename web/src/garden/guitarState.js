@@ -23,10 +23,13 @@ const SECTOR = (2 * Math.PI) / 12;
 export const STRINGS = {
   count: 6,
   // two radius candidates: tight just outside the record edge (1.55), or wide (the default since
-  // 2026-11-11: the student wanted the strings further apart)
+  // 2026-11-11: the student wanted the strings further apart). 2026-11-12, the student: the ring bigger, its
+  // inner string clear of the record: wide moved out from 1.66..2.16 to 1.90..2.40, then (bigger again) to
+  // 2.05..2.55 (same 0.1 spacing): the inner string 0.5 from the record's edge, more than the strings' swing
+  // (amp 0.2); the outer one swings to ~2.75, inside the nearest drum beams (crash from 2.8)
   radii: {
     tight: [1.62, 1.66, 1.70, 1.74, 1.78, 1.82],
-    wide: [1.66, 1.76, 1.86, 1.96, 2.06, 2.16],
+    wide: [2.05, 2.15, 2.25, 2.35, 2.45, 2.55],
   },
   y: 0.0, // height of the strings: the record's top face
   modes: 6,

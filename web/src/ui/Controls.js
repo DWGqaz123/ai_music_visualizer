@@ -8,7 +8,7 @@ function fmt(s) {
 }
 
 export class Controls {
-  constructor(container, player, { onToggleHud, onResetView, onToggleLayer }) {
+  constructor(container, player, { onToggleHud, onResetView, onToggleLayer, onToggleLyrics }) {
     this.player = player;
     const bar = document.createElement('div');
     bar.className = 'transport';
@@ -42,6 +42,7 @@ export class Controls {
         this.player.seek(this.player.position() + (e.code === 'ArrowRight' ? 5 : -5));
       } else if (e.code === 'KeyH') onToggleHud();
       else if (e.code === 'KeyR') onResetView();
+      else if (e.code === 'KeyL') onToggleLyrics?.();
       else if (/^Digit[1-9]$/.test(e.code)) onToggleLayer?.(Number(e.code.slice(5)) - 1);
     });
     this.dur = bar.querySelector('.dur');

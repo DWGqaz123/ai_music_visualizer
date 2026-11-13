@@ -1,7 +1,8 @@
 // Floating garden entry point (garden.html): spectrum mountain (bass), record
 // base (beat), piano rings (particles, same as webgpu.html), vocal ring above the record; the
 // drums are beams of light falling round the record onto a plane just below it, with ripples; in the
-// deep layer of a song with a guitar, six strings of light round the record (garden/GuitarRing.js).
+// deep layer of a song with a guitar, six strings of light round the record (garden/GuitarRing.js); a
+// song with lyrics (desktop sources) has them on a far wall above the garden (garden/LyricWall.js).
 // Same data, audio, HUD and controls as the other entries.
 //
 // Songs change in the same page (no reload): the scene, renderer, materials and particle simulation
@@ -23,6 +24,7 @@ import {
 } from './garden/gardenState.js';
 import { SongFall } from './garden/transition.js';
 import { GuitarRing } from './garden/GuitarRing.js';
+import { LyricWall } from './garden/LyricWall.js';
 import { STRINGS, guitarFrame } from './garden/guitarState.js';
 import { computePiano, drumSync } from './sim/frameState.js';
 import { buildRingLayout } from './sim/layout.js';
@@ -109,7 +111,12 @@ async function loadSongData(key, ctx) {
 async function loadSong(key, ctx, mountain) {
   const { sampler, events, piano, guitar = null, duet = null, player, live = null, later = null, analysis = null } = await loadSongData(key, ctx);
   const bands = MOUNTAIN_BANDS;
-  const song = { id: key, player, live, later, analysis: analysis ?? (live ? 'live' : 'curated') };
+  const song = { id: key, player, live, later, analysis: analysis ?? (live ? 'live' : 'curated'), lyrics: null };
+  // lyrics (parsed in the desktop app's main process; curated songs have none), when they come
+  sourceOf(key).lyrics(parseKey(key).id).then(
+    (l) => (song.lyrics = l?.lines?.length ? l : null),
+    (err) => console.warn(`no lyrics for ${key}: ${err.message}`),
+  );
 
   // summit ball: the ground under it is the highest of the central columns
   const summitCols = mountain.cols.filter((c) => Math.hypot(c.x, c.z) <= GARDEN.ball.footprint);
@@ -187,6 +194,7 @@ async function main() {
   // ?strings=tight: the other radius candidate of the string ring
   const guitarRing = new GuitarRing(STRINGS, STRINGS.radii[new URLSearchParams(location.search).get('strings')] ?? STRINGS.radii.wide);
   const beams = new Beams();
+  const lyricWall = new LyricWall(GARDEN.camera);
   const streaks = new FallStreaks();
   const levels = new Float32Array(MOUNTAIN_BANDS);
 
@@ -214,7 +222,7 @@ async function main() {
   // the pitch world above the record and the drum beams round and below it; streaks outside it
   const world = new THREE.Group();
   world.add(mountain.mesh, record.mesh, vocal.mesh, vocal2.mesh, ballView.mesh, view.sprites, beams.root, guitarRing.mesh);
-  scene.scene.add(world, streaks.mesh);
+  scene.scene.add(world, streaks.mesh, lyricWall.mesh);
 
   // --- drums on / off (layer key 2) ---
   let drumsShown = true;
@@ -230,6 +238,7 @@ async function main() {
   const hud = new Hud(app, { sampler: S.sampler, drumTrack: S.drumTrack });
   const controls = new Controls(app, S.player, {
     onToggleHud: () => hud.toggle(),
+    onToggleLyrics: () => (lyricWall.shown = !lyricWall.shown),
     onResetView: () => scene.resetView(),
     onToggleLayer: (i) => {
       if (LAYERS[i] === 'drums') {
@@ -282,6 +291,7 @@ async function main() {
         layer('vocals', 'Vocal ring', vocal.gain),
         layer('vocals2', 'Vocal ring 2', vocal2.gain),
         layer('guitar', 'Guitar strings', guitarRing.gain),
+        { key: 'lyrics', label: 'Lyrics', min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (lyricWall.gain = v) },
         layer('record', 'Record', record.gain),
         layer('ball', 'Ball', ballView.gain),
         layer('gain', 'Drum beams', beams.gain, GARDEN.drums.beams.gain),
@@ -509,6 +519,10 @@ async function main() {
     const g = S.guitar;
     const gf = g ? guitarFrame(t, { sampler: shown, onsets: heard('guitar') ? g.onsets : noOnsets, lead: g.lead, bounds: g.bounds }, STRINGS, guitarOut) : null;
     guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown, dt);
+    // lyrics on the far wall: shaken by the kick and the snare while the drums are heard; faded out while
+    // the island falls to the next song
+    lyricWall.lyrics = S.lyrics;
+    lyricWall.update(t, { camera: scene.camera, target: scene.controls.target, want: !fall, now });
     lastFrameAt = now;
     return pf;
   }
@@ -537,7 +551,7 @@ async function main() {
 
   // exposed for automated checks (the song parts follow the current song)
   window.soundscape = {
-    backend: 'webgpu-garden', scene, sim, view, mountain, record, vocal, vocal2, beams, guitarRing, strings: STRINGS, world, streaks, switchTo,
+    backend: 'webgpu-garden', scene, sim, view, mountain, record, vocal, vocal2, beams, guitarRing, lyricWall, strings: STRINGS, world, streaks, switchTo,
     get song() { return S; },
     get player() { return S.player; },
     get sampler() { return S.sampler; },
