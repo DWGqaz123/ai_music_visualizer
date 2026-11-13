@@ -6,6 +6,11 @@ import { pass, uniform } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+// the bloom's defaults (the garden's brightness panel tunes all three). 2026-11-13: radius 0.5 and threshold 0.05
+// spread a haze over the whole background (its median luminance 21.6 vs 12.9 without bloom; now 17.8), the student
+// chose these
+export const BLOOM = { strength: 2.1, radius: 0.3, threshold: 0.15 };
+
 export class SceneGPU {
   // view: { position, target, autoRotate? } of the camera
   constructor(container, view) {
@@ -26,11 +31,10 @@ export class SceneGPU {
     this.controls.autoRotate = view.autoRotate ?? true;
     this.controls.autoRotateSpeed = 0.25;
 
-    // bloom(strength 2.1, radius 0.5, threshold 0.05); strength is live (tuning panel)
     this.post = new THREE.RenderPipeline(this.renderer);
     const scenePass = pass(this.scene, this.camera);
     const color = scenePass.getTextureNode('output');
-    this.bloom = bloom(color, 2.1, 0.5, 0.05);
+    this.bloom = bloom(color, BLOOM.strength, BLOOM.radius, BLOOM.threshold); // (all three live: tuning panel)
     this.exposure = uniform(0.5); // master brightness of the final image (garden tuning panel; its default)
     this.post.outputNode = color.add(this.bloom).mul(this.exposure);
 

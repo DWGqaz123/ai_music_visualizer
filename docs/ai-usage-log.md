@@ -785,3 +785,11 @@ missing player and its plain-bar fallback (every song has its decoded mix), the 
 (one place now), a second library refresh at start-up, and an unused parameter. Tests: web 90, desktop 35; the
 in-app checks (player, panels, collapse, lyrics) run again, all passed.
 
+### Haze over the garden: bloom tightened (2026-11-13)
+
+**Student asked** why the whole picture looked hazy. **AI (Claude Code)** measured the same paused frame in the app
+with the UI hidden (the background's median luminance: 12.9 without bloom, 21.6 with it; the camera move and the
+lyric wall were ruled out) and compared bloom variants with screenshots. **Student chose** the recommended one:
+radius 0.3 (was 0.5), threshold 0.15 (was 0.05), strength 2.1 unchanged: 17.8.**Student then asked** for the radius and threshold in the brightness panel: two sliders under Bloom (defaults from
+one BLOOM constant in SceneGPU.js). Checked in the app. Tests: web 90.
+

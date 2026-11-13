@@ -47,7 +47,7 @@ import { StemMixer } from './ui/StemMixer.js';
 import { TunePanel } from './ui/TunePanel.js';
 import { ParticleSimGPU } from './webgpu/ParticleSimGPU.js';
 import { ParticleViewGPU } from './webgpu/ParticleViewGPU.js';
-import { SceneGPU } from './webgpu/SceneGPU.js';
+import { BLOOM, SceneGPU } from './webgpu/SceneGPU.js';
 import { applyPianoUniforms, createUniforms } from './webgpu/tslCommon.js';
 
 const DEFAULT_SONG = 'stop-this-flame';
@@ -388,7 +388,10 @@ async function main() {
       sliders: [
         { section: 'Overall' },
         layer('exposure', 'Exposure', scene.exposure, 1, 0.5), // (default 0.5 since 2026-11-12: 1 was too bright)
-        { key: 'bloom', label: 'Bloom', min: 0, max: 4, step: 0.05, value: 2.1, onInput: (v) => (scene.bloom.strength.value = v) },
+        { key: 'bloom', label: 'Bloom', min: 0, max: 4, step: 0.05, value: BLOOM.strength, onInput: (v) => (scene.bloom.strength.value = v) },
+        // how far the glow spreads, and how bright a pixel must be to glow (low: a haze over everything)
+        { key: 'bloomRadius', label: 'Bloom radius', min: 0, max: 1, step: 0.01, value: BLOOM.radius, onInput: (v) => (scene.bloom.radius.value = v) },
+        { key: 'bloomThreshold', label: 'Bloom threshold', min: 0, max: 0.6, step: 0.01, value: BLOOM.threshold, onInput: (v) => (scene.bloom.threshold.value = v) },
         { section: 'Elements' },
         layer('mountain', 'Bass peaks', mountain.gain),
         layer('piano', 'Piano rings', view.exposure, params.exposure),
