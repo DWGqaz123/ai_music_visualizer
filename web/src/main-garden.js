@@ -29,7 +29,7 @@ import { buildRingLayout } from './sim/layout.js';
 import { DEFAULT_PARAMS } from './sim/params.js';
 import { Controls } from './ui/Controls.js';
 import { Hud } from './ui/Hud.js';
-import { SOURCES, desktop, parseKey, sourceOf } from './sources/index.js';
+import { SOURCES, analysedSongs, desktop, parseKey, sourceOf } from './sources/index.js';
 import { DEFAULT_REGISTERS, silentEvents, silentNotes } from './sources/silent.js';
 import { analyseSong } from './instant/client.js';
 import { LiveSampler } from './instant/live.js';
@@ -162,6 +162,7 @@ async function main() {
     onImport: desktop ? () => desktop.library.pick() : null,
     toast,
     analysis: () => S?.analysis ?? null,
+    analysed: desktop ? analysedSongs : null,
   });
   status.style.zIndex = 25; // keep the loading message above the fade
   if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (use Chrome, Edge or Safari 26+)');
@@ -339,6 +340,8 @@ async function main() {
   }
   if (desktop) {
     desktop.deep.onProgress((p) => {
+      // any song done: the Analysed list, if it is open
+      if (p.state === 'done' && switcher.library.mode === 'deep' && switcher.library.isOpen) switcher.library.loadAnalysed();
       if (S.id !== `${p.source}:${p.id}`) return;
       if (p.state === 'done') useDeep(S).catch((err) => toast(`Could not load the deep analysis: ${err.message}`));
       else if (p.state === 'error') toast(stageText(p), 8000);

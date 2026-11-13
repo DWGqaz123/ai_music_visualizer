@@ -143,6 +143,24 @@ export class DeepPipeline {
     return d?.routing ? d : null;
   }
 
+  // every song with a deep analysis in the current format, newest first:
+  // [{ source, id, at (ms), tier, summary (instruments), stems (kept) }]
+  async list() {
+    const out = [];
+    for (const key of await readdir(this.cacheDir).catch(() => [])) {
+      const i = key.indexOf('-');
+      if (i < 0) continue;
+      const source = key.slice(0, i);
+      const id = key.slice(i + 1);
+      const d = await this.ready(source, id);
+      if (!d) continue;
+      const at = (await stat(path.join(this.dir(source, id), 'features', 'deep.json'))).mtimeMs;
+      const stems = await stat(path.join(this.webDir(source, id), 'audio.json')).then(() => true, () => false);
+      out.push({ source, id, at, tier: d.tier ?? null, summary: d.routing.summary ?? null, stems });
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+
   status(source, id) {
     return this.state.get(DeepPipeline.key(source, id)) ?? null;
   }

@@ -669,3 +669,11 @@ leaves; the card shows cover, title, artist · album, length, source, analysis l
 chosen; the library reopens at that list with the song marked. Found while testing: a second open() during
 the opening cancelled the unfolding (fixed). Tests: NetEase end to end 30, import 8, instant 7, deep 19, web 56.
 
+### Library: an "Analysed" mode (2026-11-12)
+
+**Student asked** for a third mode next to Local and NetEase with every deep-analysed song (imported and
+NetEase). **AI (Claude Code) implemented it:** `DeepPipeline.list()` (current-format analyses, newest first,
+tier, instruments, kept stems), `deep:list` IPC, `analysedSongs()` on the page (titles from each source), the
+mode with tags and an instruments line, refreshed when shown and when an analysis finishes. Tests: desktop 24,
+web 58; end-to-end tests not run (paused by the student).
+

@@ -2,10 +2,11 @@
 // that flies from the pill to the left side, then unfolds downwards into the library:
 //   card     cover (or a vinyl in the song's colours), title, artist · album, length, source, analysis,
 //            and where it was chosen from
-//   library  two modes, opened at the list the song was chosen from (its row marked):
-//              Local    imported files (with the import button) and the curated songs
-//              NetEase  the account, search, daily picks, the account's playlists and a playlist's songs
-//                       (NeteaseView.js; desktop app only)
+//   library  opened at the list the song was chosen from (its row marked), in three modes:
+//              Local     imported files (with the import button) and the curated songs
+//              NetEase   the account, search, daily picks, the account's playlists and a playlist's songs
+//                        (NeteaseView.js; desktop app only)
+//              Analysed  every song with a deep analysis, imported or NetEase, newest first (desktop app)
 // Opened by hovering, it folds back (and flies into the pill) once the pointer has left the pill and the
 // card for a moment; opened by a click it stays until a click outside or Esc; pinned (📌) it stays. Choosing
 // a song calls onSelect(key). The mode and the pin are remembered in this browser (best effort). find(key)
@@ -34,16 +35,18 @@ function load() {
 
 export class Library {
   // sources: sources/index.js SOURCES; current(): the playing song's key; analysis(): its layer (curated /
-  // deep / instant / live); anchor(): the pill's DOMRect (the card flies from there); onSelect(key); onImport()
-  constructor(container, { sources, current, analysis = () => null, anchor, onSelect, onImport, toast }) {
-    Object.assign(this, { current, analysis, anchor, onSelect, onImport });
+  // deep / instant / live); anchor(): the pill's DOMRect (the card flies from there); onSelect(key); onImport();
+  // analysed(): the songs with a deep analysis (desktop app; null in the browser)
+  constructor(container, { sources, current, analysis = () => null, anchor, onSelect, onImport, toast, analysed = null }) {
+    Object.assign(this, { current, analysis, anchor, onSelect, onImport, analysed });
+    this.analysedList = null; // loaded when the mode is shown
     this.src = Object.fromEntries(sources.map((s) => [s.id, s]));
     this.known = new Map(); // key -> song, everything listed so far
     this.lists = { curated: [], local: [] };
     this.contexts = new Map(); // song key -> where it was chosen: { mode, label, list? (NetEase) }
     const saved = load();
     this.netease = this.src.netease ? new NeteaseView(this.src.netease, { toast, redraw: () => this.render(), remember: (songs) => this.remember(songs) }) : null;
-    this.mode = saved.mode === 'netease' && this.netease ? 'netease' : 'local';
+    this.mode = this.modes().some(([id]) => id === saved.mode) ? saved.mode : 'local';
     this.pinned = !!saved.pinned;
     this.sticky = false; // opened by a click (not by hovering)
     this.root = document.createElement('aside');
@@ -137,6 +140,7 @@ export class Library {
     }
     this.opening = true;
     this.goToContext();
+    if (this.mode === 'deep') this.loadAnalysed();
     this.root.classList.add('open');
     this.render();
     if (!animate) {
@@ -204,10 +208,27 @@ export class Library {
     if (ctx.list) this.netease.list = { ...ctx.list };
   }
 
+  // the modes there are here: [id, label]
+  modes() {
+    return [['local', 'Local'], ...(this.netease ? [['netease', 'NetEase']] : []), ...(this.analysed ? [['deep', 'Analysed']] : [])];
+  }
+
   showMode(mode) {
-    this.mode = mode === 'netease' && this.netease ? 'netease' : 'local';
+    this.mode = this.modes().some(([id]) => id === mode) ? mode : 'local';
     this.save();
+    if (this.mode === 'deep') this.loadAnalysed();
     this.render();
+  }
+
+  // the analysed songs again (shown each time: an analysis may have finished meanwhile)
+  async loadAnalysed() {
+    try {
+      this.analysedList = this.remember(await this.analysed());
+    } catch (err) {
+      console.error(err);
+      this.analysedList = [];
+    }
+    if (this.mode === 'deep') this.render();
   }
 
   // ---- drawing ----
@@ -232,6 +253,13 @@ export class Library {
       </div>`;
   }
 
+  analysedHtml(current) {
+    const list = this.analysedList;
+    if (!list) return '<div class="sw-empty">Loading…</div>';
+    return `<div class="lib-section">Deep analysis <span>${list.length}</span></div>
+      ${list.length ? songRows(list, current) : '<div class="sw-empty">No song has a deep analysis yet: open a song and run Deep → Analyse with MVSEP.</div>'}`;
+  }
+
   localHtml(current) {
     const files = this.lists.local;
     return `
@@ -249,13 +277,13 @@ export class Library {
     const card = this.root.querySelector('.lib-card');
     // a redraw during a flight keeps the card where it is in the flight
     const keep = card && this.root.classList.contains('flying') && { transform: card.style.transform, opacity: card.style.opacity, transition: card.style.transition, borderRadius: card.style.borderRadius };
-    const modes = this.netease
-      ? `<div class="sw-tabs" role="tablist">${[['local', 'Local'], ['netease', 'NetEase']].map(([id, label]) => `<button class="sw-tab${id === this.mode ? ' is-on' : ''}" role="tab" aria-selected="${id === this.mode}" data-tab="${id}">${label}</button>`).join('')}</div>`
+    const modes = this.modes().length > 1
+      ? `<div class="sw-tabs" role="tablist">${this.modes().map(([id, label]) => `<button class="sw-tab${id === this.mode ? ' is-on' : ''}" role="tab" aria-selected="${id === this.mode}" data-tab="${id}">${label}</button>`).join('')}</div>`
       : '<div class="lib-title">Songs</div>';
     this.root.innerHTML = `${this.cardHtml(current)}
       <div class="lib-panel">
         <div class="lib-head">${modes}</div>
-        <div class="lib-body">${this.mode === 'netease' ? this.netease.html(current) : this.localHtml(current)}</div>
+        <div class="lib-body">${this.mode === 'netease' ? this.netease.html(current) : this.mode === 'deep' ? this.analysedHtml(current) : this.localHtml(current)}</div>
       </div>`;
     if (keep) Object.assign(this.root.querySelector('.lib-card').style, keep); // (a redraw mid-flight)
     const body = this.root.querySelector('.lib-body');
@@ -288,6 +316,7 @@ export class Library {
 
   // where a song is being chosen from (shown on its card, opened next time)
   contextOf(key) {
+    if (this.mode === 'deep') return { mode: 'deep', label: 'Analysed' };
     if (this.mode === 'local') return { mode: 'local', label: this.lists.local.some((s) => s.key === key) ? 'My files' : 'Curated' };
     const list = this.netease.list;
     return list ? { mode: 'netease', label: list.title, list: { ...list } } : { mode: 'netease', label: 'NetEase' };

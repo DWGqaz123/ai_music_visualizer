@@ -6,7 +6,7 @@
 //   netease.*                 NetEase account: status / login (NetEase's own login page in a window) / logout (no cookie here);
 //                             playlists / playlist(id) / daily: the account's music
 //   deep.*                    deep layer: settings, key (checked with MVSEP, stored in the keychain),
-//                             analyse / cancel / status, cached files, cache size; onProgress(fn)
+//                             analyse / cancel / status, the analysed songs (list), cached files, cache size; onProgress(fn)
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     analyse: (source, id) => ipcRenderer.invoke('deep:analyse', source, id),
     cancel: (source, id) => ipcRenderer.invoke('deep:cancel', source, id),
     cache: () => ipcRenderer.invoke('deep:cache'),
+    list: () => ipcRenderer.invoke('deep:list'),
     clearCache: () => ipcRenderer.invoke('deep:clearCache'),
     clearStore: (source) => ipcRenderer.invoke('deep:clearStore', source),
     file: (source, id, rel) => ipcRenderer.invoke('deep:file', source, id, rel),

@@ -16,7 +16,8 @@ export function songRows(songs, current) {
       <span class="sw-info">
         <span class="sw-title">${esc(s.title)}</span>
         <span class="sw-meta">${esc(s.artist || (s.format ? `${s.format.toUpperCase()} file` : ''))}${s.version ? ` · ${esc(s.version)}` : ''}</span>
-        <span class="sw-tags">${s.year ? `<span>${s.year}</span>` : ''}${s.bpm ? `<span>${s.bpm} BPM</span>` : ''}${s.duration ? `<span>${fmt(s.duration)}</span>` : ''}${s.note ? `<span class="sw-note">${esc(s.note)}</span>` : ''}</span>
+        ${s.detail ? `<span class="sw-detail">${esc(s.detail)}</span>` : ''}
+        <span class="sw-tags">${s.year ? `<span>${s.year}</span>` : ''}${s.bpm ? `<span>${s.bpm} BPM</span>` : ''}${s.duration ? `<span>${fmt(s.duration)}</span>` : ''}${(s.badges ?? []).map((b) => `<span>${esc(b)}</span>`).join('')}${s.note ? `<span class="sw-note">${esc(s.note)}</span>` : ''}</span>
       </span>
       ${s.key === current ? '<span class="sw-eq" aria-label="Now playing"><i></i><i></i><i></i></span>' : ''}
     </button>`).join('')}</div>`;

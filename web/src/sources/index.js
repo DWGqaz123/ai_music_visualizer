@@ -106,3 +106,20 @@ export function sourceOf(key) {
   if (!s) throw new Error(`Song source "${source}" is not available here`);
   return s;
 }
+
+// the songs with a deep analysis (desktop app), newest first: each source's own details (title, artist),
+// tagged with its source, tier, kept stems, and the instruments the analysis found
+const SOURCE_LABEL = { local: 'My files', netease: 'NetEase' };
+export async function analysedSongs() {
+  if (!desktop) return [];
+  return Promise.all((await desktop.deep.list()).map(async (e) => {
+    const src = SOURCES.find((x) => x.id === e.source);
+    let song;
+    try {
+      song = await src.songDetail(e.id);
+    } catch {
+      song = src.withMeta({ source: e.source, id: e.id, title: e.id, artist: '' }); // (gone from its source)
+    }
+    return { ...song, note: null, badges: [SOURCE_LABEL[e.source] ?? e.source, e.tier === 'hq' ? 'HQ' : 'Lite', ...(e.stems ? ['stems'] : [])], detail: e.summary };
+  }));
+}

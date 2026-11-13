@@ -417,3 +417,21 @@ test('slots: never more separations at once than the account allows', async () =
   stop.abort();
   await assert.rejects(waiting, (e) => e.kind === 'cancelled');
 });
+
+test('the analysed songs: current-format analyses only, newest first, with their kept stems', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ consented: true });
+  const store = path.join(dir, 'restricted', 'netease');
+  const { p, finished } = makePipeline({}, { stemStores: { netease: store } });
+  p.enqueue({ source: 'local', id: 'aaa', input: '/x.mp3', keepSetting: 'keepStems' });
+  await finished('local-aaa');
+  await new Promise((r) => setTimeout(r, 20));
+  p.enqueue({ source: 'netease', id: '77', input: '/y.mp3', keepSetting: 'keepNeteaseStems' });
+  await finished('netease-77');
+  // an analysis in an older format (no routing) is not listed
+  await mkdir(path.join(dir, 'features', 'local-old', 'features'), { recursive: true });
+  await writeFile(path.join(dir, 'features', 'local-old', 'features', 'deep.json'), '{}');
+  const list = await p.list();
+  assert.deepEqual(list.map((x) => [x.source, x.id, x.stems]), [['netease', '77', true], ['local', 'aaa', true]]);
+  assert.ok(list[0].at >= list[1].at);
+});

@@ -12,7 +12,7 @@ const UNKNOWN = { title: '', artist: '', colors: ['#888', '#444'] };
 
 export class SongSwitcher {
   // analysis(): the playing song's layer (curated / deep / instant / live), shown on its card
-  constructor(container, current, { sources, onSelect = null, onImport = null, toast = () => {}, analysis = () => null }) {
+  constructor(container, current, { sources, onSelect = null, onImport = null, toast = () => {}, analysis = () => null, analysed = null }) {
     this.current = current;
     this.sources = sources;
     this.onSelect = onSelect;
@@ -27,6 +27,7 @@ export class SongSwitcher {
       sources,
       current: () => this.current,
       analysis,
+      analysed,
       anchor: () => this.root.querySelector('.sw-pill')?.getBoundingClientRect(),
       onSelect: (key) => this.select(key),
       onImport,

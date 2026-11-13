@@ -1014,6 +1014,14 @@ span.lib-cover {
   font: 13px ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
+.sw-detail {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sw-tags span.sw-note {
   background: rgba(255, 170, 80, 0.16);
   color: #ffc98a;

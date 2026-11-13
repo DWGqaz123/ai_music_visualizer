@@ -185,6 +185,7 @@ app.whenReady().then(() => {
   });
   handle('deep:cancel', (sourceId, id) => deep.cancel(sourceId, id));
   handle('deep:cache', () => deep.cacheInfo());
+  handle('deep:list', () => deep.list());
   handle('deep:clearCache', () => deep.clearCache());
   handle('deep:clearStore', (sourceId) => deep.clearStore(String(sourceId)));
   handle('deep:file', async (sourceId, id, rel) => {
