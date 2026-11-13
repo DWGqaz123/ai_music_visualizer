@@ -13,6 +13,7 @@
 // that list); a row's "play next" / "add to queue" call onQueue(action, song). The mode and the pin are remembered in this browser (best effort). find(key)
 // gives any song the library has listed (for the pill's title).
 
+import { t } from '../i18n.js';
 import { NeteaseView } from './NeteaseView.js';
 import { esc, songRows, vinyl } from './songList.js';
 
@@ -53,7 +54,7 @@ export class Library {
     this.sticky = false; // opened by a click (not by hovering)
     this.root = document.createElement('aside');
     this.root.className = 'lib';
-    this.root.setAttribute('aria-label', 'Song library');
+    this.root.setAttribute('aria-label', t('Song library'));
     container.appendChild(this.root);
     this.root.addEventListener('click', (e) => e.stopPropagation());
     this.over = { pill: false, lib: false }; // where the pointer is
@@ -212,7 +213,7 @@ export class Library {
 
   // the modes there are here: [id, label]
   modes() {
-    return [['local', 'Local'], ...(this.netease ? [['netease', 'NetEase']] : []), ...(this.analysed ? [['deep', 'Analysed']] : [])];
+    return [['local', t('Local')], ...(this.netease ? [['netease', t('NetEase')]] : []), ...(this.analysed ? [['deep', t('Analysed')]] : [])];
   }
 
   showMode(mode) {
@@ -239,36 +240,36 @@ export class Library {
     const s = this.find(current);
     const ctx = this.contexts.get(current);
     const source = current.includes(':') ? current.slice(0, current.indexOf(':')) : 'curated';
-    const tags = [s?.duration ? fmt(s.duration) : null, SOURCE[source], ANALYSIS[this.analysis()], s?.note].filter(Boolean);
+    const tags = [s?.duration ? fmt(s.duration) : null, t(SOURCE[source]), t(ANALYSIS[this.analysis()] ?? ''), s?.note && t(s.note)].filter(Boolean);
     return `<div class="lib-card">
         ${s?.cover ? `<img class="lib-cover" src="${esc(s.cover)}?param=240y240" alt="">` : `<span class="lib-cover">${s ? vinyl(s, true) : ''}</span>`}
         <div class="lib-now">
           <div class="lib-now-title">${esc(s?.title ?? '')}</div>
           <div class="sw-meta">${esc([s?.artist, s?.album || s?.version].filter(Boolean).join(' · '))}</div>
           <div class="sw-tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
-          ${ctx ? `<div class="lib-from">From ${esc(ctx.label)}</div>` : ''}
+          ${ctx ? `<div class="lib-from">${t('From {list}', { list: esc(t(ctx.label)) })}</div>` : ''}
         </div>
         <div class="lib-card-btns">
-          <button class="lib-btn lib-pin${this.pinned ? ' is-on' : ''}" title="${this.pinned ? 'Unpin' : 'Keep open'}" aria-pressed="${this.pinned}">📌</button>
-          <button class="lib-btn lib-close" title="Close (Esc)">×</button>
+          <button class="lib-btn lib-pin${this.pinned ? ' is-on' : ''}" title="${this.pinned ? t('Unpin') : t('Keep open')}" aria-pressed="${this.pinned}">📌</button>
+          <button class="lib-btn lib-close" title="${t('Close (Esc)')}">×</button>
         </div>
       </div>`;
   }
 
   analysedHtml(current) {
     const list = this.analysedList;
-    if (!list) return '<div class="sw-empty">Loading…</div>';
-    return `<div class="lib-section">Deep analysis <span>${list.length}</span></div>
-      ${list.length ? songRows(list, current, this.rowOpts) : '<div class="sw-empty">No song has a deep analysis yet: open a song and run Deep → Analyse with MVSEP.</div>'}`;
+    if (!list) return `<div class="sw-empty">${t('Loading…')}</div>`;
+    return `<div class="lib-section">${t('Deep analysis')} <span>${list.length}</span></div>
+      ${list.length ? songRows(list, current, this.rowOpts) : `<div class="sw-empty">${t('No song has a deep analysis yet: open a song and run the deep analysis.')}</div>`}`;
   }
 
   localHtml(current) {
     const files = this.lists.local;
     return `
-      ${this.src.local ? `<div class="lib-section">My files <span>${files.length}</span></div>
-        ${this.onImport ? '<button class="sw-import">Import audio files…</button><div class="sw-hint">or drop mp3 / m4a / flac / wav files onto the window</div>' : ''}
-        ${files.length ? songRows(files, current, this.rowOpts) : '<div class="sw-empty">No imported songs yet.</div>'}` : ''}
-      <div class="lib-section">Curated <span>${this.lists.curated.length}</span></div>
+      ${this.src.local ? `<div class="lib-section">${t('My files')} <span>${files.length}</span></div>
+        ${this.onImport ? `<button class="sw-import">${t('Import audio files…')}</button><div class="sw-hint">${t('or drop mp3 / m4a / flac / wav files onto the window')}</div>` : ''}
+        ${files.length ? songRows(files, current, this.rowOpts) : `<div class="sw-empty">${t('No imported songs yet.')}</div>`}` : ''}
+      <div class="lib-section">${t('Curated')} <span>${this.lists.curated.length}</span></div>
       ${songRows(this.lists.curated, current, this.rowOpts)}`;
   }
 
@@ -281,7 +282,7 @@ export class Library {
     const keep = card && this.root.classList.contains('flying') && { transform: card.style.transform, opacity: card.style.opacity, transition: card.style.transition, borderRadius: card.style.borderRadius };
     const modes = this.modes().length > 1
       ? `<div class="sw-tabs" role="tablist">${this.modes().map(([id, label]) => `<button class="sw-tab${id === this.mode ? ' is-on' : ''}" role="tab" aria-selected="${id === this.mode}" data-tab="${id}">${label}</button>`).join('')}</div>`
-      : '<div class="lib-title">Songs</div>';
+      : `<div class="lib-title">${t('Songs')}</div>`;
     this.root.innerHTML = `${this.cardHtml(current)}
       <div class="lib-panel">
         <div class="lib-head">${modes}</div>

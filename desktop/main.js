@@ -101,14 +101,22 @@ async function pickAndImport() {
 
 const command = (action) => win?.webContents.send('player:command', action);
 
-function buildMenu() {
+// the menu's own items in the page's language (the page tells it: app:lang); the system's menus (app, Edit,
+// View, Window) follow the system's language
+const MENU_ZH = {
+  File: '文件', 'Import Audio Files…': '导入音频文件…', Playback: '播放', 'Play / Pause        Space': '播放 / 暂停        空格',
+  Previous: '上一首', Next: '下一首', 'Volume Up': '音量加', 'Volume Down': '音量减', 'Repeat Mode': '循环模式',
+};
+
+function buildMenu(lang = 'en') {
   const mac = process.platform === 'darwin';
+  const L = (s) => (lang === 'zh' ? MENU_ZH[s] ?? s : s);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: 'appMenu' }] : []),
     {
-      label: 'File',
+      label: L('File'),
       submenu: [
-        { label: 'Import Audio Files…', accelerator: 'CmdOrCtrl+O', click: () => pickAndImport() },
+        { label: L('Import Audio Files…'), accelerator: 'CmdOrCtrl+O', click: () => pickAndImport() },
         { type: 'separator' },
         mac ? { role: 'close' } : { role: 'quit' },
       ],
@@ -117,17 +125,17 @@ function buildMenu() {
     // Playback: the page acts (as for its own keys). Space is shown in the label only: as a menu shortcut it
     // would take the space key from text fields (the NetEase search).
     {
-      label: 'Playback',
+      label: L('Playback'),
       submenu: [
-        { label: 'Play / Pause        Space', click: () => command('playPause') },
+        { label: L('Play / Pause        Space'), click: () => command('playPause') },
         { type: 'separator' },
-        { label: 'Previous', accelerator: 'CmdOrCtrl+Left', click: () => command('previous') },
-        { label: 'Next', accelerator: 'CmdOrCtrl+Right', click: () => command('next') },
+        { label: L('Previous'), accelerator: 'CmdOrCtrl+Left', click: () => command('previous') },
+        { label: L('Next'), accelerator: 'CmdOrCtrl+Right', click: () => command('next') },
         { type: 'separator' },
-        { label: 'Volume Up', accelerator: 'CmdOrCtrl+Up', click: () => command('volumeUp') },
-        { label: 'Volume Down', accelerator: 'CmdOrCtrl+Down', click: () => command('volumeDown') },
+        { label: L('Volume Up'), accelerator: 'CmdOrCtrl+Up', click: () => command('volumeUp') },
+        { label: L('Volume Down'), accelerator: 'CmdOrCtrl+Down', click: () => command('volumeDown') },
         { type: 'separator' },
-        { label: 'Repeat Mode', click: () => command('mode') },
+        { label: L('Repeat Mode'), click: () => command('mode') },
       ],
     },
     { role: 'viewMenu' },
@@ -191,6 +199,8 @@ app.whenReady().then(() => {
   // the player's remembered state (the page checks what it reads back)
   handle('player:load', () => settings.player());
   handle('player:save', (state) => settings.setPlayer(state));
+  // the page's language: the menu follows
+  handle('app:lang', (lang) => buildMenu(lang === 'zh' ? 'zh' : 'en'));
   handle('deep:status', async (sourceId, id) => ({ ready: await deep.ready(sourceId, id), progress: deep.status(sourceId, id) }));
   handle('deep:analyse', async (sourceId, id) => {
     if (sourceId === 'local') {

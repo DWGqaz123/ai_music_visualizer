@@ -132,9 +132,11 @@ export class SongPlayer {
   loadStem(id) {
     if (this.tracks.has(id)) return Promise.resolve();
     if (!this.loading.has(id)) {
-      this.loading.set(id, decode(this.ctx, this.stemUrls[id], this.abort.signal, this.bytes).then((b) => {
+      const p = decode(this.ctx, this.stemUrls[id], this.abort.signal, this.bytes).then((b) => {
         if (!this.tracks.has(id)) this.addTrack(id, b);
-      }));
+      });
+      p.catch(() => this.loading.delete(id)); // a failed load is tried again next time (not kept failing)
+      this.loading.set(id, p);
     }
     return this.loading.get(id);
   }
@@ -144,11 +146,22 @@ export class SongPlayer {
     return this.setStems({ [id]: change });
   }
 
-  // change several stems at once: { id: { mute?, solo? } } (one load, one crossfade)
+  // change several stems at once: { id: { mute?, solo? } } (one load, one crossfade). A stem that cannot be
+  // loaded: the change is taken back (what is heard stays as it was) and the error is thrown.
   async setStems(changes) {
-    for (const [id, change] of Object.entries(changes)) if (this.state[id]) Object.assign(this.state[id], change);
+    const before = {};
+    for (const [id, change] of Object.entries(changes)) {
+      if (!this.state[id]) continue;
+      before[id] = { ...this.state[id] };
+      Object.assign(this.state[id], change);
+    }
     const wanted = this.wantedGains();
-    await Promise.all(Object.entries(wanted).filter(([, g]) => g > 0).map(([name]) => (name === 'mix' ? null : this.loadStem(name))));
+    try {
+      await Promise.all(Object.entries(wanted).filter(([, g]) => g > 0).map(([name]) => (name === 'mix' ? null : this.loadStem(name))));
+    } catch (err) {
+      for (const [id, s] of Object.entries(before)) Object.assign(this.state[id], s);
+      throw err;
+    }
     if (this.disposed) return;
     this.wanted = this.wantedGains(); // the state may have changed again while loading
     this.apply();
@@ -198,7 +211,9 @@ export class SongPlayer {
     src.connect(tr.gain);
     src.start(when, Math.min(bufOff, tr.buffer.duration));
     src.onended = () => {
-      if (src === tr.src && this.playing && this.position() >= this.duration - 0.05) {
+      // the buffer has played out (judged by the buffer, not by what is heard: position() takes the output
+      // latency off, and with 0.17 s of it, e.g. Bluetooth, it never reached duration - 0.05 here)
+      if (src === tr.src && this.playing && this.ctx.currentTime - this.startCtxTime + this.offset >= this.duration - 0.05) {
         this.stopSources();
         this.playing = false;
         this.offset = this.duration;

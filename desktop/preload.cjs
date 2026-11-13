@@ -7,6 +7,7 @@
 //                             playlists / playlist(id) / daily: the account's music
 //   deep.*                    deep layer: settings, key (checked with MVSEP, stored in the keychain),
 //                             analyse / cancel / status, the analysed songs (list), cached files, cache size; onProgress(fn)
+//   app.setLang(lang)           the page's interface language ('en' / 'zh'): the menu follows
 //   player.load() / save(state)  the player's remembered state; player.onCommand(fn): the Playback menu
 //                             (fn(action): playPause / previous / next / volumeUp / volumeDown / mode)
 
@@ -46,6 +47,9 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     playlists: () => ipcRenderer.invoke('netease:playlists'),
     playlist: (id) => ipcRenderer.invoke('netease:playlist', id),
     daily: () => ipcRenderer.invoke('netease:daily'),
+  },
+  app: {
+    setLang: (lang) => ipcRenderer.invoke('app:lang', lang),
   },
   player: {
     load: () => ipcRenderer.invoke('player:load'),

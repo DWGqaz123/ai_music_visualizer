@@ -43,6 +43,7 @@ import { blendSampler, loadDeep, withFallback } from './sources/deep.js';
 import { DeepPanel, stageText } from './ui/DeepPanel.js';
 import { SongSwitcher } from './ui/SongSwitcher.js';
 import { toast } from './ui/Toast.js';
+import { getLang, onLang, setLang, t, tMessage } from './i18n.js';
 import { closeNotice, notice } from './ui/Notice.js';
 import { DeepPrompt } from './ui/DeepPrompt.js';
 import { StemMixer } from './ui/StemMixer.js';
@@ -220,7 +221,7 @@ async function main() {
   } catch (err) {
     // e.g. an imported song in a plain browser, or a file that was moved: start on the default song
     console.error(err);
-    toast(`Could not open that song: ${err.message}`);
+    toast(t('Could not open that song: {why}', { why: tMessage(err.message) }));
     S = await loadSong(DEFAULT_SONG, ctx, mountain);
     switcher.setCurrent(S.id);
     history.replaceState(null, '', location.pathname);
@@ -298,10 +299,11 @@ async function main() {
       deep: () => deepPanel?.show(),
       queue: () => showQueue(!queueDrawer.isOpen),
       fullscreen: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
+      lang: () => setLang(getLang() === 'zh' ? 'en' : 'zh'),
     },
     keys: { toggleHud: () => hud.toggle(), resetView: () => scene.resetView(), toggleLayer, toggleLyrics },
   });
-  const mixer = new StemMixer(app, STEM_UI);
+  const mixer = new StemMixer(app, STEM_UI, { onError: (msg) => toast(msg) });
   mixer.setPlayer(S.player);
   // media keys and the system's Now Playing
   const media = new MediaKeys({
@@ -317,7 +319,7 @@ async function main() {
     ? new DeepPrompt(document.body, {
       analyse: () => {
         const { source, id } = parseKey(S.id);
-        desktop.deep.analyse(source, id).catch((err) => toast(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')));
+        desktop.deep.analyse(source, id).catch((err) => toast(tMessage(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))));
       },
       setUp: () => deepPanel?.show(true),
       cancel: () => {
@@ -333,12 +335,12 @@ async function main() {
     bar.setToggle('stems', hasStems && !mixer.root.classList.contains('collapsed'), hasStems);
     bar.setToggle('lyrics', lyricWall.shown);
     const running = deepProgress && !['done', 'error', 'cancelled'].includes(deepProgress.state);
-    const layer = { curated: 'Curated analysis', deep: 'Deep analysis in use', instant: 'Instant layer', live: 'Listening (instant layer starting)' }[S.analysis] ?? '';
-    if (running) bar.setDeep('running', `Deep analysis running: ${stageText(deepProgress)}`);
-    else if (deepProgress?.state === 'done' && S.analysis !== 'deep') bar.setDeep('pending', 'Deep analysis ready: “Switch now” in the note, or open the song again');
+    const layer = t({ curated: 'Curated analysis', deep: 'Deep analysis in use', instant: 'Instant layer', live: 'Listening (instant layer starting)' }[S.analysis] ?? '');
+    if (running) bar.setDeep('running', t('Deep analysis running: {stage}', { stage: stageText(deepProgress) }));
+    else if (deepProgress?.state === 'done' && S.analysis !== 'deep') bar.setDeep('pending', t('Deep analysis ready: “Switch now” in the note, or open the song again'));
     else if (S.analysis === 'deep' || S.analysis === 'curated') bar.setDeep('ready', layer);
-    else if (deepProgress?.state === 'error') bar.setDeep('error', `Deep analysis failed: ${stageText(deepProgress)}`);
-    else bar.setDeep('none', `${layer}${desktop && parseKey(S.id).source !== 'curated' ? ' · Deep analysis: open the panel to run it' : ''}`);
+    else if (deepProgress?.state === 'error') bar.setDeep('error', t('Deep analysis failed: {stage}', { stage: stageText(deepProgress) }));
+    else bar.setDeep('none', `${layer}${desktop && parseKey(S.id).source !== 'curated' ? ` · ${t('Deep analysis: open the panel to run it')}` : ''}`);
     syncPrompt(running);
   };
   // the large "Analyse now" card (a song with no deep analysis yet) and the "full power" badge (in use)
@@ -399,6 +401,22 @@ async function main() {
     else if (action === 'volumeUp') playback.setVolume(playback.volume + 0.1);
     else if (action === 'volumeDown') playback.setVolume(playback.volume - 0.1);
     else if (action === 'mode') playback.cycleMode();
+  });
+  // the interface's language (i18n.js): every part that shows text draws itself again; the desktop app's
+  // menu too
+  desktop?.app.setLang(getLang());
+  onLang((lang) => {
+    bar.labels();
+    hud.labels();
+    mixer.labels();
+    mixer.build(S.player, false);
+    switcher.render();
+    switcher.library.render();
+    queueDrawer.set(playback.queue);
+    if (deepPanel && !deepPanel.box.hidden) deepPanel.render();
+    makeTune();
+    syncBar();
+    desktop?.app.setLang(lang);
   });
   const autoHide = new AutoHide(() => S.player.playing && !queueDrawer.isOpen && !switcher.library.isOpen && !bar.root.querySelector(':focus-visible'));
   // a stem that is not heard (muted, or another one soloed) is shown as silent: its features read 0,
@@ -471,7 +489,7 @@ async function main() {
     },
     (err) => {
       console.error(err);
-      if (song === S) toast(`Could not analyse this song: ${err.message}`);
+      if (song === S) toast(t('Could not analyse this song: {why}', { why: err.message }));
     },
   );
   watchAnalysis(S);
@@ -508,7 +526,7 @@ async function main() {
     makeTune();
     deepPanel?.refresh();
     syncBar();
-    toast('Deep analysis in use' + (a.missing?.length ? ` (instant layer for: ${a.missing.join(', ')})` : ''));
+    toast(t('Deep analysis in use') + (a.missing?.length ? ` (${t('instant layer for: {stems}', { stems: a.missing.join(', ') })})` : ''));
   }
   if (desktop) {
     desktop.deep.onProgress((p) => {
@@ -518,7 +536,7 @@ async function main() {
       const title = switcher.find(key)?.title ?? p.id;
       if (S.id !== key) {
         // another song (changed away while it ran): a note only; it opens with its deep analysis next time
-        if (p.state === 'done') notice({ title: 'Deep analysis ready', text: `${title} · find it under Analysed in the library` });
+        if (p.state === 'done') notice({ title: t('Deep analysis ready'), text: `${title} · ${t('find it under Analysed in the library')}` });
         return;
       }
       deepProgress = p;
@@ -528,9 +546,9 @@ async function main() {
       if (p.state === 'done') {
         const song = S;
         notice({
-          title: 'Deep analysis ready',
-          text: `${title} · switch the garden to it`,
-          action: { label: 'Switch now', run: () => song === S && useDeep(S).catch((err) => toast(`Could not load the deep analysis: ${err.message}`)) },
+          title: t('Deep analysis ready'),
+          text: `${title} · ${t('switch the garden to it')}`,
+          action: { label: t('Switch now'), run: () => song === S && useDeep(S).catch((err) => toast(t('Could not load the deep analysis: {why}', { why: err.message }))) },
         });
       } else if (p.state === 'error') toast(stageText(p), 8000);
     });
@@ -571,7 +589,7 @@ async function main() {
       },
       (err) => {
         console.error(err);
-        toast(`Could not play that song: ${err.message}`);
+        toast(t('Could not play that song: {why}', { why: tMessage(err.message) }));
         pending.ok = false;
         pending.song = S; // land back on the same song
       },
@@ -592,7 +610,6 @@ async function main() {
     };
     holdCamera(true);
     switcher.setBusy(true);
-    mixer.setBusy(true);
     return true;
   }
   window.addEventListener('popstate', () => switchTo(songFromUrl()));
@@ -613,7 +630,6 @@ async function main() {
     // halfway down: the song title and the stem chips turn to the new song (mutes / solo carry over,
     // the stems load during the rest of the fall); the address changes with the title
     mixer.setPlayer(S.player, { animate: true });
-    mixer.setBusy(false);
     deepPanel?.refresh();
     switcher.setCurrent(S.id, {
       animate: true,
@@ -757,7 +773,7 @@ async function main() {
   if (desktop) {
     desktop.library.onChanged(async ({ added, skipped }) => {
       await switcher.refresh();
-      if (skipped.length) toast(skipped.map((x) => `${x.path.split(/[\\/]/).pop()}: ${x.reason}`).join('\n'), 8000);
+      if (skipped.length) toast(skipped.map((x) => `${x.path.split(/[\\/]/).pop()}: ${tMessage(x.reason)}`).join('\n'), 8000);
       if (added.length) {
         switcher.showSource('local');
         switchTo(`local:${added[0].id}`); // play the (first) imported song

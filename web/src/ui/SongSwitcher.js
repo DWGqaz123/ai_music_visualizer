@@ -5,6 +5,7 @@
 // the first load (reveal).
 
 import { Library } from './Library.js';
+import { t } from '../i18n.js';
 import { esc, vinyl } from './songList.js';
 
 const OUT_MS = 420; // the old face's turn away (carousel-out, 0.45 s)
@@ -72,7 +73,7 @@ export class SongSwitcher {
   render(animate = false) {
     const cur = this.find(this.current) ?? UNKNOWN;
     this.root.innerHTML = `
-      <button class="sw-pill" aria-haspopup="dialog" aria-label="Songs">
+      <button class="sw-pill" aria-haspopup="dialog" aria-label="${t('Songs')}">
         <span class="sw-face">${vinyl(cur, true)}
         <span class="sw-now"><span class="sw-title">${esc(cur.title)}</span><span class="sw-artist">${esc(cur.artist)}</span></span></span>
         <svg class="sw-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>

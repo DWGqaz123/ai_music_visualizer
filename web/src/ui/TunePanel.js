@@ -5,6 +5,8 @@
 // default; the value marks it and "Auto" resets every slider to it. Values are remembered per
 // `storageKey` in this browser (best effort: the page works without storage).
 
+import { t } from '../i18n.js';
+
 function load(key) {
   try {
     return JSON.parse(localStorage.getItem(key)) ?? {};
@@ -32,19 +34,19 @@ export class TunePanel {
     const box = document.createElement('div');
     box.className = 'tune';
     box.hidden = !open;
-    box.innerHTML = `<div class="tune-head"><span>${title}</span><button class="tune-reset">Auto</button></div>`;
+    box.innerHTML = `<div class="tune-head"><span>${t(title)}</span><button class="tune-reset">${t('Auto')}</button></div>`;
     this.rows = [];
     for (const s of items) {
       if (s.section) {
         const h = document.createElement('div');
         h.className = 'tune-section';
-        h.textContent = s.section;
+        h.textContent = t(s.section);
         box.appendChild(h);
         continue;
       }
       const row = document.createElement('label');
       row.className = 'tune-row';
-      row.innerHTML = `<span class="tune-label">${s.label}</span>
+      row.innerHTML = `<span class="tune-label">${t(s.label)}</span>
         <input type="range" min="${s.min}" max="${s.max}" step="${s.step}">
         <span class="tune-val"></span>`;
       const input = row.querySelector('input');
@@ -84,7 +86,7 @@ export class TunePanel {
     const r = this.rows.find((x) => x.s === s);
     r.input.value = v;
     const auto = s.auto ?? s.value;
-    r.val.textContent = v.toFixed(2) + (Math.abs(v - auto) < 1e-9 ? ' auto' : '');
+    r.val.textContent = v.toFixed(2) + (Math.abs(v - auto) < 1e-9 ? ` ${t('auto')}` : '');
     this.values[s.key] = v;
     s.onInput(v);
     save(this.storageKey, this.values);

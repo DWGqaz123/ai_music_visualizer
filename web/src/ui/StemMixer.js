@@ -11,23 +11,33 @@
 // stems: { id: { label, color: css colour } } for display; unknown ids show their id in grey; a player's
 // own `stemLabels` (a duet: "Female vocals → vocal ring") replace the label.
 
+import { t } from '../i18n.js';
+
 const DOUBLE_MS = 250;
 
 export class StemMixer {
-  constructor(container, stems) {
+  // onError(message): a stem could not be loaded (the change is taken back)
+  constructor(container, stems, { onError = () => {} } = {}) {
     this.stems = stems;
+    this.onError = onError;
     this.muted = new Set(); // stem ids the listener wants muted (kept across songs)
     this.solo = null; // the soloed stem id (kept across songs)
     this.root = document.createElement('div');
     this.root.className = 'mixer';
     this.root.setAttribute('role', 'group');
-    this.root.setAttribute('aria-label', 'Stems: click to mute, double-click to solo');
-    this.root.innerHTML = '<span class="mixer-head">Stems</span><div class="mixer-stage"></div>';
+    this.root.innerHTML = '<span class="mixer-head"></span><div class="mixer-stage"></div>';
+    this.labels();
     this.stage = this.root.querySelector('.mixer-stage');
     container.appendChild(this.root);
     this.player = null;
     this.loading = 0;
     this.loadingIds = new Map(); // id -> changes of that chip still loading
+  }
+
+  // the strip's own name, in the interface's language (the chips: build())
+  labels() {
+    this.root.setAttribute('aria-label', t('Stems: click to mute, double-click to solo'));
+    this.root.querySelector('.mixer-head').textContent = t('Stems');
   }
 
   // apply the carried-over mutes / solo to the next song's player (before it plays)
@@ -72,10 +82,10 @@ export class StemMixer {
       .map((id, i) => {
         const base = this.stems[id] ?? { label: id, color: '#888' };
         const s = player.stemLabels?.[id] ? { ...base, label: player.stemLabels[id] } : base;
-        return `<button class="mixer-chip" data-id="${id}" style="--c:${s.color};--i:${i}" aria-pressed="false" title="Click: mute · Double-click: solo">
-          <i class="mixer-dot"></i><span>${s.label}</span><b class="mixer-solo">Solo</b></button>`;
+        return `<button class="mixer-chip" data-id="${id}" style="--c:${s.color};--i:${i}" aria-pressed="false" title="${t('Click: mute · Double-click: solo')}">
+          <i class="mixer-dot"></i><span>${t(s.label)}</span><b class="mixer-solo">${t('Solo')}</b></button>`;
       })
-      .join('')}<button class="mixer-reset" style="--i:${ids.length}" hidden>Unmute all</button><button class="mixer-reset mixer-muteall" style="--i:${ids.length}" hidden>Mute all</button>`;
+      .join('')}<button class="mixer-reset" style="--i:${ids.length}" hidden>${t('Unmute all')}</button><button class="mixer-reset mixer-muteall" style="--i:${ids.length}" hidden>${t('Mute all')}</button>`;
     for (const chip of face.querySelectorAll('.mixer-chip')) {
       let timer = null;
       chip.addEventListener('click', () => {
@@ -97,11 +107,6 @@ export class StemMixer {
     this.face = face;
     this.root.hidden = ids.length === 0; // a song without stems (an imported file) has no strip
     this.sync();
-  }
-
-  // while the song changes the chips belong to no player
-  setBusy(on) {
-    this.root.classList.toggle('busy', on);
   }
 
   toggleMute(id) {
@@ -151,7 +156,17 @@ export class StemMixer {
     this.sync();
     player
       .setStems(changes)
-      .catch((err) => console.error('stems:', err))
+      .catch((err) => {
+        // not loaded: the player took the change back; the strip shows what is heard again
+        console.error('stems:', err);
+        if (player !== this.player) return;
+        for (const id of Object.keys(changes)) {
+          if (player.state[id]?.mute) this.muted.add(id);
+          else this.muted.delete(id);
+        }
+        this.solo = player.stemIds.find((id) => player.state[id].solo) ?? null;
+        this.onError(t('A stem could not be loaded; nothing changed. Try again.'));
+      })
       .finally(() => {
         if (player !== this.player) return; // the song changed meanwhile
         if (chipId) this.loadingIds.set(chipId, this.loadingIds.get(chipId) - 1);

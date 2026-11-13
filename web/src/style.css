@@ -972,10 +972,6 @@ body.idle * {
   animation-delay: calc(var(--i, 0) * 35ms);
 }
 
-.mixer.busy .mixer-face {
-  pointer-events: none;
-}
-
 .mixer-head {
   margin-right: 2px;
   line-height: 28px;
@@ -1846,3 +1842,27 @@ body.idle .deep-badge {
   pointer-events: none;
 }
 
+
+/* ---------- language (i18n.js): the player's EN / 中 button; a NetEase song's Chinese title ---------- */
+.pb-lang {
+  font: 600 13px ui-sans-serif, system-ui, -apple-system, 'PingFang SC', sans-serif;
+}
+
+.pb-menu-lang {
+  width: 16px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.sw-trans {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* the "Analyse now" card is under the Deep / brightness panels' place: not shown while one is open */
+body:has(.tune:not([hidden])) .deep-prompt {
+  display: none;
+}

@@ -816,3 +816,26 @@ Not now for the session; the stage and Cancel while it runs; gone when done) and
 with an imported made-up tone and a throwaway profile (no key): the card, Set up, Not now, the badge; "Analyse now"
 with a key and the running state need a real MVSEP run, not done here. Tests: web 90.
 
+### Interface language: English / Chinese (2026-11-13)
+
+**Student asked** for a switch between an English and a Chinese interface, and whether NetEase's language could
+switch with it. **AI (Claude Code)** checked what NetEase offers (no language setting; titles, artists, playlists
+and lyrics in their original language; Chinese translated titles `tns` and lyrics `tlyric` only; a Chinese-only
+login page; Chinese server messages) and did what is possible: i18n.js with t() (the English text as its key) and
+a Chinese table of about 220 entries, an EN / 中 button in the player (remembered), every part redrawn on a switch,
+the desktop menu following, the main process's known messages put into Chinese, the liked playlist named by its
+meaning, NetEase's Chinese title under a foreign song's title in Chinese. A test checks that every text has its
+Chinese with the same placeholders. While checking in the app, AI found and fixed an older bug: with a long audio
+output latency (0.17 s here) a song that played out was never seen as ended (no next song); now judged by the
+buffer, with a regression test. Also: the "Analyse now" card no longer shows through an open side panel. Tests:
+web 95, desktop 35; in-app checks passed.
+
+### Stem mute sometimes not working (2026-11-13)
+
+**Student reported** that muting / unmuting stems sometimes failed. **AI (Claude Code)** tested the strip in the app
+(each step comparing the strip, the player's state and the running sources; first catching its own check reading
+too early, before the strip's 250 ms double-click wait) and found two causes: a stem that failed to load once kept
+failing for the song, silently (the strip showed it muted while nothing changed); and clicks during a song change
+were dropped. Fixed: a failed load is retried, the change taken back with a note; clicks during a change apply and
+carry over. Tests: web 96 (a retry test that fails without the fix); in-app strip check 14/14, player 13/13.
+

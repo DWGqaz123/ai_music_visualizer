@@ -17,7 +17,7 @@ const COOKIE = 'MUSIC_U=secret-session; __csrf=abc';
 // cookies as they may come in (Set-Cookie strings with their attributes, as some clients pass them on)
 const RAW_COOKIE = 'MUSIC_U=secret-session; Max-Age=1296000; Expires=Wed, 26 Nov 2036 00:00:00 GMT; Path=/;;__csrf=abc; Max-Age=1296010; Path=/;';
 const SONGS = {
-  1: { id: 1, name: 'Free Song', ar: [{ name: 'A' }, { name: 'B' }], al: { name: 'Alb' }, dt: 200000, fee: 8, privilege: { st: 0, pl: 320000 } },
+  1: { id: 1, name: 'Free Song', tns: ['自由之歌'], ar: [{ name: 'A' }, { name: 'B' }], al: { name: 'Alb' }, dt: 200000, fee: 8, privilege: { st: 0, pl: 320000 } }, // (a made-up Chinese title)
   2: { id: 2, name: 'VIP Song', ar: [{ name: 'C' }], al: { name: 'X' }, dt: 180000, fee: 1, privilege: { st: 0, pl: 0 } },
   3: { id: 3, name: 'Gone', ar: [], al: {}, dt: 100000, fee: 0, privilege: { st: -200, pl: 0 } },
   4: { id: 4, name: 'Preview', ar: [], al: {}, dt: 100000, fee: 1, privilege: { st: 0, pl: 0 } },
@@ -80,6 +80,7 @@ test('search without logging in: songs with their artists, album, length and a h
   const songs = await src.list({ query: 'song' });
   assert.deepEqual(songs.map((s) => [s.id, s.title, s.artist, s.duration, s.note]), [['1', 'Free Song', 'A / B', 200, null], ['2', 'VIP Song', 'C', 180, 'VIP']]);
   assert.equal(api.calls.at(-1).params.cookie, undefined);
+  assert.deepEqual(songs.map((s) => s.translated), ['自由之歌', null]); // NetEase's own Chinese title, when it has one
   assert.equal((await src.list({ query: 'gone' }))[0].note, null); // without a login NetEase marks most songs unavailable: no hint
   assert.deepEqual(await src.list(), []); // nothing opened yet
   await done();

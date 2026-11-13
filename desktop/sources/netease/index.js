@@ -62,6 +62,8 @@ function song(s, privilege = s.privilege, loggedIn = true) {
     duration: (s.dt ?? s.duration) ? (s.dt ?? s.duration) / 1000 : null,
     cover: s.al?.picUrl ?? null,
     note: noteOf(s.fee, privilege, loggedIn),
+    // NetEase's own Chinese title of a foreign song (shown with the title when the page is in Chinese)
+    translated: s.tns?.[0] ?? s.transNames?.[0] ?? null,
   };
 }
 

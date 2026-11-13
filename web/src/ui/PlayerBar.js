@@ -5,7 +5,7 @@
 //           bar (the song's loudness, player/energy.js: played part bright; hover shows the time there,
 //           click or drag to seek) between the time and the length
 //   right   volume (the speaker mutes / unmutes), lyrics, stems strip, deep analysis state, queue, full
-//           screen, and a chevron that hides the player (with the stem strip) until the small "Player"
+//           screen, the interface language (EN / 中), and a chevron that hides the player (with the stem strip) until the small "Player"
 //           tab at the bottom brings it back (remembered in this browser). Narrower than 900 px: volume,
 //           queue and the chevron only, the others in a "More" menu.
 // Keyboard (as before): space play / pause, left / right -/+5 s, H HUD, R reset view, L lyrics, 1..9
@@ -14,6 +14,7 @@
 // Icons are inline SVG (24 x 24 viewBox, currentColor).
 
 import { energyProfile, channelsOf } from '../player/energy.js';
+import { getLang, t } from '../i18n.js';
 import { esc, vinyl } from './songList.js';
 
 const BINS = 600; // energy columns computed per song (drawn at the bar's width)
@@ -40,6 +41,17 @@ export const ICON = {
   more: path('M5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z'),
 };
 const MODE_LABEL = { loop: 'List loop', one: 'Repeat one', shuffle: 'Shuffle' };
+// the buttons' names (title and aria-label), drawn again when the language changes (labels())
+const LABELS = {
+  previous: ['Previous', ' ({mod}←)'],
+  next: ['Next', ' ({mod}→)'],
+  lyrics: ['Lyrics', ' (L)'],
+  stems: ['Stems', ''],
+  queue: ['Queue', ''],
+  fullscreen: ['Full screen', ''],
+  more: ['More', ''],
+  collapse: ['Hide the player', ''],
+};
 
 export const fmt = (s) => {
   const t = Math.max(0, Math.floor(s || 0));
@@ -58,39 +70,38 @@ export class PlayerBar {
     this.root.className = 'player';
     this.root.innerHTML = `
       <div class="pb-left">
-        <button class="pb-song" title="Open the library"><span class="pb-cover"></span><span class="pb-text"><span class="pb-title"></span><span class="pb-artist"></span></span></button>
+        <button class="pb-song"><span class="pb-cover"></span><span class="pb-text"><span class="pb-title"></span><span class="pb-artist"></span></span></button>
       </div>
       <div class="pb-centre">
         <div class="pb-buttons">
           <button class="pb-btn pb-mode" data-act="mode"></button>
-          <button class="pb-btn" data-act="previous" title="Previous (${mod}←)" aria-label="Previous">${ICON.prev}</button>
-          <button class="pb-btn pb-play" data-act="play" aria-label="Play">${ICON.play}</button>
-          <button class="pb-btn" data-act="next" title="Next (${mod}→)" aria-label="Next">${ICON.next}</button>
+          <button class="pb-btn" data-act="previous">${ICON.prev}</button>
+          <button class="pb-btn pb-play" data-act="play">${ICON.play}</button>
+          <button class="pb-btn" data-act="next">${ICON.next}</button>
           <span class="pb-btn-spacer"></span>
         </div>
         <div class="pb-progress">
           <span class="pb-time">0:00</span>
-          <div class="pb-energy" role="slider" aria-label="Seek" tabindex="0"><canvas></canvas><span class="pb-tip" hidden></span></div>
+          <div class="pb-energy" role="slider" tabindex="0"><canvas></canvas><span class="pb-tip" hidden></span></div>
           <span class="pb-dur">0:00</span>
         </div>
       </div>
       <div class="pb-right">
-        <div class="pb-volume"><button class="pb-btn" data-act="mute" aria-label="Mute">${ICON.volume}</button><input class="pb-vol" type="range" min="0" max="1" step="0.01" aria-label="Volume"></div>
-        <button class="pb-btn pb-opt" data-act="lyrics" title="Lyrics (L)" aria-label="Lyrics">${ICON.lyrics}</button>
-        <button class="pb-btn pb-opt" data-act="stems" title="Stems" aria-label="Stems">${ICON.stems}</button>
-        <button class="pb-btn pb-opt pb-deep" data-act="deep" aria-label="Deep analysis">${ICON.deep}<i></i></button>
-        <button class="pb-btn" data-act="queue" title="Queue" aria-label="Queue">${ICON.queue}</button>
-        <button class="pb-btn pb-opt" data-act="fullscreen" title="Full screen" aria-label="Full screen">${ICON.full}</button>
-        <button class="pb-btn pb-more" data-act="more" title="More" aria-label="More" aria-haspopup="menu">${ICON.more}</button>
+        <div class="pb-volume"><button class="pb-btn" data-act="mute">${ICON.volume}</button><input class="pb-vol" type="range" min="0" max="1" step="0.01"></div>
+        <button class="pb-btn pb-opt" data-act="lyrics">${ICON.lyrics}</button>
+        <button class="pb-btn pb-opt" data-act="stems">${ICON.stems}</button>
+        <button class="pb-btn pb-opt pb-deep" data-act="deep">${ICON.deep}<i></i></button>
+        <button class="pb-btn" data-act="queue">${ICON.queue}</button>
+        <button class="pb-btn pb-opt" data-act="fullscreen">${ICON.full}</button>
+        <button class="pb-btn pb-opt pb-lang" data-act="lang"></button>
+        <button class="pb-btn pb-more" data-act="more" aria-haspopup="menu">${ICON.more}</button>
         <div class="pb-menu" role="menu" hidden></div>
-        <button class="pb-btn" data-act="collapse" title="Hide the player" aria-label="Hide the player">${ICON.down}</button>
+        <button class="pb-btn" data-act="collapse">${ICON.down}</button>
       </div>`;
     container.appendChild(this.root);
     // the tab that brings a hidden player back
     this.handle = document.createElement('button');
     this.handle.className = 'pb-handle';
-    this.handle.title = 'Show the player';
-    this.handle.innerHTML = `${ICON.up}<span>Player</span>`;
     this.handle.addEventListener('click', (e) => {
       e.stopPropagation();
       this.collapse(false);
@@ -115,10 +126,30 @@ export class PlayerBar {
     this.seekBar();
     this.keys(keys);
     this.state = { lyrics: true, stems: true, mode: 'loop' };
-    this.setMode('loop');
+    this.labels();
     this.collapse(load(COLLAPSED), false);
     this.resize = new ResizeObserver(() => this.layoutCanvas());
     this.resize.observe(this.el.energy);
+  }
+
+  // the names on the buttons, in the current language (also the play / mode / volume ones: sync() & co.)
+  labels() {
+    for (const [act, [name, key]] of Object.entries(LABELS)) {
+      const b = this.root.querySelector(`[data-act="${act}"]`);
+      b.title = t(name) + key.replace('{mod}', mod);
+      b.setAttribute('aria-label', t(name));
+    }
+    this.el.energy.setAttribute('aria-label', t('Seek'));
+    this.el.vol.setAttribute('aria-label', t('Volume'));
+    this.el.song.title = this.songTitle || t('Open the library');
+    const lang = this.root.querySelector('.pb-lang');
+    lang.textContent = getLang() === 'zh' ? 'EN' : '中';
+    lang.title = getLang() === 'zh' ? 'Switch to English' : '切换到中文';
+    this.handle.title = t('Show the player');
+    this.handle.innerHTML = `${ICON.up}<span>${t('Player')}</span>`;
+    this.setMode(this.state.mode);
+    if (this.player) this.sync();
+    if (this.volume) this.setVolume(...this.volume);
   }
 
   // hide the player and the stem strip (on) or bring them back
@@ -140,8 +171,8 @@ export class PlayerBar {
   menu(open) {
     this.el.menu.hidden = !open;
     if (!open) return;
-    const items = [['lyrics', 'Lyrics', this.state.lyrics], ['stems', 'Stems', this.state.stems], ['deep', this.el.deep.title || 'Deep analysis'], ['fullscreen', 'Full screen']];
-    this.el.menu.innerHTML = items.map(([act, label, on]) => `<button role="menuitem" data-m="${act}">${ICON[act === 'fullscreen' ? 'full' : act]}<span>${esc(label)}${on === undefined ? '' : on ? ' · on' : ' · off'}</span></button>`).join('');
+    const items = [['lyrics', t('Lyrics'), this.state.lyrics], ['stems', t('Stems'), this.state.stems], ['deep', this.el.deep.title || t('Deep analysis')], ['fullscreen', t('Full screen')], ['lang', getLang() === 'zh' ? 'English' : '中文']];
+    this.el.menu.innerHTML = items.map(([act, label, on]) => `<button role="menuitem" data-m="${act}">${act === 'lang' ? '<span class="pb-menu-lang">文A</span>' : ICON[act === 'fullscreen' ? 'full' : act]}<span>${esc(label)}${on === undefined ? '' : on ? ` · ${t('on')}` : ` · ${t('off')}`}</span></button>`).join('');
     for (const b of this.el.menu.querySelectorAll('[data-m]')) {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -196,14 +227,15 @@ export class PlayerBar {
     this.el.cover.innerHTML = song.cover ? `<img src="${esc(song.cover)}?param=96y96" alt="">` : vinyl(song, true);
     this.el.title.textContent = song.title;
     this.el.artist.textContent = song.artist ?? '';
-    this.el.song.title = [song.title, song.artist, song.album].filter(Boolean).join(' — ');
+    this.songTitle = [song.title, song.artist, song.album].filter(Boolean).join(' — ');
+    this.el.song.title = this.songTitle || t('Open the library');
   }
 
   setMode(mode) {
     this.state.mode = mode;
     this.el.mode.innerHTML = ICON[mode];
-    this.el.mode.title = `${MODE_LABEL[mode]} (click to change)`;
-    this.el.mode.setAttribute('aria-label', `Play mode: ${MODE_LABEL[mode]}`);
+    this.el.mode.title = t('{mode} (click to change)', { mode: t(MODE_LABEL[mode]) });
+    this.el.mode.setAttribute('aria-label', t('Play mode: {mode}', { mode: t(MODE_LABEL[mode]) }));
     this.el.mode.classList.toggle('is-on', mode !== 'loop');
   }
 
@@ -211,7 +243,9 @@ export class PlayerBar {
     if (document.activeElement !== this.el.vol) this.el.vol.value = String(v);
     this.el.vol.style.setProperty('--v', muted ? 0 : v);
     this.el.mute.innerHTML = muted || v === 0 ? ICON.muted : ICON.volume;
-    this.el.mute.title = muted ? 'Unmute' : 'Mute';
+    this.el.mute.title = muted ? t('Unmute') : t('Mute');
+    this.el.mute.setAttribute('aria-label', this.el.mute.title);
+    this.volume = [v, muted];
   }
 
   setToggle(what, on, available = true) {
@@ -236,8 +270,8 @@ export class PlayerBar {
   sync() {
     const playing = this.player.playing;
     this.el.play.innerHTML = playing ? ICON.pause : ICON.play;
-    this.el.play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
-    this.el.play.title = `${playing ? 'Pause' : 'Play'} (Space)`;
+    this.el.play.setAttribute('aria-label', playing ? t('Pause') : t('Play'));
+    this.el.play.title = `${playing ? t('Pause') : t('Play')} (Space)`;
   }
 
   // ---- progress ----

@@ -4,6 +4,7 @@
 
 import { esc, vinyl } from './songList.js';
 import { fmt } from './PlayerBar.js';
+import { t } from '../i18n.js';
 
 const MODE = { loop: 'List loop', one: 'Repeat one', shuffle: 'Shuffle' };
 
@@ -13,7 +14,7 @@ export class QueueDrawer {
     this.on = on;
     this.root = document.createElement('aside');
     this.root.className = 'queue';
-    this.root.setAttribute('aria-label', 'Queue');
+    this.root.setAttribute('aria-label', t('Queue'));
     container.appendChild(this.root);
     this.root.addEventListener('click', (e) => e.stopPropagation());
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -43,17 +44,17 @@ export class QueueDrawer {
     const items = s?.items ?? [];
     const scroll = this.root.querySelector('.q-body')?.scrollTop ?? 0;
     this.root.innerHTML = `
-      <div class="q-head"><span class="q-title">Queue</span><span class="q-meta">${items.length} songs · ${MODE[s?.mode ?? 'loop']}</span><button class="lib-btn q-close" title="Close (Esc)">×</button></div>
+      <div class="q-head"><span class="q-title">${t('Queue')}</span><span class="q-meta">${t('{n} songs', { n: items.length })} · ${t(MODE[s?.mode ?? 'loop'])}</span><button class="lib-btn q-close" title="${t('Close (Esc)')}">×</button></div>
       <div class="q-body">${items.length ? items.map((x, i) => `
         <div class="q-item${i === s.index ? ' is-current' : ''}" draggable="true" data-i="${i}">
-          <button class="q-main" data-act="play" title="Play">
+          <button class="q-main" data-act="play" title="${t('Play')}">
             ${x.cover ? `<img class="sw-cover" src="${esc(x.cover)}?param=88y88" alt="" loading="lazy">` : vinyl(x, i === s.index)}
             <span class="sw-info"><span class="sw-title">${esc(x.title)}</span><span class="sw-meta">${esc(x.artist ?? '')}${x.duration ? ` · ${fmt(x.duration)}` : ''}</span></span>
           </button>
           <span class="q-acts">
-            ${i === s.index ? '<span class="sw-eq" aria-label="Now playing"><i></i><i></i><i></i></span>' : '<button class="q-act" data-act="next" title="Play next">⤒</button><button class="q-act" data-act="remove" title="Remove from the queue">×</button>'}
+            ${i === s.index ? `<span class="sw-eq" aria-label="${t('Now playing')}"><i></i><i></i><i></i></span>` : `<button class="q-act" data-act="next" title="${t('Play next')}">⤒</button><button class="q-act" data-act="remove" title="${t('Remove from the queue')}">×</button>`}
           </span>
-        </div>`).join('') : '<div class="sw-empty">The queue is empty. Choose a song in the library: its list becomes the queue.</div>'}</div>`;
+        </div>`).join('') : `<div class="sw-empty">${t('The queue is empty. Choose a song in the library: its list becomes the queue.')}</div>`}</div>`;
     this.root.querySelector('.q-body').scrollTop = scroll;
     this.root.querySelector('.q-close').addEventListener('click', () => this.on.close());
     for (const row of this.root.querySelectorAll('.q-item')) {

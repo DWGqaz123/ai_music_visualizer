@@ -10,6 +10,7 @@
 // The garden does the song changes: change(key, { play, done(ok) }) returns false while one is running.
 
 import { setVolume } from '../audio/SongPlayer.js';
+import { t } from '../i18n.js';
 import { prefetchAudio } from '../sources/index.js';
 import * as Q from './queue.js';
 import { fromSaved, toSaved } from './persist.js';
@@ -67,12 +68,12 @@ export class Playback {
 
   playNext(song) {
     this.set(Q.playNext(this.queue, song));
-    this.garden.toast(`Plays next: ${song.title ?? song.key}`);
+    this.garden.toast(t('Plays next: {title}', { title: song.title }));
   }
 
   add(song) {
     this.set(Q.add(this.queue, song));
-    this.garden.toast(`Added to the queue: ${song.title ?? song.key}`);
+    this.garden.toast(t('Added to the queue: {title}', { title: song.title }));
   }
 
   next({ auto = false } = {}) {
@@ -130,7 +131,7 @@ export class Playback {
         }
         const f = Q.failed(this.queue);
         this.set(f.state);
-        if (f.stop) this.garden.toast(`Stopped: ${Q.MAX_FAILS} songs in a row could not be played`, 6000);
+        if (f.stop) this.garden.toast(t('Stopped: {n} songs in a row could not be played', { n: Q.MAX_FAILS }), 6000);
         else this.next({ auto: true });
       },
     });

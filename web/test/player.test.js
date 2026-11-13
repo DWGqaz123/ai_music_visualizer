@@ -172,6 +172,56 @@ describe('volume', () => {
   });
 });
 
+describe('the end of a song', () => {
+  it('is noticed with a long output latency too (0.17 s, e.g. Bluetooth): "ended" when the buffer has played out', async () => {
+    const sources = [];
+    const gain = () => ({ gain: { value: 0, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {}, disconnect() {} });
+    const ctx = {
+      currentTime: 0, outputLatency: 0.17, state: 'running', destination: {},
+      createGain: gain,
+      createBufferSource: () => {
+        const src = { connect() {}, disconnect() {}, start() {}, stop() {} };
+        sources.push(src);
+        return src;
+      },
+    };
+    const player = new SongPlayer(ctx, { mix: { duration: 10 }, stems: {} });
+    const events = [];
+    player.on((type) => events.push(type));
+    await player.play();
+    ctx.currentTime = player.startCtxTime + 10; // the buffer has played out (0.17 s of it still on its way out)
+    sources.at(-1).onended();
+    expect(events).toEqual(['play', 'ended']);
+    expect(player.playing).toBe(false);
+  });
+});
+
+describe('stems', () => {
+  it('a stem that fails to load: the change is taken back, and the next try loads it again', async () => {
+    const gain = () => ({ gain: { value: 0, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {}, disconnect() {} });
+    let fail = true; // the bass stem fails the first time (a network or cache hiccup)
+    const ctx = {
+      currentTime: 0, outputLatency: 0, state: 'running', destination: {}, createGain: gain,
+      decodeAudioData: async (b) => {
+        if (b.name === 'b.m4a' && fail) {
+          fail = false;
+          throw new Error('decode failed');
+        }
+        return { duration: 10, name: b.name };
+      },
+    };
+    const bytes = async (url) => ({ name: url });
+    const player = new SongPlayer(ctx, { mix: { duration: 10 }, stems: { vocals: 'v.m4a', bass: 'b.m4a' }, bytes });
+    await expect(player.setStems({ vocals: { mute: true } })).rejects.toThrow('decode failed');
+    expect(player.state.vocals.mute).toBe(false); // taken back: still the mix
+    expect(player.audible('vocals')).toBe(true);
+    await player.setStems({ vocals: { mute: true } }); // tried again: loads now
+    expect(player.state.vocals.mute).toBe(true);
+    expect(player.audible('vocals')).toBe(false);
+    expect(player.audible('bass')).toBe(true);
+  });
+});
+
 describe('energy bar', () => {
   it('loud parts tall, quiet parts low, silence at the bottom', () => {
     const n = 48000;
