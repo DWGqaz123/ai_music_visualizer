@@ -69,6 +69,19 @@ export function runDeepPy(analysisDir, args, { onLine, signal } = {}) {
   });
 }
 
+// a 16-bit FLAC copy of a WAV (ffmpeg), for an upload: a float WAV of a whole song can be over MVSEP's
+// size limit ("File is too large")
+export function wavToFlac(src, dest, { signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('ffmpeg', ['-loglevel', 'error', '-y', '-i', src, '-c:a', 'flac', '-sample_fmt', 's16', dest]);
+    signal?.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
+    let err = '';
+    child.stderr.on('data', (c) => (err = (err + c).slice(-500)));
+    child.on('error', (e) => reject(new Error(e.code === 'ENOENT' ? 'The analysis needs `ffmpeg` on this computer' : e.message)));
+    child.on('close', (code) => (code === 0 ? resolve(dest) : reject(new Error(`ffmpeg could not convert ${path.basename(src)}: ${err.trim()}`))));
+  });
+}
+
 async function dirSize(dir) {
   let total = 0;
   for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
@@ -115,8 +128,8 @@ export class DeepPipeline {
   // dataDir: features cache root; workRoot: temporary folder; analysisDir: analysis/ (deep.py, uv env);
   // client(token) -> MvsepClient; runPy(args, opts) -> deep.py runner (replaced in tests)
   // stemStores: source -> folder of its kept stems (default: inside the features cache)
-  constructor({ dataDir, workRoot, analysisDir, settings, client, runPy = (args, o) => runDeepPy(analysisDir, args, o), onProgress = () => {}, stemStores = {} }) {
-    Object.assign(this, { dataDir, workRoot, analysisDir, settings, client, runPy, onProgress, stemStores });
+  constructor({ dataDir, workRoot, analysisDir, settings, client, runPy = (args, o) => runDeepPy(analysisDir, args, o), onProgress = () => {}, stemStores = {}, toFlac = wavToFlac }) {
+    Object.assign(this, { dataDir, workRoot, analysisDir, settings, client, runPy, onProgress, stemStores, toFlac });
     this.cacheDir = path.join(dataDir, 'features');
     this.tiers = JSON.parse(readFileSync(path.join(analysisDir, '..', 'config', 'default-song.json'), 'utf8')).deep.tiers;
     this.queue = []; // { key, ... } waiting
@@ -335,10 +348,19 @@ export class DeepPipeline {
   // whole or in parts; writes mvsep.done and returns its timing
   async runJob(j, { song, mvsep, client, signal, slots, set }) {
     const out = path.join(mvsep, j.name);
-    const input = j.input === 'original' ? path.join(song, 'original.flac') : await this.stemFile(mvsep, j.input);
-    const t = j.parts
-      ? await this.runParts(j, input, { mvsep, client, signal, slots, set })
-      : await this.separate({ input, out, tag: j.name, sepType: j.sepType, opts: j.opts }, { client, signal, slots, onStage: set });
+    let t;
+    try {
+      let input = j.input === 'original' ? path.join(song, 'original.flac') : await this.stemFile(mvsep, j.input);
+      if (j.parts) t = await this.runParts(j, input, { mvsep, client, signal, slots, set });
+      else {
+        // uploaded whole: never a WAV (an earlier run's joined stems were float WAVs, too large)
+        if (/\.wav$/i.test(input)) input = await this.toFlac(input, path.join(mvsep, `${j.name}.upload.flac`), { signal });
+        t = await this.separate({ input, out, tag: j.name, sepType: j.sepType, opts: j.opts }, { client, signal, slots, onStage: set });
+      }
+    } catch (err) {
+      if (err.kind !== 'cancelled' && !err.message.startsWith(`${j.name}: `)) err.message = `${j.name}: ${err.message}`; // which job
+      throw err;
+    }
     await writeFile(path.join(out, 'mvsep.done'), JSON.stringify({ sepType: j.sepType, ...t }));
     return { sepType: j.sepType, ...t };
   }

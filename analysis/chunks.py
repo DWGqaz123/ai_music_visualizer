@@ -13,8 +13,10 @@ jobs side by side, so the app sends the parts at once and joins the results:
            lag   the shift (samples) that best lines the ref up with the input (cross-correlation)
            gain  the least-squares gain of ref vs input, relative to the parts' median, so a part MVSEP
                  scaled differently does not make a step in level
-         The joined stem has the whole song's length. Seams are where a model starts afresh: the
-         overlap keeps each model's first and last seconds out of the result.
+         The joined stem has the whole song's length, written as 16-bit FLAC like the original (a float
+         WAV of a 5-minute song is over 100 MB: too large for MVSEP when a later job uploads it whole).
+         Seams are where a model starts afresh: the overlap keeps each model's first and last seconds
+         out of the result.
 """
 
 import json
@@ -98,7 +100,7 @@ def weights(p: dict, n_parts: int, ov: int) -> np.ndarray:
 
 
 def join(plan_file: Path, parts_root: Path, out: Path, tag: str, ref_stems: list[str]) -> dict:
-    """parts_root/<i>/: the downloaded outputs of part i. Writes out/original._<tag>_mt_0_<stem>.wav"""
+    """parts_root/<i>/: the downloaded outputs of part i. Writes out/original._<tag>_mt_0_<stem>.flac"""
     plan = json.loads(plan_file.read_text())
     sr, frames, ov = plan["sr"], plan["frames"], plan["overlap"]
     parts = plan["parts"]
@@ -144,8 +146,8 @@ def join(plan_file: Path, parts_root: Path, out: Path, tag: str, ref_stems: list
             acc[p["start"]:p["end"]] += y * w[:, None]
             wsum[p["start"]:p["end"]] += w
         acc /= np.maximum(wsum, 1e-6)[:, None]
-        f = out / f"original._{tag}_mt_0_{s}.wav"
-        sf.write(f, acc, sr, subtype="FLOAT")
+        f = out / f"original._{tag}_mt_0_{s}.flac"
+        sf.write(f, np.clip(acc, -1.0, 1.0), sr, subtype="PCM_16")
         written.append(f.name)
     for c in checks:
         c["gain"] = round(c["gain"], 4)

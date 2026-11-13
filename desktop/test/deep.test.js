@@ -81,6 +81,7 @@ const pyCalls = [];
 const splits = []; // the files split into parts
 let plan = null; // what fake detect finds: the further jobs to run
 let nParts = 1; // parts per split job
+let joinExt = 'flac'; // what the fake join writes (an older run: wav)
 const fakePy = async (args) => {
   pyCalls.push(args[0]);
   if (args[0] === 'split') {
@@ -99,7 +100,7 @@ const fakePy = async (args) => {
     const stems = (await readdir(path.join(partsDir, '0'))).filter((f) => /\.(flac|wav)$/.test(f)).map((f) => f.replace(/\.(flac|wav)$/, '').split('_').pop());
     for (let i = 0; i < n; i++) assert.ok(existsSync(path.join(partsDir, String(i))), `part ${i} downloaded`);
     await mkdir(out, { recursive: true });
-    for (const st of stems) await writeFile(path.join(out, `original._${tag}_mt_0_${st}.wav`), `joined ${st}`);
+    for (const st of stems) await writeFile(path.join(out, `original._${tag}_mt_0_${st}.${joinExt}`), `joined ${st}`);
     return { done: true, stems, parts: n, maxLag: 0, checks: [], seconds: 0.1 };
   }
   const [cmd, work, id] = args;
@@ -132,9 +133,11 @@ beforeEach(async () => {
   splits.length = 0;
   plan = null;
   nParts = 1;
+  joinExt = 'flac';
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
+const converted = []; // stand-in for ffmpeg: [src, dest]
 function makePipeline(extra = {}, more = {}) {
   const events = [];
   const p = new DeepPipeline({
@@ -145,6 +148,11 @@ function makePipeline(extra = {}, more = {}) {
     settings,
     client: (token) => new MvsepClient({ token, base: `${base}/api`, pollMs: 5, busyRetryMs: 5, ...extra }),
     runPy: fakePy,
+    toFlac: async (src, dest) => {
+      converted.push([path.basename(src), path.basename(dest)]);
+      await writeFile(dest, 'flac');
+      return dest;
+    },
     onProgress: (e) => events.push(e),
   });
   const finished = (key) => new Promise((resolve) => {
@@ -187,8 +195,8 @@ test('lite tier end to end: jobs in order on the right inputs, stems kept for a 
   assert.equal(mock.creates[0].sepType, 63);
   assert.deepEqual(mock.creates.slice(1).map((c) => c.sepType).sort(), [113, 37]); // (DrumSep splits first)
   assert.equal(splits[0], 'original.flac'); // SW in parts of the original
-  assert.match(splits[1], /_drums\.wav$/); // DrumSep in parts of SW's joined drums
-  assert.match(mock.creates.find((c) => c.sepType === 113).file, /_piano\.wav$/); // Transkun on SW's joined piano (whole)
+  assert.match(splits[1], /_drums\.flac$/); // DrumSep in parts of SW's joined drums
+  assert.match(mock.creates.find((c) => c.sepType === 113).file, /_piano\.flac$/); // Transkun on SW's joined piano (whole)
   assert.deepEqual(mock.creates.find((c) => c.sepType === 37).opts, { add_opt1: '7', add_opt2: '0' });
   const stages = events.flatMap((e) => [e.stage, ...(e.parts ?? []).map((q) => q.stage)]);
   for (const st of ['prepare', 'mvsep', 'detect', 'busy', 'upload', 'queue', 'separate', 'download', 'done', 'features']) assert.ok(stages.includes(st), st);
@@ -434,4 +442,28 @@ test('the analysed songs: current-format analyses only, newest first, with their
   const list = await p.list();
   assert.deepEqual(list.map((x) => [x.source, x.id, x.stems]), [['netease', '77', true], ['local', 'aaa', true]]);
   assert.ok(list[0].at >= list[1].at);
+});
+
+test('a whole upload is never a WAV (a float WAV of a song is too large for MVSEP): converted to FLAC first', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true });
+  joinExt = 'wav'; // joined stems of an earlier version of the app
+  converted.length = 0;
+  const { p, finished } = makePipeline();
+  p.enqueue({ source: 'local', id: 'wv', input: '/x.mp3' });
+  const s = await finished('local-wv');
+  assert.equal(s.state, 'done', s.message);
+  assert.deepEqual(converted, [['original._sw_mt_0_piano.wav', 'transkun.upload.flac']]);
+  assert.equal(mock.creates.find((c) => c.sepType === 113).file, 'transkun.upload.flac');
+});
+
+test('a failed job says which job it was', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true });
+  mock.failJob = 113;
+  const { p, finished } = makePipeline();
+  p.enqueue({ source: 'local', id: 'nm', input: '/x.mp3' });
+  const s = await finished('local-nm');
+  assert.equal(s.state, 'error');
+  assert.match(s.message, /^transkun: /);
 });

@@ -20,13 +20,17 @@ export function libraryApi() {
     async call(name, params = {}) {
       if (!FUNCTIONS.includes(name)) throw new Error(`not a NetEase call used here: ${name}`);
       lib ??= createRequire(import.meta.url)('NeteaseCloudMusicApi');
+      let body;
       try {
-        return (await lib[name]({ ...params, timestamp: Date.now() })).body;
+        body = (await lib[name]({ ...params, timestamp: Date.now() })).body;
       } catch (err) {
         // the library rejects with the response ({ status, body }) on an API error
-        if (err?.body) return err.body;
-        throw new Error(`NetEase is not reachable (${err?.message ?? err})`);
+        if (!err?.body) throw new Error(`NetEase is not reachable (${err?.message ?? err})`);
+        body = err.body;
       }
+      // which call NetEase refused (the library's own "[ERR]" log does not say; never the cookie)
+      if (body?.code && body.code !== 200) console.log(`[netease] ${name}${params.id ? ` ${params.id}` : ''}${params.level ? ` (${params.level})` : ''}: ${body.code}${body.message ? ` ${body.message}` : ''}`);
+      return body;
     },
   };
 }

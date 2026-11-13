@@ -57,11 +57,11 @@ class SplitJoin(unittest.TestCase):
             self.assertEqual([c["lag"] for c in r["checks"]], [0, 0, 0, -100, 0])  # late by 100: moved 100 earlier
             self.assertAlmostEqual(r["checks"][2]["gainRel"], 0.7 / 0.5, places=3)
             for name, y in (("vocals", a), ("other", b)):
-                got, sr = sf.read(d / "joined" / f"original._sw_mt_0_{name}.wav", dtype="float32", always_2d=True)
+                got, sr = sf.read(d / "joined" / f"original._sw_mt_0_{name}.flac", dtype="float32", always_2d=True)
                 self.assertEqual(sr, SR)
                 self.assertEqual(len(got), n)
                 err = np.max(np.abs(got - 0.7 * y))
-                self.assertLess(err, 2e-3, name)  # 24-bit parts; the median scale for every part
+                self.assertLess(err, 2e-3, name)  # 24-bit parts, 16-bit joined; the median scale for every part
 
     def test_stem_names(self):
         self.assertEqual(chunks.stem_of("part-03_bs_roformer_sw_mt_0_vocals.flac"), "vocals")

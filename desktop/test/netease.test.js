@@ -23,10 +23,12 @@ const SONGS = {
   4: { id: 4, name: 'Preview', ar: [], al: {}, dt: 100000, fee: 1, privilege: { st: 0, pl: 0 } },
   5: { id: 5, name: 'Low Tune', ar: [], al: {}, dt: 100000, fee: 8, privilege: { st: 0, pl: 128000 } }, // free at 128k only
   6: { id: 6, name: 'Risky', ar: [], al: {}, dt: 100000, fee: 0, privilege: { st: 0, pl: 320000 } },
+  7: { id: 7, name: 'Sometimes', ar: [], al: {}, dt: 100000, fee: 0, privilege: { st: 0, pl: 320000 } },
 };
 
 let expired = false;
-let risky = false; // NetEase's risk control refuses to say who the account is
+let risky = false;
+let refusals = 0; // song 7: refused this many times, then given // NetEase's risk control refuses to say who the account is
 function fakeApi() {
   const calls = [];
   return {
@@ -45,6 +47,7 @@ function fakeApi() {
           if (id === 4) return { data: [{ id, url: 'https://m.example/4.mp3', type: 'mp3', fee: 1, code: 200, freeTrialInfo: { start: 0, end: 30 } }] };
           if (id === 5) return { data: [params.level === 'standard' ? { id, url: 'https://m.example/5.mp3', type: 'mp3', fee: 8, code: 200, freeTrialInfo: null } : { id, url: null, fee: 8, code: 404 }] };
           if (id === 6) return { code: -460, message: '检测到您的网络环境存在风险，请稍后再试' };
+          if (id === 7) return refusals-- > 0 ? { code: -460, message: '检测到您的网络环境存在风险，请稍后再试' } : { data: [{ id, url: 'https://m.example/7.mp3', type: 'mp3', fee: 0, code: 200, freeTrialInfo: null }] };
           return { data: [{ id, url: null, fee: SONGS[id].fee, code: 404 }] };
         }
         case 'lyric': return { lrc: { lyric: '[00:01.00]la' } };
@@ -65,7 +68,7 @@ async function setup(opts = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'soundscape-netease-test-'));
   const api = fakeApi();
   const fetched = [];
-  const src = new NeteaseSource(dir, { api, safe: safe(opts.encryption ?? true), fetchAudio: async (url) => (fetched.push(url), Buffer.from('ID3 audio bytes')) });
+  const src = new NeteaseSource(dir, { api, safe: safe(opts.encryption ?? true), fetchAudio: async (url) => (fetched.push(url), Buffer.from('ID3 audio bytes')), retryMs: [0, 0] });
   return { dir, api, src, fetched, done: () => rm(dir, { recursive: true, force: true }) };
 }
 
@@ -167,5 +170,24 @@ test('a web login NetEase will not confirm (risk control) is kept, and the accou
   risky = false;
   assert.equal((await src.playlists()).length, 3, 'asked again: the account is known now');
   assert.equal((await src.status()).nickname, 'Listener');
+  await done();
+});
+
+test('a refused play URL (risk control) is asked again later, at the same level; the song is then kept in memory', async () => {
+  const { api, src, fetched, done } = await setup();
+  await src.loginWithCookie(COOKIE);
+  const urls = () => api.calls.filter((c) => c.name === 'song_url_v1').map((c) => `${c.params.id}/${c.params.level}`);
+  // refused once, then given
+  refusals = 1;
+  const a = await src.audio('7');
+  assert.equal(a.data.toString(), 'ID3 audio bytes');
+  assert.deepEqual(urls(), ['7/exhigh', '7/exhigh']);
+  // the same song again (a deep analysis of what is playing): from memory, nothing asked
+  await src.audio('7');
+  assert.deepEqual(urls(), ['7/exhigh', '7/exhigh']);
+  assert.equal(fetched.length, 1);
+  // refused every time: three tries at one level, then the reason
+  await assert.rejects(src.audio('6'), /NetEase refused the request \(-460: 检测到您的网络环境存在风险，请稍后再试\) \[exhigh: -460, again in 0 s, exhigh: -460, again in 0 s, exhigh: -460\]/);
+  assert.deepEqual(urls().filter((u) => u.startsWith('6/')), ['6/exhigh', '6/exhigh', '6/exhigh']);
   await done();
 });

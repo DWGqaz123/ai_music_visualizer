@@ -8,7 +8,11 @@
 // no other source is tried and nothing is decrypted. The login cookie is encrypted with safeStorage
 // (system keychain) in <data>/netease/account.json and never leaves the main process except to NetEase.
 // The audio is held in memory for playing; nothing of it is written here (the deep layer writes it to its
-// own work folder while analysing). <data>/netease/recent.json lists the songs opened here (titles and
+// own work folder while analysing). The last song fetched stays in memory for KEEP_MS, so a deep analysis
+// of the song being played does not ask NetEase for it again.
+// NetEase's risk control sometimes refuses a request ("-460 … 请稍后再试", try again later): then no other
+// quality level is asked (the refusal is not about the level) and the same request is tried again after
+// RETRY_MS. <data>/netease/recent.json lists the songs opened here (titles and
 // ids only), for the tab before anything is searched.
 
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -34,6 +38,9 @@ export function cleanCookie(raw) {
   return [...out].map(([k, v]) => `${k}=${v}`).join('; ');
 }
 const MIME = { mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac' };
+const RETRY_MS = [1500, 4000]; // waits before asking again after a refusal
+const KEEP_MS = 10 * 60 * 1000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class NeteaseError extends Error {
   constructor(kind, message) {
@@ -77,7 +84,8 @@ function reason(u, loggedIn) {
 export class NeteaseSource {
   // api: { call(name, params) -> body } (api.js); safe: Electron safeStorage (or a test stand-in);
   // fetchAudio(url) -> Buffer (the CDN download; replaced in tests)
-  constructor(dataDir, { api, safe, fetchAudio = defaultFetch }) {
+  // retryMs: the waits after a refusal (tests pass zeros)
+  constructor(dataDir, { api, safe, fetchAudio = defaultFetch, retryMs = RETRY_MS }) {
     this.id = 'netease';
     this.label = 'NetEase';
     this.dir = path.join(dataDir, 'netease');
@@ -87,6 +95,8 @@ export class NeteaseSource {
     this.account = null; // { cookie (encrypted, base64), nickname, userId }
     this.recent = null;
     this.known = new Map(); // id -> song, from searches (for songDetail without another call)
+    this.retryMs = retryMs;
+    this.lastAudio = null; // { id, at, audio } the last song fetched
   }
 
   file(name) {
@@ -253,18 +263,26 @@ export class NeteaseSource {
   // URL); no URL: the reason, with what NetEase answered
   async audio(id) {
     id = String(id);
+    if (this.lastAudio?.id === id && Date.now() - this.lastAudio.at < KEEP_MS) return this.lastAudio.audio;
     const cookie = await this.cookie();
     let u = null;
     let last = null;
     let refused = null;
     const tried = [];
     for (const level of LEVELS) {
-      const r = await this.call('song_url_v1', { id, level });
+      let r = await this.call('song_url_v1', { id, level });
+      // refused (e.g. -460 risk control): the same again later, a few times; no other level
+      for (const wait of this.retryMs) {
+        if (r?.data?.[0] || r?.code === 301) break;
+        tried.push(`${level}: ${r?.code ?? 'no answer'}, again in ${wait / 1000} s`);
+        await sleep(wait);
+        r = await this.call('song_url_v1', { id, level });
+      }
       const d = r?.data?.[0];
       if (!d) {
-        refused = r; // an API error (e.g. -460 risk control, 301 not logged in)
+        refused = r; // still refused (or 301 not logged in)
         tried.push(`${level}: ${r?.code ?? 'no answer'}`);
-        continue;
+        break;
       }
       last = d;
       tried.push(`${level}: ${d.url ? (d.freeTrialInfo ? 'preview' : 'ok') : `code ${d.code}`}`);
@@ -287,7 +305,9 @@ export class NeteaseSource {
     }
     const type = String(u.type ?? 'mp3').toLowerCase();
     await this.remember(await this.songDetail(id).catch(() => ({ source: 'netease', id, title: id, artist: '', album: '', duration: null, note: null })));
-    return { data, mime: MIME[type] ?? 'audio/mpeg', ext: `.${type}` };
+    const audio = { data, mime: MIME[type] ?? 'audio/mpeg', ext: `.${type}` };
+    this.lastAudio = { id, at: Date.now(), audio };
+    return audio;
   }
 
   async lyrics(id) {
