@@ -12,7 +12,7 @@
 
 import { createRequire } from 'node:module';
 
-export const FUNCTIONS = ['login_status', 'user_account', 'logout', 'cloudsearch', 'song_detail', 'song_url_v1', 'lyric', 'lyric_new', 'user_playlist', 'playlist_track_all', 'recommend_songs'];
+export const FUNCTIONS = ['login_status', 'user_account', 'logout', 'cloudsearch', 'song_detail', 'song_url_v1', 'lyric_new', 'user_playlist', 'playlist_track_all', 'recommend_songs'];
 
 export function libraryApi() {
   let lib = null; // loaded on first use (it writes an empty anonymous_token file to the temp folder)

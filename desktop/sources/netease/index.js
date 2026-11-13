@@ -315,11 +315,7 @@ export class NeteaseSource {
   async lyrics(id) {
     id = String(id);
     const r = await this.call('lyric_new', { id });
-    const word = r?.yrc?.lyric ? parseYrc(r.yrc.lyric) : null;
-    if (word) return word;
-    const text = r?.lrc?.lyric ?? (await this.call('lyric', { id }))?.lrc?.lyric;
-    const duration = (await this.songDetail(id).catch(() => null))?.duration ?? Infinity;
-    return text ? parseLrc(text, { duration }) : null;
+    return (r.yrc?.lyric && parseYrc(r.yrc.lyric)) || (r.lrc?.lyric ? parseLrc(r.lrc.lyric) : null);
   }
 
   async remember(s) {

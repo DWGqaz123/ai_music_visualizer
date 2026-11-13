@@ -7,6 +7,8 @@
 //                             playlists / playlist(id) / daily: the account's music
 //   deep.*                    deep layer: settings, key (checked with MVSEP, stored in the keychain),
 //                             analyse / cancel / status, the analysed songs (list), cached files, cache size; onProgress(fn)
+//   player.load() / save(state)  the player's remembered state; player.onCommand(fn): the Playback menu
+//                             (fn(action): playPause / previous / next / volumeUp / volumeDown / mode)
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
@@ -44,6 +46,15 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     playlists: () => ipcRenderer.invoke('netease:playlists'),
     playlist: (id) => ipcRenderer.invoke('netease:playlist', id),
     daily: () => ipcRenderer.invoke('netease:daily'),
+  },
+  player: {
+    load: () => ipcRenderer.invoke('player:load'),
+    save: (state) => ipcRenderer.invoke('player:save', state),
+    onCommand: (fn) => {
+      const listener = (_e, action) => fn(action);
+      ipcRenderer.on('player:command', listener);
+      return () => ipcRenderer.removeListener('player:command', listener);
+    },
   },
   library: {
     pick: () => ipcRenderer.invoke('library:pick'),

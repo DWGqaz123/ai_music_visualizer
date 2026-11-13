@@ -1,6 +1,9 @@
 // Plays one song from its compressed mix; single stems are loaded only when needed (solo / mute).
 //
-// Tracks: 'mix' plus one per stem, each AudioBufferSourceNode -> GainNode -> master -> destination.
+// Tracks: 'mix' plus one per stem, each AudioBufferSourceNode -> GainNode -> master -> output -> destination.
+// `output` is one GainNode per AudioContext, shared by every song: the player's volume (setVolume), kept
+// across song changes. It comes after master, which is all the garden ever listens to (the instant layer's
+// live analysis taps master), so the volume never changes the picture.
 // While no stem is soloed or muted only the mix plays. Changing a stem loads the stems that must be
 // heard (solo: just those; mute: all the others), then at one scheduled audio-clock time starts
 // them and fades the mix out (and back the other way), 30 ms crossfade. The stems sum to the mix
@@ -9,6 +12,27 @@
 //   song time t = (ctx.currentTime - startCtxTime) + offset + excerptStart - outputLatency
 // Interface: time, position, play, pause, seek, on, duration, latency, playing; master volume (fadeTo),
 // stems (setStem / setStems / audible) and dispose(). An imported file (fromBytes) has a mix and no stems.
+
+// the shared volume node of a context
+const outputs = new WeakMap();
+export function outputOf(ctx) {
+  let g = outputs.get(ctx);
+  if (!g) {
+    g = ctx.createGain();
+    g.connect(ctx.destination);
+    outputs.set(ctx, g);
+  }
+  return g;
+}
+
+// the player's volume (gain, 0..1: player/volume.js maps the slider), a short ramp so it does not click
+export function setVolume(ctx, gain) {
+  const g = outputOf(ctx).gain;
+  const now = ctx.currentTime;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(g.value, now);
+  g.linearRampToValueAtTime(gain, now + 0.03);
+}
 
 const START_LEAD = 0.05; // schedule slightly ahead so all sources share one start time
 const XFADE = 0.03;
@@ -50,7 +74,7 @@ export class SongPlayer {
     this.bytes = bytes;
     this.excerptStart = excerptStart;
     this.master = ctx.createGain();
-    this.master.connect(ctx.destination);
+    this.master.connect(outputOf(ctx));
     this.stemIds = Object.keys(stems);
     this.stemUrls = stems;
     this.state = Object.fromEntries(this.stemIds.map((id) => [id, { mute: false, solo: false }]));

@@ -1,4 +1,5 @@
-// Tuning panel: a small box of labelled sliders (top right), shown / hidden with T or its button.
+// Tuning panel: a small box of labelled sliders (top right), shown / hidden with T (no button since
+// 2026-11-12: the student removed the top-right buttons).
 // Each item is a slider { key, label, min, max, step, value, auto?, onInput(v) } or a section heading
 // { section: 'title' }. `auto` is the computed
 // default; the value marks it and "Auto" resets every slider to it. Values are remembered per
@@ -28,10 +29,6 @@ export class TunePanel {
     this.values = {};
     const saved = load(storageKey);
 
-    const toggle = document.createElement('button');
-    toggle.className = 'tune-toggle';
-    toggle.textContent = 'Tune';
-    toggle.title = 'Brightness (T)';
     const box = document.createElement('div');
     box.className = 'tune';
     box.hidden = !open;
@@ -56,16 +53,14 @@ export class TunePanel {
       box.appendChild(row);
       this.rows.push({ s, input, val });
     }
-    container.append(toggle, box);
+    container.append(box);
     this.box = box;
-    this.toggleBtn = toggle;
 
     // the deep layer panel opens in the same place: one at a time
     const show = (on) => {
       box.hidden = !on;
       if (on) for (const other of document.querySelectorAll('.tune.deep')) other.hidden = true;
     };
-    toggle.addEventListener('click', () => show(box.hidden));
     box.querySelector('.tune-reset').addEventListener('click', () => {
       for (const s of sliders) this.set(s, s.auto ?? s.value);
     });
@@ -82,7 +77,6 @@ export class TunePanel {
 
   dispose() {
     window.removeEventListener('keydown', this.onKey);
-    this.toggleBtn.remove();
     this.box.remove();
   }
 

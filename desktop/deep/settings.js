@@ -1,4 +1,5 @@
-// App settings in <userData>/settings.json. Secrets (the user's MVSEP key) are encrypted with Electron's
+// App settings in <userData>/settings.json (the deep layer's, and the player's state: queue, song, position,
+// volume, mode, as the page saves it; web/src/player/persist.js checks it when read back). Secrets (the user's MVSEP key) are encrypted with Electron's
 // safeStorage (the system keychain) and only ever decrypted here, in the main process; the page learns
 // only whether a key is saved. Without keychain encryption no key is stored.
 
@@ -6,6 +7,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // keepNeteaseStems: course-project phase only (2026-11-11, student): NetEase stems kept in their own store
+const PLAYER_MAX = 5_000_000; // (a long NetEase playlist as the queue: a few hundred bytes a song)
 const DEFAULTS = { deep: { tier: 'lite', keepStems: true, keepNeteaseStems: true, consented: false }, secrets: {} };
 
 export class Settings {
@@ -20,7 +22,7 @@ export class Settings {
     if (this.data) return this.data;
     try {
       const d = JSON.parse(await readFile(this.file, 'utf8'));
-      this.data = { deep: { ...DEFAULTS.deep, ...d.deep }, secrets: { ...d.secrets } };
+      this.data = { deep: { ...DEFAULTS.deep, ...d.deep }, secrets: { ...d.secrets }, ...(d.player ? { player: d.player } : {}) };
     } catch {
       this.data = structuredClone(DEFAULTS);
     }
@@ -47,6 +49,18 @@ export class Settings {
     if (consented === true) d.deep.consented = true;
     await this.save();
     return this.public();
+  }
+
+  // the player's state as the page saves it (it checks it when read back; here only a size limit)
+  async player() {
+    return (await this.load()).player ?? null;
+  }
+
+  async setPlayer(state) {
+    if (JSON.stringify(state).length > PLAYER_MAX) throw new Error('Player state is too large');
+    const d = await this.load();
+    d.player = state;
+    await this.save();
   }
 
   async setKey(key) {

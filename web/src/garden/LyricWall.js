@@ -142,7 +142,7 @@ export class LyricWall {
     if (!this.lyrics || !this.shown || gain <= 0) return;
     const items = wallLines(this.lyrics, t, g);
     this.prune(this.lyrics, items.find((x) => x.slot === 'current')?.index ?? 0);
-    items.slice(0, this.planes.length).forEach((it, n) => {
+    items.forEach((it, n) => {
       const p = this.planes[n];
       const e = this.entry(it.index, it.line);
       const size = lineSize(e.w, e.h, e.fontPx, geo, it.slot, g);

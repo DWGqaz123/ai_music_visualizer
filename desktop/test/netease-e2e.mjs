@@ -186,7 +186,7 @@ for (let i = 0; i < 2; i++) {
 ok(flight.every((d) => d > 50), `the card flies out every time (mid-flight ${flight.join(' / ')} px right of its place)`);
 
 // deep analysis: key + notice, analyse
-await page.click('.deep-toggle');
+await page.click('[data-act="deep"]'); // (the player's deep analysis button)
 await page.fill('.deep-key', 'test-key');
 await page.click('[data-act="saveKey"]');
 await page.click('[data-act="noticeYes"]');
@@ -220,7 +220,7 @@ await page.screenshot({ path: path.join(out, 'netease-deep.png') });
 
 // delete the store: the features stay, the song plays from NetEase again
 await page.evaluate(() => document.querySelectorAll('.tune').forEach((b) => (b.hidden = true)));
-await page.click('.deep-toggle');
+await page.click('[data-act="deep"]'); // (the player's deep analysis button)
 await page.waitForSelector('[data-act="clearStore"]');
 await page.click('[data-act="clearStore"]');
 await toastHas(/NetEase stems deleted/);

@@ -756,3 +756,32 @@ back along the same angle ([0, 2.7, 7.59]). Checked with a screenshot in the app
 crash beams from 2.8). Checked with a screenshot. Tests: web 77.**Student asked** for the green beams on the left further out: the toms (204..228 deg) at radius 3.6..4.8 (was
 2.9..4.1). Checked with a screenshot after a run of tom hits in the curated song. Tests: web 77.
 
+### Player bar: a real music player (task 2026-11-12)
+
+**Student decided** the player's scope: keep the song pill at the top as the library entry, no "like" button for
+now (it would write to the NetEase account), auto-hide while playing, and an energy progress bar. **AI (Claude
+Code)** proposed the layout and the queue rules (the list a song is chosen in becomes the queue; repeat-one
+replays only at the end; a shuffle round plays every song once; 3 s rule for previous; the playing song cannot
+be removed; stop after 3 failures in a row) and implemented them: pure queue / persistence / volume / energy
+modules with tests, the bar, the queue drawer, auto-hide, a shared output volume node after everything the
+garden reads, next-song audio prefetch, the state remembered in the app's settings, Media Session with a silent
+looping <audio> element, and a Playback menu. AI computed the energy bar from the decoded mix rather than the
+instant layer (the same for every source, ready at once). Checked in the desktop app with Playwright (a
+throwaway profile, curated songs, volume 0): 13 checks passed. Media keys and macOS Now Playing are left for the
+student to try; not tested on Windows. Tests: web 90, desktop 35.**Student then asked** for a button to hide the player, wider gaps between the centre buttons and a thinner progress
+bar: a chevron hides the player and the stem strip (a small "Player" tab brings them back, remembered in the
+browser), gaps 22 px (was 10), bar 11 px (was 22). Checked in the app. Tests: web 90.**Student removed** the Deep and Tune buttons at the top right: the Deep panel opens from the player's deep analysis
+button (DeepPanel.show()), the brightness panel with T; the end-to-end scripts click the player's button. Checked in
+the app. Tests: web 90.
+
+### Clean-up of the lyrics and player rounds (2026-11-13)
+
+**Student asked** to remove unused code and redundant checks and fallbacks from these rounds. **AI (Claude Code)**
+removed the old Controls.js (after the student's go-ahead), the second NetEase lyrics call (lyric_new already
+carries the LRC; `lyric` taken off the whitelist) and its song-detail call for the length, the main-process shape
+check of the player state (the page checks it when read back; only the size limit stays, raised to 5 MB) and the
+queue's own item cap, the Media Session feature guards (Chromium has all of it), the player bar's checks for a
+missing player and its plain-bar fallback (every song has its decoded mix), the repeated "unknown song" stand-ins
+(one place now), a second library refresh at start-up, and an unused parameter. Tests: web 90, desktop 35; the
+in-app checks (player, panels, collapse, lyrics) run again, all passed.
+

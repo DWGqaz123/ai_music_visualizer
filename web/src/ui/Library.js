@@ -9,7 +9,8 @@
 //              Analysed  every song with a deep analysis, imported or NetEase, newest first (desktop app)
 // Opened by hovering, it folds back (and flies into the pill) once the pointer has left the pill and the
 // card for a moment; opened by a click it stays until a click outside or Esc; pinned (📌) it stays. Choosing
-// a song calls onSelect(key). The mode and the pin are remembered in this browser (best effort). find(key)
+// a song calls onSelect(key, list) (list: the songs of the list it was chosen in: the player's queue becomes
+// that list); a row's "play next" / "add to queue" call onQueue(action, song). The mode and the pin are remembered in this browser (best effort). find(key)
 // gives any song the library has listed (for the pill's title).
 
 import { NeteaseView } from './NeteaseView.js';
@@ -38,8 +39,8 @@ export class Library {
   // sources: sources/index.js SOURCES; current(): the playing song's key; analysis(): its layer (curated /
   // deep / instant / live); anchor(): the pill's DOMRect (the card flies from there); onSelect(key); onImport();
   // analysed(): the songs with a deep analysis (desktop app; null in the browser)
-  constructor(container, { sources, current, analysis = () => null, anchor, onSelect, onImport, toast, analysed = null }) {
-    Object.assign(this, { current, analysis, anchor, onSelect, onImport, analysed });
+  constructor(container, { sources, current, analysis = () => null, anchor, onSelect, onImport, toast, analysed = null, onQueue = null }) {
+    Object.assign(this, { current, analysis, anchor, onSelect, onImport, analysed, onQueue });
     this.analysedList = null; // loaded when the mode is shown
     this.src = Object.fromEntries(sources.map((s) => [s.id, s]));
     this.known = new Map(); // key -> song, everything listed so far
@@ -258,7 +259,7 @@ export class Library {
     const list = this.analysedList;
     if (!list) return '<div class="sw-empty">Loading…</div>';
     return `<div class="lib-section">Deep analysis <span>${list.length}</span></div>
-      ${list.length ? songRows(list, current) : '<div class="sw-empty">No song has a deep analysis yet: open a song and run Deep → Analyse with MVSEP.</div>'}`;
+      ${list.length ? songRows(list, current, this.rowOpts) : '<div class="sw-empty">No song has a deep analysis yet: open a song and run Deep → Analyse with MVSEP.</div>'}`;
   }
 
   localHtml(current) {
@@ -266,9 +267,9 @@ export class Library {
     return `
       ${this.src.local ? `<div class="lib-section">My files <span>${files.length}</span></div>
         ${this.onImport ? '<button class="sw-import">Import audio files…</button><div class="sw-hint">or drop mp3 / m4a / flac / wav files onto the window</div>' : ''}
-        ${files.length ? songRows(files, current) : '<div class="sw-empty">No imported songs yet.</div>'}` : ''}
+        ${files.length ? songRows(files, current, this.rowOpts) : '<div class="sw-empty">No imported songs yet.</div>'}` : ''}
       <div class="lib-section">Curated <span>${this.lists.curated.length}</span></div>
-      ${songRows(this.lists.curated, current)}`;
+      ${songRows(this.lists.curated, current, this.rowOpts)}`;
   }
 
   render() {
@@ -308,11 +309,29 @@ export class Library {
         const key = item.dataset.key;
         if (key === current) return;
         this.contexts.set(key, this.contextOf(key));
+        const list = this.listOf(key);
         if (!this.pinned) this.open(false);
-        this.onSelect(key);
+        this.onSelect(key, list);
+      });
+    }
+    for (const b of this.root.querySelectorAll('.sw-act')) {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onQueue(b.dataset.act, this.find(b.dataset.key));
       });
     }
     if (this.mode === 'netease') this.netease.bind(body);
+  }
+
+  get rowOpts() {
+    return { actions: !!this.onQueue };
+  }
+
+  // the list a song is being chosen in (it becomes the queue)
+  listOf(key) {
+    if (this.mode === 'deep') return this.analysedList ?? [];
+    if (this.mode === 'local') return this.lists.local.some((s) => s.key === key) ? this.lists.local : this.lists.curated;
+    return this.netease.list.songs;
   }
 
   // where a song is being chosen from (shown on its card, opened next time)

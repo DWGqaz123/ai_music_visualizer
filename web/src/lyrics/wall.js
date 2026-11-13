@@ -54,8 +54,7 @@ function lineAlpha(lines, k, t, g) {
 }
 
 export function wallLines(lyrics, t, g = LYRIC_WALL) {
-  const lines = lyrics?.lines;
-  if (!lines?.length) return [];
+  const { lines } = lyrics;
   const i = lineAt(lines, t + g.fade / 2);
   const out = [];
   for (const k of [i - 1, i]) {

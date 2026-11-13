@@ -99,6 +99,8 @@ async function pickAndImport() {
   return r.canceled ? { added: [], skipped: [] } : importPaths(r.filePaths);
 }
 
+const command = (action) => win?.webContents.send('player:command', action);
+
 function buildMenu() {
   const mac = process.platform === 'darwin';
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -112,6 +114,22 @@ function buildMenu() {
       ],
     },
     { role: 'editMenu' },
+    // Playback: the page acts (as for its own keys). Space is shown in the label only: as a menu shortcut it
+    // would take the space key from text fields (the NetEase search).
+    {
+      label: 'Playback',
+      submenu: [
+        { label: 'Play / Pause        Space', click: () => command('playPause') },
+        { type: 'separator' },
+        { label: 'Previous', accelerator: 'CmdOrCtrl+Left', click: () => command('previous') },
+        { label: 'Next', accelerator: 'CmdOrCtrl+Right', click: () => command('next') },
+        { type: 'separator' },
+        { label: 'Volume Up', accelerator: 'CmdOrCtrl+Up', click: () => command('volumeUp') },
+        { label: 'Volume Down', accelerator: 'CmdOrCtrl+Down', click: () => command('volumeDown') },
+        { type: 'separator' },
+        { label: 'Repeat Mode', click: () => command('mode') },
+      ],
+    },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
   ]));
@@ -170,6 +188,9 @@ app.whenReady().then(() => {
     return account;
   });
   handle('deep:clearKey', () => settings.clearKey());
+  // the player's remembered state (the page checks what it reads back)
+  handle('player:load', () => settings.player());
+  handle('player:save', (state) => settings.setPlayer(state));
   handle('deep:status', async (sourceId, id) => ({ ready: await deep.ready(sourceId, id), progress: deep.status(sourceId, id) }));
   handle('deep:analyse', async (sourceId, id) => {
     if (sourceId === 'local') {

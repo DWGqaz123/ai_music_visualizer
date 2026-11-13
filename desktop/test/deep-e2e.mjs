@@ -58,7 +58,7 @@ await page.waitForFunction(() => window.soundscape.song.id.startsWith('local:') 
 await settle();
 
 // a wrong key is refused; the notice comes before the first key is stored
-await page.click('.deep-toggle');
+await page.click('[data-act="deep"]'); // (the player's deep analysis button)
 await page.fill('.deep-key', 'wrong');
 await page.click('[data-act="saveKey"]');
 ok(await page.isVisible('.deep-modal'), 'the MVSEP notice is shown before a key is stored');

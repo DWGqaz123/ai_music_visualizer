@@ -29,7 +29,11 @@ import { STRINGS, guitarFrame } from './garden/guitarState.js';
 import { computePiano, drumSync } from './sim/frameState.js';
 import { buildRingLayout } from './sim/layout.js';
 import { DEFAULT_PARAMS } from './sim/params.js';
-import { Controls } from './ui/Controls.js';
+import { AutoHide } from './ui/AutoHide.js';
+import { PlayerBar } from './ui/PlayerBar.js';
+import { QueueDrawer } from './ui/QueueDrawer.js';
+import { MediaKeys } from './player/mediaSession.js';
+import { Playback, loadSaved } from './player/Playback.js';
 import { Hud } from './ui/Hud.js';
 import { SOURCES, analysedSongs, desktop, parseKey, sourceOf } from './sources/index.js';
 import { DEFAULT_REGISTERS, silentEvents, silentNotes } from './sources/silent.js';
@@ -167,9 +171,16 @@ async function main() {
   const status = document.getElementById('status');
   const say = (msg) => (status.textContent = msg);
   let S; // the current song (loadSong)
-  const switcher = new SongSwitcher(document.body, songFromUrl(), {
+  let playback = null; // the queue and the player's behaviour (player/Playback.js), once the first song is in
+  // the player as it was left: the queue, the song and where in it, the volume, the mode (an address with
+  // ?song= opens that song instead)
+  const saved = await loadSaved(desktop);
+  const firstKey = new URLSearchParams(location.search).get('song') ?? saved.current ?? DEFAULT_SONG;
+  const switcher = new SongSwitcher(document.body, firstKey, {
     sources: SOURCES,
-    onSelect: (key) => switchTo(key),
+    // a song chosen in a library list: the queue becomes that list
+    onSelect: (key, list) => (playback ? playback.chooseFromList(key, list) : switchTo(key)),
+    onQueue: (action, song) => (action === 'next' ? playback?.playNext(song) : playback?.add(song)),
     onImport: desktop ? () => desktop.library.pick() : null,
     toast,
     analysis: () => S?.analysis ?? null,
@@ -201,7 +212,9 @@ async function main() {
   say('loading song…');
   const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' });
   try {
-    S = await loadSong(songFromUrl(), ctx, mountain);
+    S = await loadSong(firstKey, ctx, mountain);
+    // back where it was left, paused
+    if (saved.current === S.id && saved.position > 0) await S.player.seek(Math.min(saved.position, Math.max(0, S.player.duration - 1)));
   } catch (err) {
     // e.g. an imported song in a plain browser, or a file that was moved: start on the default song
     console.error(err);
@@ -236,27 +249,118 @@ async function main() {
   // --- UI ---
   const objects = { mountain: mountain.mesh, piano: view.sprites, vocals: vocal.mesh, record: record.mesh, ball: ballView.mesh };
   const hud = new Hud(app, { sampler: S.sampler, drumTrack: S.drumTrack });
-  const controls = new Controls(app, S.player, {
-    onToggleHud: () => hud.toggle(),
-    onToggleLyrics: () => (lyricWall.shown = !lyricWall.shown),
-    onResetView: () => scene.resetView(),
-    onToggleLayer: (i) => {
-      if (LAYERS[i] === 'drums') {
-        drumsShown = !drumsShown;
-        syncDrums();
-        return;
-      }
-      if (LAYERS[i] === 'guitar') {
-        guitarShown = !guitarShown;
-        return;
-      }
-      const o = objects[LAYERS[i]];
-      if (o) o.visible = !o.visible;
-      if (LAYERS[i] === 'vocals') vocal2.mesh.visible = o.visible; // (one key for both singers)
+  // a layer key (1..9)
+  const toggleLayer = (i) => {
+    if (LAYERS[i] === 'drums') {
+      drumsShown = !drumsShown;
+      syncDrums();
+      return;
+    }
+    if (LAYERS[i] === 'guitar') {
+      guitarShown = !guitarShown;
+      return;
+    }
+    const o = objects[LAYERS[i]];
+    if (o) o.visible = !o.visible;
+    if (LAYERS[i] === 'vocals') vocal2.mesh.visible = o.visible; // (one key for both singers)
+  };
+  const toggleLyrics = () => {
+    lyricWall.shown = !lyricWall.shown;
+    bar.setToggle('lyrics', lyricWall.shown);
+  };
+  const queueDrawer = new QueueDrawer(document.body, {
+    play: (i) => playback.playAt(i),
+    remove: (i) => playback.remove(i),
+    move: (from, to) => playback.move(from, to),
+    playNext: (i) => playback.playNext(playback.queue.items[i]),
+    close: () => showQueue(false),
+  });
+  const showQueue = (on) => {
+    queueDrawer.open(on);
+    bar.setToggle('queue', on);
+  };
+  const bar = new PlayerBar(app, {
+    on: {
+      library: () => switcher.library.toggle(),
+      previous: () => playback.previous(),
+      next: () => playback.next(),
+      mode: () => playback.cycleMode(),
+      volume: (v) => playback.setVolume(v),
+      volumeBy: (dv) => playback.setVolume(playback.volume + dv),
+      mute: () => playback.toggleMute(),
+      lyrics: () => toggleLyrics(),
+      stems: () => {
+        mixer.root.classList.toggle('collapsed');
+        syncBar();
+      },
+      deep: () => deepPanel?.show(),
+      queue: () => showQueue(!queueDrawer.isOpen),
+      fullscreen: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
     },
+    keys: { toggleHud: () => hud.toggle(), resetView: () => scene.resetView(), toggleLayer, toggleLyrics },
   });
   const mixer = new StemMixer(app, STEM_UI);
   mixer.setPlayer(S.player);
+  // media keys and the system's Now Playing
+  const media = new MediaKeys({
+    play: () => S.player.play(),
+    pause: () => S.player.pause(),
+    previous: () => playback.previous(),
+    next: () => playback.next(),
+    seek: (t) => S.player.seek(t),
+    seekBy: (dt) => S.player.seek(S.player.position() + dt),
+  });
+  const songMeta = (key) => switcher.find(key) ?? { key, title: key, colors: ['#888', '#444'] };
+  // the bar's right part follows the song: stems (only a song with stems), deep analysis state
+  let deepProgress = null; // the current song's latest progress from the desktop app
+  const syncBar = () => {
+    const hasStems = S.player.stemIds.length > 0;
+    bar.setToggle('stems', hasStems && !mixer.root.classList.contains('collapsed'), hasStems);
+    bar.setToggle('lyrics', lyricWall.shown);
+    const running = deepProgress && !['done', 'error', 'cancelled'].includes(deepProgress.state);
+    const layer = { curated: 'Curated analysis', deep: 'Deep analysis in use', instant: 'Instant layer', live: 'Listening (instant layer starting)' }[S.analysis] ?? '';
+    if (running) bar.setDeep('running', `Deep analysis running: ${stageText(deepProgress)}`);
+    else if (S.analysis === 'deep' || S.analysis === 'curated') bar.setDeep('ready', layer);
+    else if (deepProgress?.state === 'error') bar.setDeep('error', `Deep analysis failed: ${stageText(deepProgress)}`);
+    else bar.setDeep('none', `${layer}${desktop && parseKey(S.id).source !== 'curated' ? ' · Deep analysis: open the panel to run it' : ''}`);
+  };
+  const showSong = () => {
+    const meta = songMeta(S.id);
+    bar.setPlayer(S.player);
+    bar.setSong(meta);
+    media.setSong(meta);
+    media.setPlaying(S.player.playing);
+    media.setPosition(S.player.position(), S.player.duration);
+    syncBar();
+  };
+  playback = new Playback(ctx, desktop, {
+    song: () => S,
+    change: (key, opts) => switchTo(key, opts),
+    find: songMeta,
+    toast,
+  }, saved, () => {
+    bar.setMode(playback.mode);
+    bar.setVolume(playback.volume, playback.muted);
+    queueDrawer.set(playback.queue);
+  });
+  bar.setMode(playback.mode);
+  bar.setVolume(playback.volume, playback.muted);
+  queueDrawer.set(playback.queue);
+  showSong();
+  // the song pill's details may come a little later (a NetEase song looked up): the bar again then
+  switcher.ready.then(() => {
+    showSong();
+    playback.arrived(S.id);
+  });
+  desktop?.player.onCommand((action) => {
+    if (action === 'playPause') bar.toggle();
+    else if (action === 'previous') playback.previous();
+    else if (action === 'next') playback.next();
+    else if (action === 'volumeUp') playback.setVolume(playback.volume + 0.1);
+    else if (action === 'volumeDown') playback.setVolume(playback.volume - 0.1);
+    else if (action === 'mode') playback.cycleMode();
+  });
+  const autoHide = new AutoHide(() => S.player.playing && !queueDrawer.isOpen && !switcher.library.isOpen && !bar.root.querySelector(':focus-visible'));
   // a stem that is not heard (muted, or another one soloed) is shown as silent: its features read 0,
   // the piano plays no notes, the drums drop no beams. The elements keep their brightness and just
   // rest, as in a quiet passage of the song.
@@ -317,6 +421,7 @@ async function main() {
       hud.drumTrack = S.drumTrack;
       syncDrums();
       makeTune();
+      syncBar();
     },
     (err) => {
       console.error(err);
@@ -356,6 +461,7 @@ async function main() {
     syncDrums();
     makeTune();
     deepPanel?.refresh();
+    syncBar();
     toast('Deep analysis in use' + (a.missing?.length ? ` (instant layer for: ${a.missing.join(', ')})` : ''));
   }
   if (desktop) {
@@ -363,6 +469,8 @@ async function main() {
       // any song done: the Analysed list, if it is open
       if (p.state === 'done' && switcher.library.mode === 'deep' && switcher.library.isOpen) switcher.library.loadAnalysed();
       if (S.id !== `${p.source}:${p.id}`) return;
+      deepProgress = p;
+      syncBar();
       if (p.state === 'done') useDeep(S).catch((err) => toast(`Could not load the deep analysis: ${err.message}`));
       else if (p.state === 'error') toast(stageText(p), 8000);
     });
@@ -373,6 +481,14 @@ async function main() {
   const watchSeek = (player) => player.on((type) => {
     if (type === 'seek') needsReset = true;
     if (type === 'stems') syncDrums();
+    if (player !== S.player) return;
+    if (type === 'play' || type === 'pause' || type === 'seek' || type === 'ended') {
+      media.setPlaying(player.playing);
+      media.setPosition(player.position(), player.duration);
+      if (type !== 'play') autoHide.wake(); // (paused: the player comes back)
+      playback.save();
+    }
+    if (type === 'ended') playback.ended();
   });
   watchSeek(S.player);
 
@@ -382,9 +498,12 @@ async function main() {
     scene.controls.enabled = !hold;
     scene.controls.autoRotate = hold ? false : (GARDEN.camera.autoRotate ?? true);
   };
-  function switchTo(id) {
-    if (fall || id === S.id) return;
-    const pending = { id, song: null, wasPlaying: S.player.playing };
+  // play: start playing on landing (default: if the song was playing); done(ok): told once it has landed
+  // (ok false: the song could not be opened, the island fell back to the same song). False: a change is
+  // already running (nothing done).
+  function switchTo(id, { play = null, done = null } = {}) {
+    if (fall || id === S.id) return false;
+    const pending = { id, song: null, wasPlaying: play ?? S.player.playing, done, ok: true };
     loadSong(id, ctx, mountain).then(
       (song) => {
         pending.song = song;
@@ -393,6 +512,7 @@ async function main() {
       (err) => {
         console.error(err);
         toast(`Could not play that song: ${err.message}`);
+        pending.ok = false;
         pending.song = S; // land back on the same song
       },
     );
@@ -413,6 +533,7 @@ async function main() {
     holdCamera(true);
     switcher.setBusy(true);
     mixer.setBusy(true);
+    return true;
   }
   window.addEventListener('popstate', () => switchTo(songFromUrl()));
 
@@ -425,7 +546,9 @@ async function main() {
     else S.player.fadeTo(1, 0.3);
     hud.sampler = S.sampler;
     hud.drumTrack = S.drumTrack;
-    controls.setPlayer(S.player);
+    deepProgress = null;
+    showSong();
+    if (old !== next) playback.arrived(S.id);
     // halfway down: the song title and the stem chips turn to the new song (mutes / solo carry over,
     // the stems load during the rest of the fall); the address changes with the title
     mixer.setPlayer(S.player, { animate: true });
@@ -447,7 +570,7 @@ async function main() {
     lastT = S.player.time();
   }
 
-  function stepFall(t) {
+  function stepFall() {
     const now = performance.now() / 1000;
     const dt = Math.min(now - fall.last, 1 / 30); // a stall slows the fall down instead of skipping it
     fall.last = now;
@@ -470,7 +593,8 @@ async function main() {
       // spin again from the angle it fell with (the new song's time starts the spin)
       ballView.spinOffset = fall.spin0 - S.player.time() * GARDEN.ball.spin;
       ballView.ball.rotation.y = fall.spin0;
-      if (fall.pending.wasPlaying) S.player.play();
+      if (fall.pending.wasPlaying && fall.pending.ok) S.player.play();
+      fall.pending.done?.(fall.pending.ok);
     }
     if (fall.landedAt !== null) record.pulse.value = Math.max(record.pulse.value, Math.exp(-(fall.anim.tau - fall.landedAt) / 0.35));
     if (p.done) {
@@ -540,12 +664,12 @@ async function main() {
       S.ball.step(t);
     }
     ballView.update(t, S.ball);
-    if (fall) stepFall(t);
+    if (fall) stepFall();
     lastT = t;
     U.time.value = t;
     sim.updateRenderData();
     scene.render();
-    controls.update();
+    bar.update();
     hud.draw({ t, state: S.player.playing ? 'playing' : 'paused', latency: S.player.latency, sync: drumSync(t, S.drumTrack, params), piano: pf });
   }
 
@@ -562,6 +686,9 @@ async function main() {
     get falling() { return !!fall; },
     get analysis() { return S.analysis; },
     get guitar() { return S.guitar; },
+    get playback() { return playback; },
+    bar,
+    queueDrawer,
     library: switcher.library,
   };
 

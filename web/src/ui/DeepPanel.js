@@ -1,4 +1,4 @@
-// Deep layer panel (desktop app; button "Deep" top right): the user's own MVSEP key, the tier, keeping
+// Deep layer panel (desktop app; opened from the player's deep analysis button, show()): the user's own MVSEP key, the tier, keeping
 // stems, the current song's analysis (start / progress / cancel / retry) and the cache.
 // The first time a key is saved the notice below must be confirmed: audio goes to MVSEP and is
 // processed with the user's own account and credits, at the user's own responsibility.
@@ -84,26 +84,24 @@ export class DeepPanel {
     this.song = song;
     this.toast = toast;
     this.progress = null;
-    this.toggle = document.createElement('button');
-    this.toggle.className = 'tune-toggle deep-toggle';
-    this.toggle.textContent = 'Deep';
-    this.toggle.title = 'Deep analysis with your MVSEP key';
     this.box = document.createElement('div');
     this.box.className = 'tune deep';
     this.box.hidden = true;
-    container.append(this.toggle, this.box);
-    this.toggle.addEventListener('click', () => {
-      this.box.hidden = !this.box.hidden;
-      // the brightness panel opens in the same place
-      if (!this.box.hidden) for (const other of document.querySelectorAll('.tune:not(.deep)')) other.hidden = true;
-      if (!this.box.hidden) this.render();
-    });
+    container.append(this.box);
     desktop.deep.onProgress((p) => {
       if (p.state === 'done') this.routes?.delete(`${p.source}:${p.id}`); // (its routing may have changed)
       const cur = this.song();
       if (cur && p.source === cur.source && p.id === cur.id) this.progress = p;
       if (!this.box.hidden) this.render();
     });
+  }
+
+  // open (or close) the panel; the brightness panel opens in the same place, so it closes
+  show(on = this.box.hidden) {
+    this.box.hidden = !on;
+    if (!on) return;
+    for (const other of document.querySelectorAll('.tune:not(.deep)')) other.hidden = true;
+    this.render();
   }
 
   // the current song changed (or its analysis did)

@@ -62,7 +62,7 @@ export class NeteaseView {
   listHtml(current) {
     const { title, songs } = this.list;
     return `<div class="ne-row ne-list-head"><button class="ne-btn" data-ne="back">‹ Back</button><span class="sw-title">${esc(title)}</span><span class="sw-meta">${songs ? songs.length : '…'}</span></div>
-      ${songs ? (songs.length ? songRows(songs, current) : '<div class="sw-empty">No songs.</div>') : '<div class="sw-empty">Loading…</div>'}`;
+      ${songs ? (songs.length ? songRows(songs, current, { actions: this.actions }) : '<div class="sw-empty">No songs.</div>') : '<div class="sw-empty">Loading…</div>'}`;
   }
 
   // after the drawer put html() in: wire it up

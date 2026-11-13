@@ -39,11 +39,12 @@ npx vite            # http://localhost:5322/
 
 `garden.html` (the root URL redirects there; needs Chrome, Edge or Safari 26+). `?song=<id>` picks
 the song; songs are listed in `config/songs.json` and change in place (song switcher at the top).
-The stem strip above the transport bar mutes a stem (click) or solos it (double-click); the
+The stem strip above the player mutes a stem (click) or solos it (double-click); the
 「调节」 panel (T) tunes brightness.
 
-Keys: space = play/pause, ←/→ = seek ±5 s, H = HUD, T = brightness panel, R = reset camera,
-1–6 = toggle mountain / drums / piano / vocals / record / ball.
+Keys: space = play/pause, ←/→ = seek ±5 s, ⌘/Ctrl + ←/→ = previous / next song, ⌘/Ctrl + ↑/↓ = volume,
+H = HUD, T = brightness panel, R = reset camera, L = lyrics,
+1–7 = toggle mountain / drums / piano / vocals / record / ball / guitar strings.
 
 Earlier directions (WebGL2 particle "onion": tag `webgl2-baseline`; its WebGPU port and the MLS-MPM
 sandbox) were removed from the tree; they are in the git history.

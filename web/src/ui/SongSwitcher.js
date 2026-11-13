@@ -12,7 +12,8 @@ const UNKNOWN = { title: '', artist: '', colors: ['#888', '#444'] };
 
 export class SongSwitcher {
   // analysis(): the playing song's layer (curated / deep / instant / live), shown on its card
-  constructor(container, current, { sources, onSelect = null, onImport = null, toast = () => {}, analysis = () => null, analysed = null }) {
+  // onQueue(action, song): a library row's "play next" / "add to queue"
+  constructor(container, current, { sources, onSelect = null, onImport = null, toast = () => {}, analysis = () => null, analysed = null, onQueue = null }) {
     this.current = current;
     this.sources = sources;
     this.onSelect = onSelect;
@@ -29,12 +30,14 @@ export class SongSwitcher {
       analysis,
       analysed,
       anchor: () => this.root.querySelector('.sw-pill')?.getBoundingClientRect(),
-      onSelect: (key) => this.select(key),
+      onSelect: (key, list) => this.select(key, list),
       onImport,
       toast,
+      onQueue,
     });
+    if (this.library.netease) this.library.netease.actions = !!onQueue;
     this.render();
-    this.refresh();
+    this.ready = this.refresh(); // (the lists and the current song's details)
   }
 
   // read the lists again (after an import) and redraw
@@ -96,9 +99,9 @@ export class SongSwitcher {
     });
   }
 
-  select(key) {
+  select(key, list = null) {
     if (this.onSelect) {
-      this.onSelect(key);
+      this.onSelect(key, list);
       return;
     }
     const url = new URL(location.href);

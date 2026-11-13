@@ -1,4 +1,4 @@
-// Stem strip (above the transport bar): one chip per stem of the current song.
+// Stem strip (above the player): one chip per stem of the current song.
 //   click:        mute / unmute the stem
 //   double-click: solo the stem (only it is heard); double-click again ends the solo
 // A click waits DOUBLE_MS to make sure it is not the first half of a double-click. The player plays

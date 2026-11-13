@@ -36,57 +36,551 @@ body {
   pointer-events: none;
 }
 
-.transport {
+/* ---------- player (ui/PlayerBar.js) ---------- */
+:root {
+  --accent: #c9b8ff;
+}
+
+.player {
   position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(300px, 2.2fr) minmax(150px, 1fr);
+  align-items: center;
+  gap: 16px;
+  height: 72px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  background: var(--panel);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font: 13px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transition: opacity 0.4s;
+}
+
+.pb-left,
+.pb-right {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  background: var(--panel);
-  border-radius: 8px;
-  font: 13px ui-monospace, Menlo, monospace;
 }
 
-.transport button {
-  width: 36px;
-  height: 32px;
+.pb-right {
+  position: relative;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.pb-song {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 8px 4px 4px;
   border: 0;
-  border-radius: 6px;
-  background: #2a2a3a;
+  border-radius: 10px;
+  background: transparent;
   color: var(--fg);
+  text-align: left;
   cursor: pointer;
-  font-size: 13px;
 }
 
-.transport .seek {
-  flex: 1;
+.pb-song:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.pb-cover {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.pb-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pb-cover .sw-vinyl {
+  width: 44px;
+  height: 44px;
+}
+
+.pb-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
-.transport .dur {
+.pb-title,
+.pb-artist {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pb-title {
+  font-weight: 600;
+}
+
+.pb-artist {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pb-centre {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pb-buttons {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 22px; /* (10 px at first: too tight) */
+}
+
+.pb-btn-spacer {
+  width: 32px;
+}
+
+.pb-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(230, 230, 238, 0.82);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.pb-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.pb-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+  background: transparent;
+}
+
+.pb-btn.is-on {
+  color: var(--accent);
+}
+
+.pb-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.pb-btn svg.line,
+.pb-menu svg.line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pb-play {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #eeeef6;
+  color: #12121c;
+}
+
+.pb-play:hover {
+  background: #fff;
+  color: #000;
+}
+
+.pb-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 11px ui-monospace, Menlo, monospace;
   color: var(--muted);
 }
 
-.tune-toggle {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  padding: 6px 12px;
+.pb-energy {
+  position: relative;
+  flex: 1;
+  height: 11px; /* (22 px at first) */
+  cursor: pointer;
+  outline: none;
+}
+
+.pb-energy:focus-visible {
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(201, 184, 255, 0.6);
+}
+
+.pb-energy canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pb-tip {
+  position: absolute;
+  top: calc(100% - 2px); /* below the bar (above it would cover the buttons) */
+  z-index: 1;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(14, 14, 24, 0.92);
+  color: var(--fg);
+  pointer-events: none;
+}
+
+.pb-volume {
+  display: flex;
+  align-items: center;
+}
+
+.pb-vol {
+  width: 84px;
+  accent-color: #e6e6ee;
+}
+
+.pb-deep i {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.pb-deep[data-state='ready'] i {
+  background: #7fe0b0;
+}
+
+.pb-deep[data-state='running'] i {
+  background: #ffd25e;
+  animation: pb-pulse 1s ease-in-out infinite;
+}
+
+.pb-deep[data-state='error'] i {
+  background: #ff5a6a;
+}
+
+@keyframes pb-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.pb-more {
+  display: none;
+}
+
+.pb-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 14px);
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(14, 14, 24, 0.95);
+}
+
+.pb-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
   border: 0;
   border-radius: 6px;
-  background: var(--panel);
+  background: transparent;
   color: var(--fg);
   font: 13px ui-sans-serif, system-ui, sans-serif;
+  text-align: left;
   cursor: pointer;
+}
+
+.pb-menu button:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.pb-menu svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+/* narrow windows: volume and queue stay, the rest in "More" */
+@media (max-width: 900px) {
+  .player {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 2fr) auto;
+    gap: 10px;
+  }
+  .pb-opt {
+    display: none;
+  }
+  .pb-more {
+    display: inline-grid;
+  }
+  .pb-vol {
+    width: 64px;
+  }
+  .pb-text {
+    max-width: 120px;
+  }
+}
+
+/* the player hidden by its chevron: it and the stem strip slide down, a small tab brings them back */
+.player,
+.mixer {
+  transition: opacity 0.4s, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.player-collapsed .player,
+body.player-collapsed .mixer {
+  opacity: 0;
+  transform: translateY(calc(100% + 24px));
+  pointer-events: none;
+}
+
+.pb-handle {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 20;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--panel);
+  color: var(--muted);
+  font: 12px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transform: translateX(-50%);
+  cursor: pointer;
+  transition: opacity 0.4s;
+}
+
+.pb-handle:hover {
+  color: var(--fg);
+}
+
+.pb-handle svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+body.player-collapsed .pb-handle {
+  display: inline-flex;
+}
+
+body.idle .pb-handle {
+  opacity: 0;
+}
+
+/* resting mouse while playing (ui/AutoHide.js): player, song pill, stem strip and pointer fade out */
+.sw {
+  transition: opacity 0.4s;
+}
+
+body.idle .player,
+body.idle .sw,
+body.idle .mixer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.idle,
+body.idle * {
+  cursor: none !important;
+}
+
+.mixer.collapsed {
+  visibility: hidden;
+}
+
+/* the queue drawer (ui/QueueDrawer.js), from the right */
+.queue {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  bottom: 96px;
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 24px));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(12, 12, 20, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transform: translateX(calc(100% + 24px));
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.queue.open {
+  transform: none;
+}
+
+.q-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 14px 8px 16px;
+}
+
+.q-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.q-meta {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.q-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+
+.q-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+}
+
+.q-item:hover,
+.q-item.is-current {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.q-item.dragging {
+  opacity: 0.4;
+}
+
+.q-item.drop-above {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.q-item.drop-below {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.q-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.q-main .sw-info {
+  min-width: 0;
+}
+
+.q-main .sw-title,
+.q-main .sw-meta {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.q-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+}
+
+.q-act,
+.sw-act {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.q-act:hover,
+.sw-act:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.q-item:not(:hover) .q-act {
+  opacity: 0;
+}
+
+/* library rows: "play next" / "add to queue" on hover */
+.sw-row {
+  position: relative;
+}
+
+.sw-acts {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(20, 20, 32, 0.92);
+  transform: translateY(-50%);
+}
+
+.sw-row:hover .sw-acts {
+  display: flex;
 }
 
 .tune {
   position: fixed;
   z-index: 6; /* above the HUD buttons */
-  top: 56px;
+  top: 16px; /* (56 px below the Deep / Tune buttons, removed 2026-11-12) */
   right: 16px;
   width: min(320px, calc(100vw - 32px));
   box-sizing: border-box;
@@ -431,7 +925,7 @@ body {
   position: fixed;
   left: 16px;
   right: 16px;
-  bottom: 74px;
+  bottom: 94px; /* above the player */
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -642,7 +1136,7 @@ body {
 .lib {
   position: fixed;
   top: 12px;
-  bottom: 112px; /* above the stem strip and the transport bar */
+  bottom: 134px; /* above the stem strip and the player */
   left: 12px;
   z-index: 31;
   display: flex;
@@ -1031,7 +1525,7 @@ span.lib-cover {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 130px;
+  bottom: 150px;
   z-index: 40;
   max-width: min(560px, calc(100vw - 32px));
   padding: 10px 16px;
@@ -1075,10 +1569,6 @@ body.dropping::after {
 }
 
 /* ---------- deep layer panel ---------- */
-.deep-toggle {
-  right: 84px;
-}
-
 .tune.deep {
   font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
   font-size: 12px;
