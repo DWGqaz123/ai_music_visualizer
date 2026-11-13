@@ -16,9 +16,10 @@ import { NeteaseView } from './NeteaseView.js';
 import { esc, songRows, vinyl } from './songList.js';
 
 const STORE = 'soundscape-library';
-const FLY_MS = 700; // the card's flight from the pill (2026-11-12: 320 ms was too quick to see)
+const FLY_MS = 1000; // the card's flight from the pill (2026-11-12: 320 ms, then 700 ms, were too quick)
 const FLY_BACK_MS = 450; // and back into it (quicker)
-const UNFOLD_MS = 450; // the library unfolding below it
+const UNFOLD_MS = 450; // the library unfolding below it (keep in step with .lib-panel's transition)
+const UNFOLD_AT = 0.5; // it starts unfolding this far into the card's flight
 const PILL_END = 0.4; // at the pill the card is this much of the pill's size, round its centre (sinks into it)
 const PILL_RAISE = 0.35; // and that point raised by this much of the pill's height
 const SOURCE = { curated: 'Curated', local: 'My files', netease: 'NetEase' };
@@ -59,7 +60,7 @@ export class Library {
     this.root.addEventListener('pointerleave', () => this.pointer('lib', false));
     document.addEventListener('click', () => this.close());
     window.addEventListener('keydown', (e) => e.code === 'Escape' && this.close());
-    if (this.pinned) this.open({ sticky: true, animate: false });
+    if (this.pinned) this.open(true, { sticky: true, animate: false });
   }
 
   save() {
@@ -154,7 +155,7 @@ export class Library {
       this.root.classList.add('unfolded');
       this.root.querySelector('.sw-item.is-current')?.scrollIntoView({ block: 'center' });
       this.release(); // the pointer may have left during the flight
-    }, FLY_MS * 0.8);
+    }, FLY_MS * UNFOLD_AT);
   }
 
   toggle() {
