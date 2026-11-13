@@ -36,15 +36,15 @@ export const STRINGS = {
   strumStep: 0.015, // s between neighbouring strings in a strum
   maxOnsets: 6, // the most recent onsets that still ring
   excite: 1.0, // displacement scale per unit excitation (world units x amp)
-  amp: 0.1, // radial displacement (world units) at full excitation of a fully lit sector
+  amp: 0.2, // radial displacement (world units) at full excitation of a fully lit sector (2026-11-12: 0.1 too small)
   lift: 0.6, // vertical share of the displacement (the camera looks from a low angle)
   tube: 0.0035, // tube radius when silent
   tubeLevel: 0.004, // extra at full level
   tubeDist: 0.006, // extra at full distortion
-  shiver: 0.006, // displacement of the distortion shiver
+  shiver: 0.012, // displacement of the distortion shiver
   leadFocus: 0.85, // lead mode: share of the pitch's sector in the string's weights
   leadDim: 0.35, // lead mode: brightness of the other strings
-  color: [1.0, 0.66, 0.24], // warm amber (vocal ring light purple, piano rings white-blue)
+  color: [1.0, 0.44, 0.06], // pure orange (2026-11-12; was amber 1.0 0.66 0.24): the bass mountain's 1.0 0.42 0.16 is redder
   brightness: 0.45, // overall factor (2026-11-11: the student found 1.0 too bright)
   fade: 0.8, // s, fade in / out of the whole ring (shown only with a guitar)
 };

@@ -55,7 +55,7 @@ const STEM_UI = {
   drums: { label: 'Drums', color: '#8cd9ff' },
   piano: { label: 'Piano', color: '#e6e6ff' },
   vocals: { label: 'Vocals', color: '#b894ff' },
-  guitar: { label: 'Guitar → string ring', color: '#ffa83d' }, // (deep layer only: its element is new)
+  guitar: { label: 'Guitar → string ring', color: '#ff700f' }, // (deep layer only: its element is new)
   strings: { label: 'Strings', color: '#7fe0b0' },
   brass: { label: 'Brass', color: '#ffd25e' },
   other: { label: 'Other', color: '#9999e6' },
