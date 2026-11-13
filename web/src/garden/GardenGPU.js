@@ -4,7 +4,7 @@
 
 import * as THREE from 'three/webgpu';
 import {
-  abs, atan, cos, float, Fn, fract, max, mix, normalLocal, normalView, positionGeometry, positionLocal, positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, vec2, vec3, vec4,
+  abs, atan, cos, float, Fn, fract, max, mix, mrt, normalLocal, normalView, positionGeometry, positionLocal, positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import { GARDEN, mountainColumns, mountainFrame } from './gardenState.js';
 
@@ -161,6 +161,7 @@ export class VocalRing {
     })();
     const col = vec3(...v.color);
     mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))).mul(this.gain).mul(this.show), 1);
+    mat.mrtNode = mrt({ vocalGlow: float(1) }); // its own extra glow (SceneGPU.js VOCAL_GLOW)
     // tilted ring inside groups that turn slowly around the vertical garden axis and a horizontal one
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.1, 12, 480), mat);
     this.ring.frustumCulled = false;

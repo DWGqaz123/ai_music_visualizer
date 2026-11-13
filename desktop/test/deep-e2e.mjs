@@ -76,10 +76,18 @@ await page.evaluate(async () => { await window.soundscape.player.seek(30); await
 const t0 = Date.now();
 await page.click('[data-act="analyse"]');
 const stages = new Set();
+let switchNote = false;
 for (let i = 0; i < 1200 && (await page.evaluate(() => window.soundscape.analysis)) !== 'deep'; i++) {
   stages.add(await page.evaluate(() => document.querySelector('.tune.deep .deep-note')?.textContent ?? ''));
+  // done: the note's "Switch now" (the garden changes only when asked)
+  const sw = await page.$('.notice-act');
+  if (sw) {
+    switchNote = true;
+    await sw.click();
+  }
   await page.waitForTimeout(250);
 }
+ok(switchNote, 'a note with "Switch now" when the analysis is done');
 const s = await page.evaluate(() => ({ analysis: window.soundscape.analysis, t: window.soundscape.player.time(), playing: window.soundscape.player.playing }));
 ok(s.analysis === 'deep' && s.playing, `deep layer in use after ${Math.round((Date.now() - t0) / 1000)} s, still playing at ${s.t.toFixed(1)} s`);
 console.log('      stages shown:', [...stages].filter(Boolean).join(' | '));

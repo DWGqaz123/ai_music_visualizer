@@ -1656,3 +1656,84 @@ body.dropping::after {
 .deep-routing th { text-align: left; font-weight: 500; opacity: 0.6; padding: 2px 4px; }
 .deep-routing td { padding: 2px 4px; opacity: 0.85; }
 .deep-routing tr.absent td, .deep-routing tr.leak td, .deep-routing tr.hidden td { opacity: 0.45; }
+
+/* ---------- note above the player (ui/Notice.js) ---------- */
+.notice {
+  position: fixed;
+  right: 12px;
+  bottom: 96px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 12px 10px 12px 16px;
+  border: 1px solid rgba(201, 184, 255, 0.25);
+  border-radius: 12px;
+  background: rgba(14, 14, 24, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--fg);
+  font: 13px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.25s, transform 0.25s;
+}
+
+.notice.show {
+  opacity: 1;
+  transform: none;
+}
+
+.notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notice-text span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.notice-act {
+  flex: none;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #12121c;
+  font: 600 12px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.notice-act:hover {
+  background: #ddd2ff;
+}
+
+.notice-close {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.notice-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+body.player-collapsed .notice {
+  bottom: 28px;
+}
+
+.pb-deep[data-state='pending'] i {
+  background: #8fb8ff;
+}
+

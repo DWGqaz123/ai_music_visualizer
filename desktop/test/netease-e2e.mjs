@@ -192,7 +192,10 @@ await page.click('[data-act="saveKey"]');
 await page.click('[data-act="noticeYes"]');
 await toastHas(/key saved/);
 await page.click('[data-act="analyse"]');
-for (let i = 0; i < 1200 && (await page.evaluate(() => window.soundscape.analysis)) !== 'deep'; i++) await page.waitForTimeout(250);
+for (let i = 0; i < 1200 && (await page.evaluate(() => window.soundscape.analysis)) !== 'deep'; i++) {
+  await (await page.$('.notice-act'))?.click(); // done: the note's "Switch now"
+  await page.waitForTimeout(250);
+}
 ok((await page.evaluate(() => window.soundscape.analysis)) === 'deep', `deep layer in use (MVSEP jobs ${mvsep.jobs.map((j) => j.sep).join(', ')})`);
 const store = path.join(userData, 'restricted', 'netease', '101', 'web');
 const cache = path.join(userData, 'features', 'netease-101');

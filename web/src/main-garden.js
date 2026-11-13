@@ -43,11 +43,12 @@ import { blendSampler, loadDeep, withFallback } from './sources/deep.js';
 import { DeepPanel, stageText } from './ui/DeepPanel.js';
 import { SongSwitcher } from './ui/SongSwitcher.js';
 import { toast } from './ui/Toast.js';
+import { closeNotice, notice } from './ui/Notice.js';
 import { StemMixer } from './ui/StemMixer.js';
 import { TunePanel } from './ui/TunePanel.js';
 import { ParticleSimGPU } from './webgpu/ParticleSimGPU.js';
 import { ParticleViewGPU } from './webgpu/ParticleViewGPU.js';
-import { BLOOM, SceneGPU } from './webgpu/SceneGPU.js';
+import { BLOOM, SceneGPU, VOCAL_GLOW } from './webgpu/SceneGPU.js';
 import { applyPianoUniforms, createUniforms } from './webgpu/tslCommon.js';
 
 const DEFAULT_SONG = 'stop-this-flame';
@@ -320,6 +321,7 @@ async function main() {
     const running = deepProgress && !['done', 'error', 'cancelled'].includes(deepProgress.state);
     const layer = { curated: 'Curated analysis', deep: 'Deep analysis in use', instant: 'Instant layer', live: 'Listening (instant layer starting)' }[S.analysis] ?? '';
     if (running) bar.setDeep('running', `Deep analysis running: ${stageText(deepProgress)}`);
+    else if (deepProgress?.state === 'done' && S.analysis !== 'deep') bar.setDeep('pending', 'Deep analysis ready: “Switch now” in the note, or open the song again');
     else if (S.analysis === 'deep' || S.analysis === 'curated') bar.setDeep('ready', layer);
     else if (deepProgress?.state === 'error') bar.setDeep('error', `Deep analysis failed: ${stageText(deepProgress)}`);
     else bar.setDeep('none', `${layer}${desktop && parseKey(S.id).source !== 'curated' ? ' · Deep analysis: open the panel to run it' : ''}`);
@@ -392,6 +394,9 @@ async function main() {
         // how far the glow spreads, and how bright a pixel must be to glow (low: a haze over everything)
         { key: 'bloomRadius', label: 'Bloom radius', min: 0, max: 1, step: 0.01, value: BLOOM.radius, onInput: (v) => (scene.bloom.radius.value = v) },
         { key: 'bloomThreshold', label: 'Bloom threshold', min: 0, max: 0.6, step: 0.01, value: BLOOM.threshold, onInput: (v) => (scene.bloom.threshold.value = v) },
+        // the vocal rings' own glow, on top of the bloom above
+        { key: 'vocalGlow', label: 'Vocal glow', min: 0, max: 4, step: 0.05, value: VOCAL_GLOW.strength, onInput: (v) => (scene.vocalBloom.strength.value = v) },
+        { key: 'vocalGlowRadius', label: 'Vocal glow radius', min: 0, max: 1, step: 0.01, value: VOCAL_GLOW.radius, onInput: (v) => (scene.vocalBloom.radius.value = v) },
         { section: 'Elements' },
         layer('mountain', 'Bass peaks', mountain.gain),
         layer('piano', 'Piano rings', view.exposure, params.exposure),
@@ -471,11 +476,25 @@ async function main() {
     desktop.deep.onProgress((p) => {
       // any song done: the Analysed list, if it is open
       if (p.state === 'done' && switcher.library.mode === 'deep' && switcher.library.isOpen) switcher.library.loadAnalysed();
-      if (S.id !== `${p.source}:${p.id}`) return;
+      const key = `${p.source}:${p.id}`;
+      const title = switcher.find(key)?.title ?? p.id;
+      if (S.id !== key) {
+        // another song (changed away while it ran): a note only; it opens with its deep analysis next time
+        if (p.state === 'done') notice({ title: 'Deep analysis ready', text: `${title} · find it under Analysed in the library` });
+        return;
+      }
       deepProgress = p;
       syncBar();
-      if (p.state === 'done') useDeep(S).catch((err) => toast(`Could not load the deep analysis: ${err.message}`));
-      else if (p.state === 'error') toast(stageText(p), 8000);
+      // the playing song: the garden changes to the deep analysis when asked (the student, 2026-11-13), at the
+      // next bar line as before
+      if (p.state === 'done') {
+        const song = S;
+        notice({
+          title: 'Deep analysis ready',
+          text: `${title} · switch the garden to it`,
+          action: { label: 'Switch now', run: () => song === S && useDeep(S).catch((err) => toast(`Could not load the deep analysis: ${err.message}`)) },
+        });
+      } else if (p.state === 'error') toast(stageText(p), 8000);
     });
   }
 
@@ -550,6 +569,7 @@ async function main() {
     hud.sampler = S.sampler;
     hud.drumTrack = S.drumTrack;
     deepProgress = null;
+    closeNotice(); // (a "Switch now" for the song before)
     showSong();
     if (old !== next) playback.arrived(S.id);
     // halfway down: the song title and the stem chips turn to the new song (mutes / solo carry over,

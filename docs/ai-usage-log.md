@@ -791,5 +791,19 @@ in-app checks (player, panels, collapse, lyrics) run again, all passed.
 with the UI hidden (the background's median luminance: 12.9 without bloom, 21.6 with it; the camera move and the
 lyric wall were ruled out) and compared bloom variants with screenshots. **Student chose** the recommended one:
 radius 0.3 (was 0.5), threshold 0.15 (was 0.05), strength 2.1 unchanged: 17.8.**Student then asked** for the radius and threshold in the brightness panel: two sliders under Bloom (defaults from
-one BLOOM constant in SceneGPU.js). Checked in the app. Tests: web 90.
+one BLOOM constant in SceneGPU.js). Checked in the app. Tests: web 90.**Student then set** new bloom defaults in the panel (strength 1.3, radius 0.03, threshold 0.25) and asked for a
+stronger glow on the two vocal rings only. AI explained that the bloom is global and added a second bloom on the
+vocal rings alone (the scene pass writes a `vocalGlow` channel, 1 where a vocal ring is drawn; that bloom takes the
+colour times the channel), with "Vocal glow" and "Vocal glow radius" sliders. Checked in the app: only the rings
+glow more, the frame rate unchanged. Tests: web 90.
+
+### Deep analysis done: a note with "Switch now" (2026-11-13)
+
+**Student asked** for a note when a deep analysis finishes, with a one-click switch, and decided (from AI's
+options) that the playing song no longer switches by itself, and that another song's finished analysis gets a note
+without a button. **AI (Claude Code)** implemented it: ui/Notice.js (bottom right, above the player; one at a time;
+with a button it stays, without one it closes after 8 s), "Switch now" runs the existing switch at the next bar
+line, a blue dot on the player's deep button while it waits, the note closed on a song change; the two end-to-end
+scripts click "Switch now". Checked in the app with a made-up "done" event for another song; the "Switch now" path
+needs a real analysis (the end-to-end scripts need the student's audio and stems), not run. Tests: web 90.
 
