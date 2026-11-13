@@ -501,7 +501,7 @@ test('two singers named in the song info: the gender split runs with the other f
   const g = mock.creates.find((c) => c.sepType === 57);
   assert.ok(g, 'the gender split was sent');
   assert.deepEqual(g.opts, { add_opt1: '2', add_opt2: '0' }); // MelRoformer 2025.01, from the vocals
-  assert.deepEqual(splits.at(-1).match(/_vocals\.flac$/)?.[0], '_vocals.flac'); // in parts of SW's vocals
+  assert.ok(splits.some((f) => /_vocals\.flac$/.test(f)), 'SW\'s vocals were split into parts'); // (jobs start in any order)
 });
 
 test('"Split two singers" later: only the gender split, from the kept stems, applied to the cached analysis', async () => {
