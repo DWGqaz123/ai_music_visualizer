@@ -15,20 +15,28 @@ export class SpectrumMountain {
     this.cols = mountainColumns(m, bands);
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); // base at y = 0, scaled in y
     this.gain = uniform(1); // brightness, live (tuning panel)
+    this.show = uniform(1); // shown while the bass sounds (gardenState.js Presence); hidden at 0
     const mat = new THREE.MeshBasicNodeMaterial();
+    this.material = mat;
     mat.colorNode = Fn(() => {
       // bright edges and top, dim faces; instance colour (rgb x glow) multiplies this
       const e = max(abs(uv().x.sub(0.5)), abs(uv().y.sub(0.5))).mul(2);
       const edge = smoothstep(0.8, 0.97, e);
       const top = smoothstep(0.5, 0.9, normalLocal.y);
       const grad = positionLocal.y.mul(0.7).add(0.3);
-      return vec4(vec3(float(0.16).add(edge.mul(1.3)).add(top.mul(0.45))).mul(grad).mul(this.gain), 1);
+      return vec4(vec3(float(0.16).add(edge.mul(1.3)).add(top.mul(0.45))).mul(grad).mul(this.gain).mul(this.show), 1);
     })();
     this.mesh = new THREE.InstancedMesh(geo, mat, this.cols.length);
     this.mesh.frustumCulled = false;
     this.color = new THREE.Color().fromArray(m.color);
     this.tmp = { m4: new THREE.Matrix4(), c: new THREE.Color(), out: {} };
     this.cols.forEach((_, k) => this.mesh.setColorAt(k, this.color));
+  }
+
+  // visibility 0..1 (the layer key hides the mesh itself; this hides its material)
+  setShow(v) {
+    this.show.value = v;
+    this.material.visible = v > 0.001;
   }
 
   update(levels) {
@@ -173,11 +181,11 @@ export class VocalRing {
     this.mesh.add(this.tumble);
   }
 
-  // fade in / out over `fadeSec` (real time dt): the second singer's ring, only in a duet
-  fade(want, dt, fadeSec = 0.8) {
-    this.visible = want ? Math.min(1, this.visible + dt / fadeSec) : Math.max(0, this.visible - dt / fadeSec);
-    this.show.value = this.visible;
-    this.ring.visible = this.visible > 0.001;
+  // visibility 0..1: shown while its singer sounds (gardenState.js Presence; the second ring only in a duet)
+  setShow(v) {
+    this.visible = v;
+    this.show.value = v;
+    this.ring.visible = v > 0.001;
   }
 
   update(f) {

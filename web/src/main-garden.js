@@ -20,7 +20,7 @@ import { PianoTrack } from './data/PianoTrack.js';
 import { BEAM_PIECES, Beams } from './garden/Beams.js';
 import { FallStreaks, RecordBase, SpectrumMountain, SummitBallView, VocalRing } from './garden/GardenGPU.js';
 import {
-  BeamTrack, GARDEN, SummitBall, bandAt, barPos, columnHeight, recordFrame, vocal2Params, vocalFrame,
+  BeamTrack, GARDEN, Presence, SummitBall, bandAt, barPos, columnHeight, recordFrame, vocal2Params, vocalFrame,
 } from './garden/gardenState.js';
 import { SongFall } from './garden/transition.js';
 import { GuitarRing } from './garden/GuitarRing.js';
@@ -204,13 +204,15 @@ async function main() {
   // the second singer of a duet
   const vocal2Param = vocal2Params();
   const vocal2 = new VocalRing(vocal2Param);
-  vocal2.fade(false, 1, 1);
+  vocal2.setShow(0);
   // ?strings=tight: the other radius candidate of the string ring
   const guitarRing = new GuitarRing(STRINGS, STRINGS.radii[new URLSearchParams(location.search).get('strings')] ?? STRINGS.radii.wide);
   const beams = new Beams();
   const lyricWall = new LyricWall(GARDEN.camera);
   const streaks = new FallStreaks();
   const levels = new Float32Array(MOUNTAIN_BANDS);
+  // shown while their stem sounds (gardenState.js Presence); the summit ball and the record always
+  const presence = { bass: new Presence(), piano: new Presence(), vocals: new Presence(), vocals2: new Presence(), guitar: new Presence() };
 
   say('loading song…');
   const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' });
@@ -420,8 +422,8 @@ async function main() {
   });
   const autoHide = new AutoHide(() => S.player.playing && !queueDrawer.isOpen && !switcher.library.isOpen && !bar.root.querySelector(':focus-visible'));
   // a stem that is not heard (muted, or another one soloed) is shown as silent: its features read 0,
-  // the piano plays no notes, the drums drop no beams. The elements keep their brightness and just
-  // rest, as in a quiet passage of the song.
+  // the piano plays no notes, the drums drop no beams; and, as in a quiet passage of the song, its
+  // element is not seen at all (presence, below: the student, 2026-11-13; the ball and the record stay).
   const heard = (stem) => S.player.audible(stem);
   const shown = {
     sample: (stem, name, t) => (heard(stem) ? S.sampler.sample(stem, name, t) : 0),
@@ -707,19 +709,27 @@ async function main() {
     sim.view.pianoLevel.value = pf.level;
     for (let k = 0; k < MOUNTAIN_BANDS; k++) levels[k] = shown.sample('bass', `spec_${k}`, t);
     mountain.update(levels);
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.1, now - (lastFrameAt ?? now));
+    // each element only while its stem sounds (Presence): silent or muted, it is not seen
+    mountain.setShow(presence.bass.update(shown.sample('bass', 'level', t), t, dt));
+    view.show.value = presence.piano.update(pf.level, t, dt);
+    view.material.visible = view.show.value > 0.001;
     // drums: beams falling onto the plane below the record, ripples where they land
     beams.update(S.beamTrack, t, heard('drums'), scene.controls.getAzimuthalAngle());
     record.update(recordFrame(S.beats.beatPos(t), GARDEN.record, barPos(S.downbeats, t)), shown.sample('bass', 'env_slow', t));
-    vocal.update(vocalFrame(t, shown, S.vocalPitchMedian));
-    const now = performance.now() / 1000;
-    const dt = Math.min(0.1, now - (lastFrameAt ?? now));
-    // the second singer (a duet): its own stem, the same reference pitch; fades in / out with the duet
-    vocal2.fade(!!S.duet, dt);
-    if (S.duet) vocal2.update(vocalFrame(t, shown, S.vocalPitchMedian, vocal2Param, 'vocals2'));
+    const vf = vocalFrame(t, shown, S.vocalPitchMedian);
+    vocal.update(vf);
+    vocal.setShow(presence.vocals.update(vf.level, t, dt));
+    // the second singer (a duet): its own stem, the same reference pitch; only in a duet
+    const vf2 = S.duet ? vocalFrame(t, shown, S.vocalPitchMedian, vocal2Param, 'vocals2') : null;
+    if (vf2) vocal2.update(vf2);
+    vocal2.setShow(presence.vocals2.update(vf2 ? vf2.level : 0, t, dt));
     // guitar strings: features read 0 and no plucks while the guitar is not heard
     const g = S.guitar;
     const gf = g ? guitarFrame(t, { sampler: shown, onsets: heard('guitar') ? g.onsets : noOnsets, lead: g.lead, bounds: g.bounds }, STRINGS, guitarOut) : null;
-    guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown, dt);
+    presence.guitar.update(gf ? Math.max(...gf.level) : 0, t, dt);
+    guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown && presence.guitar.want, dt);
     // lyrics on the far wall: shaken by the kick and the snare while the drums are heard; faded out while
     // the island falls to the next song
     lyricWall.lyrics = S.lyrics;

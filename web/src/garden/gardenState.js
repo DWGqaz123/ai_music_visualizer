@@ -269,6 +269,37 @@ export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal, stem = 'vo
 
 // ---------------- drum layers ----------------
 
+// an element is shown only while its stem sounds (the student, 2026-11-13: silent, as in a quiet passage or
+// muted, it is not seen at all; the summit ball and the record always are). present(): the element's own
+// driving value was above `threshold` within the last `hold` s of song time (short gaps between notes do not
+// make it flicker); fade(): its visibility moving towards that, in real time
+export const PRESENCE = { threshold: 0.02, hold: 1.5, fadeIn: 0.25, fadeOut: 0.8 };
+
+export class Presence {
+  constructor(p = PRESENCE) {
+    this.p = p;
+    this.last = -Infinity; // song time of the last sound
+    this.value = 0; // 0 hidden .. 1 shown
+    this.want = false; // it sounds (within the hold)
+  }
+
+  // active: the element's driving value at song time t; dt: real seconds since the last frame
+  update(active, t, dt) {
+    if (this.last > t) this.last = -Infinity; // a seek back: what came before is not known
+    if (active > this.p.threshold) this.last = t;
+    const want = t - this.last <= this.p.hold;
+    this.want = want;
+    this.value = want ? Math.min(1, this.value + dt / this.p.fadeIn) : Math.max(0, this.value - dt / this.p.fadeOut);
+    return this.value;
+  }
+
+  // after a seek or a song change: shown at once if the element sounds there (no fade from nothing)
+  reset() {
+    this.last = -Infinity;
+    this.value = 0;
+  }
+}
+
 // kick resonance: impulse response of an under-damped second-order system (mass-spring-damper),
 // h(tau) = e^(-zeta w tau) sin(w_d tau) for tau >= 0. Course link: second-order resonant system.
 export function kickImpulse(tau, k = GARDEN.drums.kick) {

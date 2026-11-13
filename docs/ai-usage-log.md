@@ -839,3 +839,12 @@ failing for the song, silently (the strip showed it muted while nothing changed)
 were dropped. Fixed: a failed load is retried, the change taken back with a note; clicks during a change apply and
 carry over. Tests: web 96 (a retry test that fails without the fix); in-app strip check 14/14, player 13/13.
 
+### Silent elements not seen at all (2026-11-13)
+
+**Student noticed** that with stems muted the garden showed only the ball (the other elements as faint remains),
+and decided (from AI's options) that a silent element, in a quiet passage or muted, is not seen at all, while the
+summit ball and the record always stay. **AI (Claude Code)** implemented Presence in gardenState.js (the element's
+own driving value above 0.02 within the last 1.5 s of song time; fade in 0.25 s, out 0.8 s) for the mountain,
+the piano rings, both vocal rings and the guitar strings, independent of the layer keys; a unit test; checked in
+the app (all muted: only the record and the ball; bass muted: only the mountain gone). Tests: web 99.
+
