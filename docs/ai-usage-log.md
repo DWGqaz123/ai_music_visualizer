@@ -807,3 +807,12 @@ line, a blue dot on the player's deep button while it waits, the note closed on 
 scripts click "Switch now". Checked in the app with a made-up "done" event for another song; the "Switch now" path
 needs a real analysis (the end-to-end scripts need the student's audio and stems), not run. Tests: web 90.
 
+### "Analyse now" card and "full power" badge (2026-11-13)
+
+**Student asked** for a large card offering a one-click deep analysis while a song has none, and a badge at the top
+right once a song's deep analysis is in use. **AI (Claude Code)** implemented ui/DeepPrompt.js: the card (what it
+adds, the cost for the tier, Analyse now, or Set up MVSEP key which opens the Deep panel with its consent notice;
+Not now for the session; the stage and Cancel while it runs; gone when done) and the badge. Checked in the app
+with an imported made-up tone and a throwaway profile (no key): the card, Set up, Not now, the badge; "Analyse now"
+with a key and the running state need a real MVSEP run, not done here. Tests: web 90.
+

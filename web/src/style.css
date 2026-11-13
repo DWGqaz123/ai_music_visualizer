@@ -1737,3 +1737,112 @@ body.player-collapsed .notice {
   background: #8fb8ff;
 }
 
+/* ---------- deep analysis: the "Analyse now" card and the badge (ui/DeepPrompt.js) ---------- */
+.deep-prompt {
+  position: fixed;
+  top: 50%;
+  right: 16px;
+  z-index: 5; /* under the panels */
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(300px, calc(100vw - 32px));
+  padding: 18px 18px 16px;
+  box-sizing: border-box;
+  border: 1px solid rgba(201, 184, 255, 0.28);
+  border-radius: 16px;
+  background: rgba(14, 14, 24, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--fg);
+  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transform: translateY(-50%);
+  transition: opacity 0.4s;
+}
+
+.deep-prompt[hidden],
+.deep-badge[hidden] {
+  display: none;
+}
+
+.dp-title {
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.dp-text {
+  color: rgba(230, 230, 238, 0.82);
+}
+
+.dp-cost {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dp-btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.dp-btn {
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--fg);
+  font: 600 13px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.dp-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.dp-btn.primary {
+  flex: 1;
+  border-color: transparent;
+  background: var(--accent);
+  color: #12121c;
+}
+
+.dp-btn.primary:hover {
+  background: #ddd2ff;
+}
+
+.deep-badge {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 4; /* under the panels */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid rgba(127, 224, 176, 0.3);
+  border-radius: 999px;
+  background: rgba(12, 12, 20, 0.72);
+  color: rgba(230, 230, 238, 0.85);
+  font: 12px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transition: opacity 0.4s;
+}
+
+.deep-badge b {
+  color: #7fe0b0;
+  font-weight: 600;
+}
+
+.deep-badge i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7fe0b0;
+  box-shadow: 0 0 8px #7fe0b0;
+}
+
+body.idle .deep-prompt,
+body.idle .deep-badge {
+  opacity: 0;
+  pointer-events: none;
+}
+

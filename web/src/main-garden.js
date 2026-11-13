@@ -44,6 +44,7 @@ import { DeepPanel, stageText } from './ui/DeepPanel.js';
 import { SongSwitcher } from './ui/SongSwitcher.js';
 import { toast } from './ui/Toast.js';
 import { closeNotice, notice } from './ui/Notice.js';
+import { DeepPrompt } from './ui/DeepPrompt.js';
 import { StemMixer } from './ui/StemMixer.js';
 import { TunePanel } from './ui/TunePanel.js';
 import { ParticleSimGPU } from './webgpu/ParticleSimGPU.js';
@@ -312,6 +313,19 @@ async function main() {
     seekBy: (dt) => S.player.seek(S.player.position() + dt),
   });
   const songMeta = (key) => switcher.find(key) ?? { key, title: key, colors: ['#888', '#444'] };
+  const deepPrompt = desktop
+    ? new DeepPrompt(document.body, {
+      analyse: () => {
+        const { source, id } = parseKey(S.id);
+        desktop.deep.analyse(source, id).catch((err) => toast(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')));
+      },
+      setUp: () => deepPanel?.show(true),
+      cancel: () => {
+        const { source, id } = parseKey(S.id);
+        desktop.deep.cancel(source, id);
+      },
+    })
+    : null;
   // the bar's right part follows the song: stems (only a song with stems), deep analysis state
   let deepProgress = null; // the current song's latest progress from the desktop app
   const syncBar = () => {
@@ -325,8 +339,32 @@ async function main() {
     else if (S.analysis === 'deep' || S.analysis === 'curated') bar.setDeep('ready', layer);
     else if (deepProgress?.state === 'error') bar.setDeep('error', `Deep analysis failed: ${stageText(deepProgress)}`);
     else bar.setDeep('none', `${layer}${desktop && parseKey(S.id).source !== 'curated' ? ' · Deep analysis: open the panel to run it' : ''}`);
+    syncPrompt(running);
+  };
+  // the large "Analyse now" card (a song with no deep analysis yet) and the "full power" badge (in use)
+  const canAnalyse = () => !!desktop && parseKey(S.id).source !== 'curated';
+  const syncPrompt = async (running) => {
+    if (!deepPrompt) return;
+    const key = S.id;
+    const deep = S.analysis === 'deep';
+    if (!canAnalyse() || deep || deepProgress?.state === 'done') deepPrompt.show(key, null, { deep });
+    else if (running) deepPrompt.show(key, 'running', { stage: stageText(deepProgress) });
+    else {
+      const settings = await desktop.deep.settings();
+      if (key === S.id) deepPrompt.show(key, 'offer', { settings });
+    }
   };
   const showSong = () => {
+    // the song's deep analysis state (one may be running already: started before, or for this song elsewhere)
+    if (canAnalyse()) {
+      const song = S;
+      const { source, id } = parseKey(S.id);
+      desktop.deep.status(source, id).then(({ progress }) => {
+        if (song !== S) return;
+        deepProgress = progress;
+        syncBar();
+      });
+    }
     const meta = songMeta(S.id);
     bar.setPlayer(S.player);
     bar.setSong(meta);
