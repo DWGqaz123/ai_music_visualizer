@@ -847,4 +847,8 @@ summit ball and the record always stay. **AI (Claude Code)** implemented Presenc
 own driving value above 0.02 within the last 1.5 s of song time; fade in 0.25 s, out 0.8 s) for the mountain,
 the piano rings, both vocal rings and the guitar strings, independent of the layer keys; a unit test; checked in
 the app (all muted: only the record and the ball; bass muted: only the mountain gone). Tests: web 99.
+**Student then asked** for the summit ball 50 % bigger: radius 0.135 (was 0.09; the physics rests it one radius
+above the summit, the fall's streak spacing uses the same value). Checked with a screenshot. Tests: web 99.**Student then asked** for more pattern on the ball, like a disco ball: AI replaced the latitude / longitude grid with
+16 rows of square mirror tiles (fewer per row towards the poles), dark seams, per-tile tilt so the tiles facing a
+light flash as the ball spins, and a few twinkling by song time. Checked with close-up screenshots. Tests: web 99.
 

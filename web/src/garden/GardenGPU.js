@@ -4,7 +4,7 @@
 
 import * as THREE from 'three/webgpu';
 import {
-  abs, atan, cos, float, Fn, fract, max, mix, mrt, normalLocal, normalView, positionGeometry, positionLocal, positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, vec2, vec3, vec4,
+  abs, asin, atan, clamp, cos, float, floor, Fn, fract, hash, max, mix, mrt, normalLocal, normalView, positionGeometry, positionLocal, positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import { GARDEN, mountainColumns, mountainFrame } from './gardenState.js';
 
@@ -62,24 +62,34 @@ export class SummitBallView {
     this.b = b;
     this.air = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
+    this.time = uniform(0); // song time (the tiles' twinkle: the same picture after a seek)
     const col = vec3(...b.color);
     const mat = new THREE.MeshBasicNodeMaterial();
-    // glowing meridians and latitude lines in the ball's own frame, so the spin is visible
+    // a disco ball (the student, 2026-11-13; a latitude / longitude grid before): rows of small square
+    // mirror tiles in the ball's own frame (fewer to a row towards the poles, so they stay square), thin
+    // dark gaps between them; each tile tilted a little differently, so the tiles facing the light
+    // (up-left, towards the viewer) flash one by one as the ball spins, and a few twinkle on their own
+    const ROWS = 16;
     mat.colorNode = Fn(() => {
       const p = positionLocal.normalize();
-      const lon = fract(atan(p.z, p.x).div(2 * Math.PI).mul(8));
-      const lat = fract(p.y.mul(2.5).add(0.5));
-      const line = max(smoothstep(0.1, 0.0, abs(lon.sub(0.5)).sub(0.4).negate()), smoothstep(0.08, 0.0, abs(lat.sub(0.5)).sub(0.42).negate()));
+      const rowF = asin(clamp(p.y, -1, 1)).div(Math.PI).add(0.5).mul(ROWS);
+      const row = floor(rowF);
+      const v = fract(rowF);
+      const perRow = max(float(4), floor(cos(row.add(0.5).div(ROWS).sub(0.5).mul(Math.PI)).mul(ROWS * 2)));
+      const colF = atan(p.z, p.x).div(2 * Math.PI).add(0.5).mul(perRow);
+      const u = fract(colF);
+      const gap = smoothstep(0, 0.1, u).mul(smoothstep(1, 0.9, u)).mul(smoothstep(0, 0.12, v)).mul(smoothstep(1, 0.88, v));
+      const facet = hash(row.mul(131).add(floor(colF)));
+      const light = vec3(-0.35, 0.6, 0.72).normalize(); // (view space)
+      const flash = smoothstep(0.86, 0.97, normalView.dot(light).add(facet.sub(0.5).mul(0.3)));
+      const twinkle = pow(sin(this.time.mul(2.5).add(facet.mul(40))).mul(0.5).add(0.5), 16).mul(0.7);
       const rim = float(1).sub(abs(normalView.dot(positionViewDirection)));
-      // the body brightens in flight; the grid goes from bright lines on a dim body to dark lines
-      // on a bright body, so it always shows
-      const g = this.air;
-      const body = float(0.07).add(rim.mul(rim).mul(0.25)).add(g.mul(0.55));
-      const lit = col.mul(body.add(line.mul(0.55)));
-      const dark = col.mul(body.mul(line.mul(0.8).oneMinus()));
-      return vec4(mix(lit, dark, smoothstep(0.1, 0.6, g)).mul(this.gain), 1);
+      // the tiles brighten in flight
+      const tile = float(0.08).add(facet.mul(0.2)).add(rim.mul(rim).mul(0.2)).add(this.air.mul(0.5));
+      const c = col.mul(tile).add(vec3(0.85, 0.92, 1).mul(flash.add(twinkle).mul(1.3)));
+      return vec4(c.mul(gap.mul(0.88).add(0.12)).mul(this.gain), 1);
     })();
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(b.radius, 40, 24), mat);
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(b.radius, 64, 40), mat);
     this.mesh = new THREE.Group(); // positioned on the summit, tilted spin axis
     this.mesh.add(this.ball);
     this.mesh.rotation.z = b.spinTilt; // meridian tops lean left from the default view
@@ -90,6 +100,7 @@ export class SummitBallView {
     this.mesh.position.set(0, ball.y, 0);
     this.ball.rotation.y = t * this.b.spin + this.spinOffset;
     this.air.value = Math.min(1, ball.air / 0.3);
+    this.time.value = t;
   }
 }
 

@@ -26,7 +26,7 @@ export const GARDEN = {
   },
   // ball on the summit of the mountain (world units, seconds)
   ball: {
-    radius: 0.09,
+    radius: 0.135, // (0.09 until 2026-11-13: the student made it 50 % bigger)
     footprint: 0.21, // columns within this distance of the axis carry the ball (centre + 2 rings, so it is never sunk)
     gravity: 5.0, // floaty
     maxLaunch: 2.6, // m/s cap on the throw (max hop ~ v^2 / 2g = 0.68)

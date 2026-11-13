@@ -33,7 +33,7 @@ export const TRANSITION = {
   settle: 0.35, // s the camera keeps braking after the ball has landed
   pullBack: 1.0, // s after the landing (= the new song starting) until the camera is back at its usual distance
   streaks: false, // light streaks rushing past while falling (off for now: student is comparing)
-  radius: 0.09, // ball radius (for streak spacing only; landing heights come from the caller)
+  radius: 0.135, // ball radius, as GARDEN.ball.radius (for streak spacing only; landing heights come from the caller)
 };
 
 // forward travel of the ball: bounced off at speed, easing to the step, zero speed at the end
