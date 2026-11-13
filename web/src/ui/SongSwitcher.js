@@ -1,5 +1,5 @@
-// Song pill (top centre): the current song with a small vinyl in its colours; a click opens the song
-// library (Library.js, a drawer on the left: Local / NetEase). Choosing a song calls onSelect(key) (the
+// Song pill (top centre): the current song with a small vinyl in its colours. Hovering it brings out the
+// playing song's card and the library below it (Library.js); a click keeps them open. Choosing a song calls onSelect(key) (the
 // page changes the song in place and calls setCurrent once it has); without onSelect the page is reloaded
 // with ?song=<key>. A song change turns the pill's face (3D carousel). The full-screen fade only covers
 // the first load (reveal).
@@ -11,7 +11,8 @@ const OUT_MS = 420; // the old face's turn away (carousel-out, 0.45 s)
 const UNKNOWN = { title: '', artist: '', colors: ['#888', '#444'] };
 
 export class SongSwitcher {
-  constructor(container, current, { sources, onSelect = null, onImport = null, toast = () => {} }) {
+  // analysis(): the playing song's layer (curated / deep / instant / live), shown on its card
+  constructor(container, current, { sources, onSelect = null, onImport = null, toast = () => {}, analysis = () => null }) {
     this.current = current;
     this.sources = sources;
     this.onSelect = onSelect;
@@ -22,7 +23,15 @@ export class SongSwitcher {
     this.root = document.createElement('div');
     this.root.className = 'sw';
     container.appendChild(this.root);
-    this.library = new Library(document.body, { sources, current: () => this.current, onSelect: (key) => this.select(key), onImport, toast });
+    this.library = new Library(document.body, {
+      sources,
+      current: () => this.current,
+      analysis,
+      anchor: () => this.root.querySelector('.sw-pill')?.getBoundingClientRect(),
+      onSelect: (key) => this.select(key),
+      onImport,
+      toast,
+    });
     this.render();
     this.refresh();
   }
@@ -52,7 +61,7 @@ export class SongSwitcher {
 
   showSource(id) {
     this.library.showMode(id);
-    this.library.open(true);
+    this.library.open(true, { sticky: true });
   }
 
   // animate: the new face comes up from below (after the old one has turned away, see setCurrent)
@@ -69,9 +78,20 @@ export class SongSwitcher {
       face.classList.add('carousel-in');
       setTimeout(() => face.classList.remove('carousel-in'), 600);
     }
-    this.root.querySelector('.sw-pill').addEventListener('click', (e) => {
+    const pill = this.root.querySelector('.sw-pill');
+    pill.addEventListener('click', (e) => {
       e.stopPropagation();
+      clearTimeout(this.hoverTimer);
       this.library.toggle();
+    });
+    // hovering: out after a short pause (not when the pointer only passes by)
+    pill.addEventListener('pointerenter', () => {
+      this.library.pointer('pill', true);
+      this.hoverTimer = setTimeout(() => this.library.open(true), 120);
+    });
+    pill.addEventListener('pointerleave', () => {
+      clearTimeout(this.hoverTimer);
+      this.library.pointer('pill', false);
     });
   }
 

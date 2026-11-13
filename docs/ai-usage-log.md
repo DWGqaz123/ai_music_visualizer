@@ -660,3 +660,12 @@ partition, sandbox, 163.com pages only; cookies checked with `login_status`, sto
 on logout). Tests: desktop 22, web 56, NetEase end to end 28 (mock login page), deep 19 PASS. The real login on
 the campus network: by the student.
 
+### Song card from the pill (2026-11-12)
+
+**Student sketched** the interaction: hovering the song pill brings out a card for the song to the left, which
+then unfolds downwards into its playlist / the playlists / daily picks. **AI (Claude Code) implemented it:** the
+card flies from the pill (FLIP transform), the library unfolds under it (clip-path), folds back when the pointer
+leaves; the card shows cover, title, artist · album, length, source, analysis layer and where the song was
+chosen; the library reopens at that list with the song marked. Found while testing: a second open() during
+the opening cancelled the unfolding (fixed). Tests: NetEase end to end 30, import 8, instant 7, deep 19, web 56.
+

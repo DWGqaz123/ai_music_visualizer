@@ -23,6 +23,8 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
 const ok = (cond, msg) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
+// the library drawer, unless it is already open (an import opens it; a click on the pill would close it)
+const openLibrary = async () => (await page.$('.lib.unfolded')) || (await page.click('.sw-pill'), await page.waitForSelector('.lib.unfolded'));
 const settle = () => page.waitForFunction(() => window.soundscape && !window.soundscape.falling, null, { timeout: 30000 });
 const state = () => page.evaluate(() => {
   const s = window.soundscape;
@@ -40,7 +42,7 @@ ok(await page.evaluate(() => !!window.soundscapeDesktop && typeof require === 'u
 await app.evaluate(({ dialog }, paths) => {
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths });
 }, files.map((f) => path.resolve(f)));
-await page.click('.sw-pill');
+await openLibrary();
 await page.click('.sw-tab[data-tab="local"]');
 await page.click('.sw-import');
 await page.waitForFunction(() => window.soundscape.song.id.startsWith('local:'), null, { timeout: 30000 });
@@ -50,7 +52,7 @@ ok(listed.some((t) => t.startsWith('My files') && t.endsWith(String(files.length
 
 for (const [i, f] of files.entries()) {
   if (i > 0) {
-    await page.click('.sw-pill');
+    await openLibrary();
     await page.click('.sw-tab[data-tab="local"]');
     await page.locator('.sw-item').nth(files.length - 1 - i).click(); // newest first
     await page.waitForTimeout(300);
@@ -80,7 +82,7 @@ writeFileSync(bad, 'not audio');
 await app.evaluate(({ dialog }, p) => {
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
 }, bad);
-await page.click('.sw-pill');
+await openLibrary();
 await page.click('.sw-tab[data-tab="local"]');
 await page.click('.sw-import');
 await page.waitForSelector('.toast.show', { timeout: 5000 });

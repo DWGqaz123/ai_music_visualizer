@@ -74,7 +74,7 @@ const app = await electron.launch({ args: [desktopDir], env });
 const page = await app.firstWindow();
 await page.setViewportSize({ width: 1280, height: 760 });
 const errors = [];
-page.on('pageerror', (e) => errors.push(e.message));
+page.on('pageerror', (e) => (errors.push(e.message), console.log('      page error:', e.message)));
 page.on('console', (m) => m.type() === 'error' && console.log('      page console:', m.text()));
 const settle = () => page.waitForFunction(() => window.soundscape && !window.soundscape.falling, null, { timeout: 60000 });
 const toastHas = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector('.toast.show')?.textContent ?? ''), re.source, { timeout: 20000 });
@@ -144,6 +144,47 @@ await page.waitForTimeout(1500);
 ok(await page.evaluate(() => window.soundscape.player.playing && window.soundscape.player.time() > 30), 'the NetEase song plays, instant layer');
 ok(!existsSync(path.join(userData, 'restricted')), 'nothing of the audio stored while only playing');
 
+// hovering the pill: the song's card flies out to the left and the library unfolds below it, at the list
+// the song was chosen from (the search results), its row marked; leaving folds it back
+await page.mouse.move(900, 500);
+await page.waitForFunction(() => !document.querySelector('.lib').classList.contains('open'), null, { timeout: 5000 });
+const pill = await page.$('.sw-pill');
+const box = await pill.boundingBox();
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+await page.waitForTimeout(260);
+await page.screenshot({ path: path.join(out, 'netease-card-flying.png') });
+// (a screenshot here makes the page think the pointer left: put it back on the pill)
+await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2);
+await page.waitForSelector('.lib.unfolded', { timeout: 5000 });
+await page.waitForTimeout(350);
+const card = await page.evaluate(() => ({
+  title: document.querySelector('.lib-now-title')?.textContent,
+  from: document.querySelector('.lib-from')?.textContent,
+  tags: document.querySelector('.lib-card .sw-tags')?.textContent,
+  list: document.querySelector('.ne-list-head .sw-title')?.textContent,
+  current: document.querySelector('.sw-item.is-current')?.dataset.key,
+}));
+ok(card.title === 'Flame (free)' && /From Results for “flame”/.test(card.from) && /NetEase/.test(card.tags) && /Results for/.test(card.list) && card.current === 'netease:101', `hover: card ${card.title} (${card.tags}; ${card.from}), library at ${card.list}, current row marked`);
+await page.screenshot({ path: path.join(out, 'netease-card.png') });
+await page.mouse.move(900, 500);
+await page.waitForFunction(() => !document.querySelector('.lib').classList.contains('open'), null, { timeout: 5000 });
+ok(true, 'leaving the pill and the card folds it back');
+// every time, not only the first: mid-flight the card is still well to the right of its place
+const flight = [];
+for (let i = 0; i < 2; i++) {
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 }); // (a real move, in steps)
+  await page.waitForFunction(() => document.querySelector('.lib').classList.contains('flying'), null, { timeout: 10000 });
+  await page.waitForTimeout(120);
+  const mid = await page.evaluate(() => document.querySelector('.lib-card').getBoundingClientRect().left);
+  await page.waitForSelector('.lib.unfolded', { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const end = await page.evaluate(() => document.querySelector('.lib-card').getBoundingClientRect().left);
+  flight.push(Math.round(mid - end));
+  await page.mouse.move(900, 500);
+  await page.waitForFunction(() => !document.querySelector('.lib').classList.contains('open'), null, { timeout: 5000 });
+}
+ok(flight.every((d) => d > 50), `the card flies out every time (mid-flight ${flight.join(' / ')} px right of its place)`);
+
 // deep analysis: key + notice, analyse
 await page.click('.deep-toggle');
 await page.fill('.deep-key', 'test-key');
@@ -159,8 +200,9 @@ ok(existsSync(path.join(store, 'mix.m4a')) && existsSync(path.join(store, 'audio
 ok(readdirSync(cache).join() === 'features', 'the features cache holds only the analysis');
 const work = path.join(tmpdir(), 'soundscape-deep');
 ok(!existsSync(path.join(work, 'netease-101')), 'work folder of this song (with the fetched audio) gone afterwards');
-const panel = await page.textContent('.tune.deep');
-ok(/NetEase stems: [\d.]+ MB · 1 song/.test(panel) && /Keep stems of NetEase songs/.test(panel), 'the Deep panel shows the NetEase stems and their switch');
+// (the panel redraws after the analysis: wait for it)
+const panelOk = await page.waitForFunction(() => /NetEase stems: [\d.]+ MB · 1 song/.test(document.querySelector('.tune.deep')?.textContent ?? '') && /Keep stems of NetEase songs/.test(document.querySelector('.tune.deep').textContent), null, { timeout: 10000 }).then(() => true, () => false);
+ok(panelOk, 'the Deep panel shows the NetEase stems and their switch');
 
 // reopen: from the stored stems (stem mute works), no new play URL needed
 const urlsBefore = calls.filter((c) => c.name === 'song_url_v1').length;

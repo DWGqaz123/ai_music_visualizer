@@ -155,11 +155,13 @@ async function main() {
   const app = document.getElementById('app');
   const status = document.getElementById('status');
   const say = (msg) => (status.textContent = msg);
+  let S; // the current song (loadSong)
   const switcher = new SongSwitcher(document.body, songFromUrl(), {
     sources: SOURCES,
     onSelect: (key) => switchTo(key),
     onImport: desktop ? () => desktop.library.pick() : null,
     toast,
+    analysis: () => S?.analysis ?? null,
   });
   status.style.zIndex = 25; // keep the loading message above the fade
   if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (use Chrome, Edge or Safari 26+)');
@@ -181,7 +183,6 @@ async function main() {
 
   say('loading song…');
   const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' });
-  let S;
   try {
     S = await loadSong(songFromUrl(), ctx, mountain);
   } catch (err) {
@@ -530,6 +531,7 @@ async function main() {
     get falling() { return !!fall; },
     get analysis() { return S.analysis; },
     get guitar() { return S.guitar; },
+    library: switcher.library,
   };
 
   // --- imported files (desktop app): File menu / import button / drag and drop ---
