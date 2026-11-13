@@ -57,9 +57,14 @@ export function routingHtml(r) {
     .map(([k, m]) => `<tr class="${r.hidden?.[k] ? 'hidden' : m.verdict}"><td>${esc(k)}</td><td>${m.levelDb} dB</td><td>${Math.round(m.activeFrac * 100)}%</td><td>${esc(m.reason)}</td></tr>`)
     .join('');
   const skipped = r.skipped?.length ? `<div class="deep-note">Not run: ${esc(r.skipped.join(', '))}</div>` : '';
+  // two singers: why the gender split ran, and what it found
+  const d = r.duet;
+  const duet = d
+    ? `<div class="deep-note">Two singers${r.duetHint ? ` (${esc(r.duetHint)})` : ''}: ${d.duet ? `a duet · ${esc(r.roles.vocals?.instrument)} → vocal ring, ${esc(r.roles.vocals2?.instrument)} → vocal ring 2` : `not a duet · ${esc(d.reason)}`}</div>`
+    : '';
   return `<div class="tune-section">Instruments</div>
     <details class="deep-routing"><summary>${esc(r.summary ?? '')}</summary>
-      <table><tr><th>SW stem</th><th>level</th><th>heard</th><th></th></tr>${rows}</table>${skipped}
+      <table><tr><th>SW stem</th><th>level</th><th>heard</th><th></th></tr>${rows}</table>${skipped}${duet}
       ${r.jobsRun ? `<div class="deep-note">MVSEP jobs: ${esc(r.jobsRun.join(', '))} · about ${r.creditsEstimate} credits</div>` : ''}
     </details>`;
 }
@@ -94,6 +99,7 @@ export class DeepPanel {
       if (!this.box.hidden) this.render();
     });
     desktop.deep.onProgress((p) => {
+      if (p.state === 'done') this.routes?.delete(`${p.source}:${p.id}`); // (its routing may have changed)
       const cur = this.song();
       if (cur && p.source === cur.source && p.id === cur.id) this.progress = p;
       if (!this.box.hidden) this.render();
@@ -124,7 +130,15 @@ export class DeepPanel {
     const running = p && (p.state === 'running' || p.state === 'queued');
     let songPart;
     if (!cur || cur.source === 'curated') songPart = '<div class="deep-note">Curated songs are already fully analysed.</div>';
-    else if (cur.analysis === 'deep') songPart = `<div class="deep-note ok">Deep analysis in use${costText(p) ? ` · ${costText(p)}` : ''}.</div>`;
+    else if (cur.analysis === 'deep') {
+      // a song with vocals not split yet: its two singers can be split now (only that job runs)
+      const r = await this.routing(cur);
+      const canSplit = r?.roles?.vocals && !r.duet && !running;
+      songPart = `<div class="deep-note ok">Deep analysis in use${costText(p) ? ` · ${costText(p)}` : ''}.</div>
+        ${running ? `<div class="deep-note">${esc(stageText(p))}</div><button class="deep-btn" data-act="cancel">Cancel</button>` : ''}
+        ${canSplit ? '<button class="deep-btn" data-act="splitSingers" title="A duet of a man and a woman: one vocal ring each (MVSEP male / female split, about 1 credit per minute)">Split two singers</button>' : ''}
+        ${p?.state === 'error' ? `<div class="deep-note">${esc(stageText(p))}</div>` : ''}`;
+    }
     else if (p?.state === 'done') songPart = `<div class="deep-note ok">Deep analysis ready${costText(p) ? ` · ${costText(p)}` : ''}: it comes in at the next bar.</div>`;
     else {
       songPart = `<div class="deep-note">${esc(running || p?.state === 'error' ? stageText(p) : 'Instant layer (from the mix). A deep analysis separates the stems.')}</div>
@@ -182,6 +196,10 @@ export class DeepPanel {
     const cur = this.song();
     try {
       if (what === 'analyse') await this.desktop.deep.analyse(cur.source, cur.id);
+      else if (what === 'splitSingers') {
+        this.routes?.delete(`${cur.source}:${cur.id}`); // read again when it is done
+        await this.desktop.deep.splitSingers(cur.source, cur.id);
+      }
       else if (what === 'cancel') await this.desktop.deep.cancel(cur.source, cur.id);
       else if (what === 'clearKey') await this.desktop.deep.clearKey();
       else if (what === 'clearCache') {

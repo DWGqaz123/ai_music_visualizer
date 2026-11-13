@@ -10,17 +10,15 @@ import soundfile as sf
 ROOT = Path(__file__).resolve().parent.parent
 EPS = 1e-10
 # the desktop app's deep layer runs this pipeline on a temporary folder: songs and configs can live
-# elsewhere (unset: the project's songs/ and config/)
-SONGS_DIR = Path(os.environ.get("SOUNDSCAPE_SONGS_DIR", ROOT / "songs"))
-CONFIG_DIR = Path(os.environ.get("SOUNDSCAPE_CONFIG_DIR", ROOT / "config"))
+# elsewhere (unset: the project's songs/ and config/). Read when used, so one process can work on several.
 
 
 def song_dir(song_id: str) -> Path:
-    return SONGS_DIR / song_id
+    return Path(os.environ.get("SOUNDSCAPE_SONGS_DIR", ROOT / "songs")) / song_id
 
 
 def config_path(song_id: str) -> Path:
-    return CONFIG_DIR / f"{song_id}.json"
+    return Path(os.environ.get("SOUNDSCAPE_CONFIG_DIR", ROOT / "config")) / f"{song_id}.json"
 
 
 def load_config(song_id: str) -> dict:

@@ -58,6 +58,9 @@ export const GARDEN = {
     pitchLift: 0.012, // ring height per semitone from the median vocal pitch
     color: [0.72, 0.58, 1.0], // light purple
   },
+  // the second singer of a duet (deep layer): the same ring tilted and turning the other way, bright red
+  // (the student's choice, 2026-11-12; the kick beams' red is 1.0 0.16 0.22, in another place and shape)
+  vocal2Color: [1.0, 0.2, 0.25],
   // drums (tuned by eye). Times in s, lengths in world units.
   drums: {
     // Every drum hit is a beam of light falling from the sky (y = `sky`) at `fallSpeed`, timed to land
@@ -240,14 +243,21 @@ export function recordFrame(beatPos, r = GARDEN.record, barPos = null) {
   return { angle: 2 * Math.PI * turns, pulse: Math.exp(-frac / 0.12), beat: Math.floor(beatPos) };
 }
 
-// vocal ring inputs at t
-export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal) {
-  const level = sampler.sample('vocals', 'level', t);
-  const env = sampler.sample('vocals', 'env_fast', t);
-  const pitch = sampler.sample('vocals', 'pitch_midi', t);
-  const conf = sampler.sample('vocals', 'pitch_conf', t);
+// the second vocal ring's parameters: the first one's, tilted and turning the other way
+export function vocal2Params(color = GARDEN.vocal2Color, v = GARDEN.vocal) {
+  return { ...v, tilt: [-v.tilt[0], v.tilt[1], -v.tilt[2]], spin: -v.spin, tumble: -v.tumble, waveSpeed: -v.waveSpeed, color };
+}
+
+// vocal ring inputs at t for one vocal stem ('vocals', or 'vocals2' of a duet). pitchMedian: the pitch the
+// ring's height is measured from (a duet: the two singers' common reference, so a sung interval is the
+// difference of the two rings' heights)
+export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal, stem = 'vocals') {
+  const level = sampler.sample(stem, 'level', t);
+  const env = sampler.sample(stem, 'env_fast', t);
+  const pitch = sampler.sample(stem, 'pitch_midi', t);
+  const conf = sampler.sample(stem, 'pitch_conf', t);
   const semis = Math.max(-12, Math.min(12, pitch - pitchMedian)) * Math.min(1, conf * 1.5) * level;
-  const amps = [1, 2, 3, 4, 5, 6].map((k) => sampler.sample('vocals', `as_a${k}`, t) * level);
+  const amps = [1, 2, 3, 4, 5, 6].map((k) => sampler.sample(stem, `as_a${k}`, t) * level);
   return { level, env, semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin, tumble: t * v.tumble };
 }
 

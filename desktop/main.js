@@ -184,6 +184,11 @@ app.whenReady().then(() => {
     } else throw new Error(`Deep analysis is not available for ${sourceId} songs`);
   });
   handle('deep:cancel', (sourceId, id) => deep.cancel(sourceId, id));
+  // the Deep panel's "Split two singers" on an analysed song
+  handle('deep:splitSingers', async (sourceId, id) => {
+    const song = await source(sourceId).songDetail(id);
+    deep.enqueue({ source: sourceId, id, title: song.title, artist: song.artist, kind: 'gender' });
+  });
   handle('deep:cache', () => deep.cacheInfo());
   handle('deep:list', () => deep.list());
   handle('deep:clearCache', () => deep.clearCache());

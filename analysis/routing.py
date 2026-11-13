@@ -16,11 +16,17 @@ object only (2026-11-11: the guitar has its own element and no longer stands in 
   vocals  the vocal ring   vocals
   piano   the piano rings  piano (notes: Transkun, only when piano is present) -> other's pitch classes
   guitar  the string ring  guitar; `lead` when the song has no vocals (the strings follow its pitch)
+  vocals2 the second vocal ring, in a duet of a man and a woman (task 2026-11-12): the vocals split into
+          a male and a female stem (MVSEP sep_type 57, job `gender`), run when the song info names two
+          singers (duet_hint) or on request; when both are heard and neither is the other's leakage
+          (duet), `vocals` is the one heard longer and `vocals2` the other, in place of the vocals stem
 A role with no instrument is left out: the app uses its instant layer there, the string ring is not
 shown. A guitar that is present but quieter than guitarShowDb is not shown either (too close to the
 threshold: a wrong guess would make the strings flicker with leakage). Stems not used by a role fall
 into `other` (the mix minus every other stem), so the stems still add up to the mix.
 """
+
+import re
 
 import numpy as np
 
@@ -34,7 +40,37 @@ DEFAULTS = {
     # the string ring: a guitar between guitarNearDb and guitarShowDb is not shown ("near the threshold")
     "guitarNearDb": -35.0,
     "guitarShowDb": -25.0,
+    "duetAuto": True,  # split the vocals by gender when the song info names two singers
 }
+
+# two singers in the song info: several artists, or a featuring / duet word in the title
+ARTIST_SPLIT = re.compile(r"\s*(?:/|&|,|，|、|\bx\b|\bX\b|和)\s*")
+DUET_WORDS = re.compile(r"\b(?:feat\.?|ft\.?|duet)(?:\b|\s)|合唱|对唱|對唱", re.IGNORECASE)
+
+
+def duet_hint(title: str = "", artist: str = "") -> str | None:
+    """why the song may be a duet (the gender split is worth running), or None"""
+    names = [a for a in ARTIST_SPLIT.split(artist or "") if a.strip()]
+    if len(names) >= 2:
+        return f"two artists in the song info ({' / '.join(names[:3])})"
+    m = DUET_WORDS.search(title or "")
+    if m:
+        return f"“{m.group(0).strip()}” in the title"
+    return None
+
+
+def duet(measured: dict) -> dict:
+    """measured: measure() of the male and female stems against the mix. A duet when both are present
+    (neither too quiet, too rarely heard, nor the other's leakage): {duet, reason, order: [first, second]},
+    first = the one heard longer (the vocal ring), second = the other (vocal ring 2)."""
+    m, f = measured.get("male"), measured.get("female")
+    if not m or not f:
+        return {"duet": False, "reason": "no male / female stems"}
+    off = [f"{k}: {v['reason']}" for k, v in (("male", m), ("female", f)) if v["verdict"] != "present"]
+    if off:
+        return {"duet": False, "reason": "; ".join(off)}
+    order = sorted(["male", "female"], key=lambda k: -measured[k]["activeFrac"])
+    return {"duet": True, "reason": "both heard", "order": order}
 
 ROLES = {
     "bass": ["bass"],
@@ -46,7 +82,7 @@ ROLES = {
 # roles in the order they pick (an instrument drives one role only; `other` is never used up)
 ROLE_ORDER = ["bass", "drums", "vocals", "piano", "guitar"]
 # the further job a role needs when its own instrument is present
-NEEDS = {"drumsep": "drums", "transkun": "piano"}
+NEEDS = {"drumsep": "drums", "transkun": "piano", "gender": "vocals"}
 
 EPS = 1e-10
 
@@ -116,7 +152,7 @@ def measure(stems: dict, mix: np.ndarray, sr: int, n_fft: int = 2048, hop: int =
     return out
 
 
-def plan(measured: dict, jobs: list[str], cfg: dict | None = None) -> dict:
+def plan(measured: dict, jobs: list[str], cfg: dict | None = None, hint: str | None = None) -> dict:
     """measured: from measure(); jobs: the tier's conditional jobs (drumsep / transkun).
     Returns { present, roles: role -> {instrument, lead?} (only roles with an instrument), jobs: to run,
     hidden: instrument -> why a present one drives nothing }."""
@@ -144,16 +180,20 @@ def plan(measured: dict, jobs: list[str], cfg: dict | None = None) -> dict:
     if "guitar" in roles and "vocals" not in roles:
         roles["guitar"]["lead"] = True  # instrumental music: the guitar is the lead
     run = [j for j in jobs if NEEDS.get(j) and roles.get(NEEDS[j], {}).get("instrument") == NEEDS[j]]
-    return {"present": present, "roles": roles, "jobs": run, "hidden": hidden}
+    # the gender split: only with vocals and a reason to think two singers sing (hint), when allowed
+    if "gender" in run and not (hint and cfg["duetAuto"]):
+        run.remove("gender")
+    return {"present": present, "roles": roles, "jobs": run, "hidden": hidden, "duetHint": hint if "gender" in run else None}
 
 
 def summary(roles: dict) -> str:
-    """'vocals · drums · bass · piano · guitar', 'drums · bass · guitar (lead)' for the Deep panel."""
+    """'vocals · drums · bass · piano · guitar', 'drums · bass · guitar (lead)', 'female vocals · male vocals ·
+    drums · …' for the Deep panel."""
     parts = []
-    for role in ["vocals", "drums", "bass", "piano", "guitar"]:
+    for role in ["vocals", "vocals2", "drums", "bass", "piano", "guitar"]:
         r = roles.get(role, {})
         inst = r.get("instrument")
         if inst is None:
             continue
-        parts.append(f"{inst} (lead)" if r.get("lead") else inst if inst == role else f"{inst} (for {role})")
+        parts.append(f"{inst} (lead)" if r.get("lead") else inst if inst == role or role.startswith("vocals") else f"{inst} (for {role})")
     return " · ".join(parts) if parts else "nothing separated: instant layer"

@@ -17,6 +17,9 @@
 // Progress goes to onProgress({ key, state, stage, parts: [{ job, stage, position, queue }], step,
 // message, kind }); when done, features/deep.json gets `mvsep`: per-job queue / separate times, credits.
 // A failure leaves the work folder (downloads kept for a retry); cancel deletes it.
+// A job of kind 'gender' (the Deep panel's "Split two singers") works on an analysed song instead: from its
+// kept web stems, only the gender split runs, and its result is applied to the cached analysis
+// (analysis/deep.py duet-prep / duet-apply).
 
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -185,7 +188,8 @@ export class DeepPipeline {
   }
 
   // job: { source, id, title, artist, input (path of the audio) | fetchInput(work),
-  //        keepSetting (the setting that keeps its stems: keepStems / keepNeteaseStems) }
+  //        keepSetting (the setting that keeps its stems: keepStems / keepNeteaseStems), kind ('gender':
+  //        split an analysed song's two singers) }
   enqueue(job) {
     job.key = DeepPipeline.key(job.source, job.id);
     if (this.current?.key === job.key || this.queue.some((j) => j.key === job.key)) return;
@@ -225,18 +229,23 @@ export class DeepPipeline {
     return path.join(this.workRoot, job.key);
   }
 
-  async run(job) {
-    const { signal } = job.abort;
-    const t0 = Date.now();
+  async account() {
     const settings = await this.settings.public();
     const token = await this.settings.key();
     if (!token) throw new MvsepError('key', 'No MVSEP key: add yours in Settings');
     if (!settings.consented) throw new MvsepError('key', 'Confirm the MVSEP notice in Settings first');
+    return { settings, client: this.client(token) };
+  }
+
+  async run(job) {
+    if (job.kind === 'gender') return this.runGender(job);
+    const { signal } = job.abort;
+    const t0 = Date.now();
+    const { settings, client } = await this.account();
     const tier = this.tiers[settings.tier];
     const work = this.work(job);
     const song = path.join(work, 'songs', job.id);
     const mvsep = path.join(song, 'stems', 'mvsep');
-    const client = this.client(token);
 
     this.progress(job, { state: 'running', stage: 'prepare' });
     if (job.fetchInput) {
@@ -253,9 +262,9 @@ export class DeepPipeline {
     // 1. the jobs every song needs (SW; on hq also the dedicated models), side by side
     const mv = await this.runJobs(job, tier.jobs.filter((j) => !j.when), ctx);
     // 2. what the song really has (analysis/deep.py detect, local, a few seconds): DrumSep only with
-    //    drums, Transkun only with piano
+    //    drums, Transkun only with piano, the gender split only with vocals and two singers in the song info
     this.progress(job, { state: 'running', stage: 'detect', parts: [...parts.values()].map((q) => ({ ...q })) });
-    const plan = await this.runPy(['detect', work, job.id, '--tier', settings.tier], { signal });
+    const plan = await this.runPy(['detect', work, job.id, '--tier', settings.tier, '--title', job.title ?? '', '--artist', job.artist ?? ''], { signal });
     const later = tier.jobs.filter((j) => j.when && plan.jobs?.includes(j.name));
     for (const j of tier.jobs) if (j.when && !later.includes(j)) parts.get(j.name).stage = 'skipped';
     // 3. those, side by side
@@ -287,6 +296,44 @@ export class DeepPipeline {
     const summary = JSON.parse(await readFile(summaryFile, 'utf8').catch(() => '{}'));
     await writeFile(summaryFile, JSON.stringify({ ...summary, mvsep: report }, null, 1));
     this.progress(job, { state: 'done', missing: done.missing, seconds: report.totalSec, credits: used, routing: plan.summary ?? null });
+  }
+
+  // "Split two singers" on an analysed song: the gender split of its kept vocals stem, applied to the cache
+  async runGender(job) {
+    const { signal } = job.abort;
+    const t0 = Date.now();
+    const d = await this.ready(job.source, job.id);
+    if (!d) throw new MvsepError('failed', 'Analyse the song first');
+    if (!d.routing.roles.vocals) throw new MvsepError('failed', 'This song has no vocals to split');
+    if (d.routing.duet?.duet) throw new MvsepError('failed', 'The two singers are split already');
+    const web = this.webDir(job.source, job.id);
+    const has = (f) => stat(path.join(web, f)).then(() => true, () => false);
+    if (!(await has('vocals.m4a')) || !(await has('mix.m4a'))) throw new MvsepError('failed', 'Splitting the singers needs the stems this song kept: switch on keeping stems and analyse it again');
+    const { settings, client } = await this.account();
+    const gender = this.tiers[settings.tier].jobs.find((j) => j.name === 'gender');
+    const work = this.work(job);
+    const song = path.join(work, 'songs', job.id);
+    const mvsep = path.join(song, 'stems', 'mvsep');
+    const cache = this.dir(job.source, job.id);
+    this.progress(job, { state: 'running', stage: 'prepare' });
+    await this.runPy(['duet-prep', work, job.id, '--cache', cache, '--mix', path.join(web, 'mix.m4a'), '--vocals', path.join(web, 'vocals.m4a')], { signal });
+    const account = await client.user(signal);
+    const parts = new Map([['gender', { job: 'gender', stage: 'waiting' }]]);
+    // (its input, given/vocals, is ready: duet-prep made it)
+    const ctx = { song, mvsep, client, signal, slots: new Slots(MAX_PARALLEL), parts, finished: new Set(['given']) };
+    const mv = await this.runJobs(job, [{ ...gender, input: 'given/vocals' }], ctx);
+    this.progress(job, { state: 'running', stage: 'features' });
+    const done = await this.runPy(['duet-apply', work, job.id, '--cache', cache, '--web', web], {
+      signal,
+      onLine: (m) => this.progress(job, { state: 'running', stage: 'features', step: m.stage }),
+    });
+    await rm(work, { recursive: true, force: true });
+    const after = await client.user(signal).catch(() => null);
+    const used = account.credits != null && after?.credits != null ? Math.round((account.credits - after.credits) * 100) / 100 : null;
+    const summaryFile = path.join(cache, 'features', 'deep.json');
+    const summary = JSON.parse(await readFile(summaryFile, 'utf8'));
+    await writeFile(summaryFile, JSON.stringify({ ...summary, gender: { totalSec: sec(Date.now() - t0), creditsUsed: used, jobs: mv, duet: done.duet, reason: done.reason } }, null, 1));
+    this.progress(job, { state: 'done', missing: summary.missing, seconds: sec(Date.now() - t0), credits: used, routing: done.summary ?? null, duet: done.duet, reason: done.reason });
   }
 
   // MVSEP jobs: each starts once its input is there (the original, or a stem of an earlier job). Every
@@ -341,6 +388,9 @@ export class DeepPipeline {
       signal.removeEventListener('abort', abort);
     }
     if (failure) throw failure;
+    // a job whose input never came would otherwise pass unnoticed
+    const left = jobs.filter((j) => !finished.has(j.name)).map((j) => j.name);
+    if (left.length) throw new MvsepError('failed', `MVSEP jobs never started (their input is missing): ${left.join(', ')}`);
     return jobs.map((j) => ({ name: j.name, ...timing[j.name] }));
   }
 

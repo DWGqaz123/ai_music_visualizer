@@ -27,8 +27,12 @@ PARTITIONS = {
     "brass": ["brass", "other"],
     "sw": ["vocals", "bass", "drums", "guitar", "piano", "other"],  # BS Roformer SW: six stems at once
 }
-# job: (own stem, ingested reference stems, the first that exists: the dedicated drums job, else SW's)
-REFERENCED = {"drumsep": ("drums", ["drums/drums", "sw/drums"])}
+# job: (own stems whose sum should equal the reference, ingested reference stems, the first that exists:
+# the dedicated job, else SW's). The gender split's male + female equal the vocals it was given.
+REFERENCED = {
+    "drumsep": (["drums"], ["drums/drums", "sw/drums"]),
+    "gender": (["male", "female"], ["vocals/vocals", "sw/vocals", "given/vocals"]),  # (given: deep.py duet-prep)
+}
 
 
 def stem_name(path):
@@ -60,9 +64,11 @@ def main(song_id):
             own, refs = REFERENCED[job]
             ref = next(x for x in refs if (base / f"{x}.wav").exists())
             r = sf.read(base / f"{ref}.wav", dtype="float32", always_2d=True)[0][: len(mix)]
-            a = audio[own]
+            a = sum(audio[k] for k in own)
+            m = min(len(a), len(r))  # (a reference decoded from AAC can run a few ms longer)
+            a, r = a[:m], r[:m]
             g = float(np.sum(a * r) / np.sum(a * a))
-            info.update(method=f"least squares: g * {own} ~ ingested {ref}", referenceErrorDb=rms_db(r - g * a))
+            info.update(method=f"least squares: g * {'+'.join(own)} ~ ingested {ref}", referenceErrorDb=rms_db(r - g * a))
         info["gain"] = round(g, 5)
         info["levelsDb"] = {}
         for k, y in audio.items():

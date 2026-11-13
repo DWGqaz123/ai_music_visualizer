@@ -241,6 +241,19 @@ def bass_spectrum(ch, sid, y, sr, hop, cfg, gate_db, resolved):
                unit="0-1", midi=[lo, lo + cfg["bandSemis"]], dbRange=[floor, ceil])
 
 
+def duet_reference(ch, stems=("vocals", "vocals2")) -> dict:
+    """two singers (a duet in the deep layer): each one's median pitch (voiced frames: pitch confidence over
+    0.5 while heard) and their mean, the common reference the two vocal rings' heights are measured from,
+    so a sung interval shows as the difference of their heights"""
+    get = lambda sid, name: next(d for d, m in zip(ch.data, ch.meta) if m["stem"] == sid and m["name"] == name)
+    medians = {}
+    for sid in stems:
+        voiced = (get(sid, "pitch_conf") > 0.5) & (get(sid, "level") > 0)
+        pitch = get(sid, "pitch_midi")
+        medians[sid] = round(float(np.median(pitch[voiced] if voiced.any() else pitch)), 2)
+    return {"medians": medians, "refPitch": round(float(np.mean(list(medians.values()))), 2)}
+
+
 def main(song_id: str) -> None:
     conf = load_config(song_id)
     a = conf["analysis"]
@@ -280,6 +293,7 @@ def main(song_id: str) -> None:
             bass_spectrum(ch, sid, y, sr, hop, stem["spectrum"], gate_db, resolved)
         stems_meta[sid] = resolved
 
+    duet = duet_reference(ch) if "vocals2" in stems_meta else None
     np.stack(ch.data).astype("<f4").tofile(out / "features.f32")
     manifest = {
         "song": song_id,
@@ -295,6 +309,7 @@ def main(song_id: str) -> None:
         "layout": "channel-major float32 little-endian",
         "librosa": librosa.__version__,
         "stems": stems_meta,
+        **({"duet": duet} if duet else {}),
         "channels": ch.meta,
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))

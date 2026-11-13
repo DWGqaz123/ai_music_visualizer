@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     status: (source, id) => ipcRenderer.invoke('deep:status', source, id),
     analyse: (source, id) => ipcRenderer.invoke('deep:analyse', source, id),
     cancel: (source, id) => ipcRenderer.invoke('deep:cancel', source, id),
+    splitSingers: (source, id) => ipcRenderer.invoke('deep:splitSingers', source, id),
     cache: () => ipcRenderer.invoke('deep:cache'),
     list: () => ipcRenderer.invoke('deep:list'),
     clearCache: () => ipcRenderer.invoke('deep:clearCache'),

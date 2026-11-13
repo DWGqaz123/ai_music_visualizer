@@ -136,6 +136,8 @@ export class VocalRing {
     this.level = uniform(0);
     this.env = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
+    this.show = uniform(1); // fade of the whole ring (the second singer's: only in a duet)
+    this.visible = 1;
     const R = v.radius;
     const mat = new THREE.MeshBasicNodeMaterial();
     // torus in local xy; move each vertex's ring point along the radius (contour harmonics k = 2..7
@@ -158,7 +160,7 @@ export class VocalRing {
       return d.mul(radial.mul(v.wave).add(1).mul(R)).add(vec3(0, 0, lift.mul(v.wave * 0.6 * R))).add(tubeOff.mul(tube));
     })();
     const col = vec3(...v.color);
-    mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))).mul(this.gain), 1);
+    mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))).mul(this.gain).mul(this.show), 1);
     // tilted ring inside groups that turn slowly around the vertical garden axis and a horizontal one
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.1, 12, 480), mat);
     this.ring.frustumCulled = false;
@@ -168,6 +170,13 @@ export class VocalRing {
     this.tumble.add(this.ring);
     this.mesh = new THREE.Group();
     this.mesh.add(this.tumble);
+  }
+
+  // fade in / out over `fadeSec` (real time dt): the second singer's ring, only in a duet
+  fade(want, dt, fadeSec = 0.8) {
+    this.visible = want ? Math.min(1, this.visible + dt / fadeSec) : Math.max(0, this.visible - dt / fadeSec);
+    this.show.value = this.visible;
+    this.ring.visible = this.visible > 0.001;
   }
 
   update(f) {

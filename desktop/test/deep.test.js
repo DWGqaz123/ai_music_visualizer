@@ -16,7 +16,7 @@ const analysisDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'
 
 // --- mock MVSEP: jobs finish after two polls; scripted failures through `mock` ---
 const mock = { creates: [], uploads: [], busyOnce: false, badToken: false, credits: false, failJob: null, failFile: null, failAt: 1, neverDone: false, polls: new Map(), premium: false, balance: 42, active: 0, maxActive: 0, slow: 3 };
-const STEMS = { 63: ['vocals', 'bass', 'drums', 'guitar', 'piano', 'other'], 37: ['kick', 'snare', 'toms', 'hh', 'ride', 'crash', 'drums'], 113: ['midi'] };
+const STEMS = { 63: ['vocals', 'bass', 'drums', 'guitar', 'piano', 'other'], 37: ['kick', 'snare', 'toms', 'hh', 'ride', 'crash', 'drums'], 113: ['midi'], 57: ['male', 'female'] };
 let server;
 let base;
 const json = (res, code, body) => {
@@ -78,12 +78,14 @@ const safe = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.f
 
 // fake deep.py: prepare writes the original, split / join the parts of a job, compute writes the analysis
 const pyCalls = [];
+const pyArgs = []; // every call's arguments
 const splits = []; // the files split into parts
 let plan = null; // what fake detect finds: the further jobs to run
 let nParts = 1; // parts per split job
 let joinExt = 'flac'; // what the fake join writes (an older run: wav)
 const fakePy = async (args) => {
   pyCalls.push(args[0]);
+  pyArgs.push(args);
   if (args[0] === 'split') {
     const [, input, out] = args;
     splits.push(path.basename(input));
@@ -105,7 +107,24 @@ const fakePy = async (args) => {
   }
   const [cmd, work, id] = args;
   const song = path.join(work, 'songs', id);
-  if (cmd === 'detect') return { done: true, jobs: plan ?? ['drumsep', 'transkun'], summary: plan ? 'vocals · drums · bass · guitar (for piano)' : 'vocals · drums · bass · piano' };
+  if (cmd === 'detect') {
+    const artist = args[args.indexOf('--artist') + 1] ?? '';
+    const duet = artist.includes(' / ');
+    return { done: true, jobs: [...(plan ?? ['drumsep', 'transkun']), ...(duet ? ['gender'] : [])], duetHint: duet ? 'two artists in the song info' : null, summary: plan ? 'vocals · drums · bass · guitar (for piano)' : 'vocals · drums · bass · piano' };
+  }
+  if (cmd === 'duet-prep') {
+    const given = path.join(work, 'songs', id, 'stems', 'mvsep', 'given');
+    await mkdir(given, { recursive: true });
+    await writeFile(path.join(given, 'original._given_vocals.flac'), 'vocals');
+    return { done: true };
+  }
+  if (cmd === 'duet-apply') {
+    const cache = args[args.indexOf('--cache') + 1];
+    const f = path.join(cache, 'features', 'deep.json');
+    const d = JSON.parse(await readFile(f, 'utf8'));
+    await writeFile(f, JSON.stringify({ ...d, routing: { ...d.routing, duet: { duet: true }, roles: { ...d.routing.roles, vocals2: { instrument: 'male vocals' } } } }));
+    return { done: true, duet: true, reason: 'both heard', summary: 'female vocals · male vocals' };
+  }
   if (cmd === 'prepare') {
     await mkdir(song, { recursive: true });
     await writeFile(path.join(song, 'original.flac'), 'pcm');
@@ -113,11 +132,12 @@ const fakePy = async (args) => {
   }
   await mkdir(path.join(song, 'features'), { recursive: true });
   for (const f of ['manifest.json', 'events.json', 'piano_notes.json']) await writeFile(path.join(song, 'features', f), '{}');
-  await writeFile(path.join(song, 'features', 'deep.json'), JSON.stringify({ routing: { roles: {} } }));
+  await writeFile(path.join(song, 'features', 'deep.json'), JSON.stringify({ missing: [], routing: { roles: { vocals: { instrument: 'vocals' } } } }));
   await writeFile(path.join(song, 'features', 'features.f32'), 'f32');
   if (args.includes('--export')) {
     await mkdir(path.join(song, 'web'), { recursive: true });
     await writeFile(path.join(song, 'web', 'mix.m4a'), 'aac');
+    await writeFile(path.join(song, 'web', 'vocals.m4a'), 'aac');
     await writeFile(path.join(song, 'web', 'audio.json'), '{}');
   }
   return { done: true, missing: [], totalSeconds: 1 };
@@ -130,6 +150,7 @@ beforeEach(async () => {
   settings = new Settings(dir, safe);
   Object.assign(mock, { creates: [], busyOnce: false, badToken: false, credits: false, failJob: null, failFile: null, failAt: 1, neverDone: false, polls: new Map(), premium: false, balance: 42, active: 0, maxActive: 0, slow: 3 });
   pyCalls.length = 0;
+  pyArgs.length = 0;
   splits.length = 0;
   plan = null;
   nParts = 1;
@@ -373,7 +394,7 @@ test('detect decides the further jobs: a song without piano does not pay for Tra
   assert.equal(s.routing, 'vocals · drums · bass · guitar (for piano)');
   assert.ok(events.some((e) => e.parts?.find((q) => q.job === 'transkun')?.stage === 'skipped'));
   const summary = JSON.parse(await readFile(path.join(dir, 'features', 'local-np', 'features', 'deep.json'), 'utf8'));
-  assert.deepEqual(summary.mvsep.skipped, ['transkun']);
+  assert.deepEqual(summary.mvsep.skipped, ['transkun', 'gender']); // no piano; one singer
   // and nothing runs before SW and the detection: every later job came after detect
   assert.deepEqual(pyCalls, ['prepare', 'split', 'join', 'detect', 'split', 'join', 'compute']);
 });
@@ -466,4 +487,56 @@ test('a failed job says which job it was', async () => {
   const s = await finished('local-nm');
   assert.equal(s.state, 'error');
   assert.match(s.message, /^transkun: /);
+});
+
+test('two singers named in the song info: the gender split runs with the other further jobs', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true });
+  const { p, finished } = makePipeline();
+  p.enqueue({ source: 'local', id: 'du', input: '/x.mp3', title: 'Us', artist: 'Him / Her' });
+  const s = await finished('local-du');
+  assert.equal(s.state, 'done', s.message);
+  const detect = pyArgs.find((a) => a[0] === 'detect');
+  assert.deepEqual(detect.slice(-4), ['--title', 'Us', '--artist', 'Him / Her']);
+  const g = mock.creates.find((c) => c.sepType === 57);
+  assert.ok(g, 'the gender split was sent');
+  assert.deepEqual(g.opts, { add_opt1: '2', add_opt2: '0' }); // MelRoformer 2025.01, from the vocals
+  assert.deepEqual(splits.at(-1).match(/_vocals\.flac$/)?.[0], '_vocals.flac'); // in parts of SW's vocals
+});
+
+test('"Split two singers" later: only the gender split, from the kept stems, applied to the cached analysis', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true });
+  const { p, finished } = makePipeline();
+  // an imported song analysed earlier, one singer named, stems kept
+  p.enqueue({ source: 'local', id: 'later', input: '/x.mp3', title: 'Us', artist: 'Them', keepSetting: 'keepStems' });
+  assert.equal((await finished('local-later')).state, 'done');
+  assert.ok(!mock.creates.some((c) => c.sepType === 57), 'not split automatically');
+  const before = mock.creates.length;
+  pyCalls.length = 0;
+  p.enqueue({ source: 'local', id: 'later', kind: 'gender' });
+  const s = await finished('local-later');
+  assert.equal(s.state, 'done', s.message);
+  assert.equal(s.duet, true);
+  assert.deepEqual(mock.creates.slice(before).map((c) => c.sepType), [57], 'only the gender split is sent (and paid)');
+  assert.deepEqual(pyCalls, ['duet-prep', 'split', 'join', 'duet-apply']);
+  const prep = pyArgs.find((a) => a[0] === 'duet-prep');
+  assert.match(prep[prep.indexOf('--vocals') + 1], /web[\\/]vocals\.m4a$/);
+  const summary = JSON.parse(await readFile(path.join(dir, 'features', 'local-later', 'features', 'deep.json'), 'utf8'));
+  assert.equal(summary.routing.roles.vocals2.instrument, 'male vocals');
+  assert.equal(summary.gender.duet, true);
+  assert.ok(!existsSync(path.join(dir, 'work', 'local-later')), 'work folder gone');
+  // again: split already
+  p.enqueue({ source: 'local', id: 'later', kind: 'gender' });
+  assert.match((await finished('local-later')).message, /split already/);
+});
+
+test('"Split two singers" needs the kept stems', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true, keepStems: false });
+  const { p, finished } = makePipeline();
+  p.enqueue({ source: 'local', id: 'nokeep', input: '/x.mp3', keepSetting: 'keepStems' });
+  assert.equal((await finished('local-nokeep')).state, 'done');
+  p.enqueue({ source: 'local', id: 'nokeep', kind: 'gender' });
+  assert.match((await finished('local-nokeep')).message, /needs the stems this song kept/);
 });

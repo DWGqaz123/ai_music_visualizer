@@ -3,7 +3,8 @@
 // built into the same objects the curated songs use.
 //   loadDeep(source, id)     -> { sampler, events, piano, missing, bytes (for the stems player), hasStems,
 //                                 routing (what the song has, which instrument drives each role),
-//                                 guitar ({ lead, bounds } when the string ring has a guitar, else null) }
+//                                 guitar ({ lead, bounds } when the string ring has a guitar, else null),
+//                                 duet ({ refPitch } with a second singer, else null), labels (stem strip) }
 //   withFallback(deep, inst) -> the mountain and the beams of a role without its instrument from the
 //                               instant layer
 //   blendSampler(a, b, t0, t1) -> a until t0, b after t1, crossfaded in between (instant -> deep)
@@ -16,6 +17,13 @@ import { DEFAULT_REGISTERS, silentNotes } from './silent.js';
 import { desktop } from './index.js';
 
 const text = (b) => new TextDecoder().decode(b);
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+// the stem strip's names of a duet: "Female vocals → vocal ring", "Male vocals → vocal ring 2"
+export function duetLabels(instruments = {}) {
+  const ring = { vocals: 'vocal ring', vocals2: 'vocal ring 2' };
+  return Object.fromEntries(Object.entries(ring).filter(([k]) => instruments[k]).map(([k, r]) => [k, `${cap(instruments[k])} → ${r}`]));
+}
 
 // The piano role played by the remainder (no piano in the song): the garden's tonal channels of the notes
 // read from `other`'s own chroma DFT, and the rings from its pitch classes per register (features
@@ -63,13 +71,14 @@ export async function loadDeep(source, id) {
     sampler = pianoFromStem(sampler, 'other');
   }
   const guitar = g ? { lead: !!g.lead, bounds: manifest.stems.guitar.strings.registersMidi } : null;
+  const duet = routing.roles.vocals2 && manifest.duet ? { refPitch: manifest.duet.refPitch } : null;
   // SongPlayer reads "web/..." through this
   const bytes = async (rel) => {
     const b = await file(rel);
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
   };
   const missing = summary.missing.filter((m) => !(m === 'piano' && piano));
-  return { sampler, events, piano, missing, hasStems, bytes, routing, guitar };
+  return { sampler, events, piano, missing, hasStems, bytes, routing, guitar, duet, labels: duet ? duetLabels(summary.instruments) : {} };
 }
 
 // deep analysis with the instant layer for a role without its instrument: the mountain (no bass) and the
@@ -87,7 +96,7 @@ export function withFallback(deep, inst) {
   };
   const onsets = { ...deep.events.onsets };
   if (deep.missing.includes('drums')) for (const [k, v] of Object.entries(inst.events.onsets)) if (k === 'drums' || k.startsWith('drums/')) onsets[k] = v;
-  return { sampler, events: { ...deep.events, onsets }, piano: deep.piano ?? new PianoTrack(silentNotes, DEFAULT_REGISTERS), guitar: deep.guitar };
+  return { sampler, events: { ...deep.events, onsets }, piano: deep.piano ?? new PianoTrack(silentNotes, DEFAULT_REGISTERS), guitar: deep.guitar, duet: deep.duet };
 }
 
 // a until t0, b from t1, linear crossfade between (song time)

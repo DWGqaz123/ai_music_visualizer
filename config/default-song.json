@@ -1,5 +1,5 @@
 {
-  "_comment": "Generic config for the desktop app's deep layer (any song, no per-song tuning). deep.py fills in id / title, picks the tier's sources and writes <work>/config/<id>.json. The MVSEP jobs of each tier: `input` is the original mix or a stem of an earlier job (job/stem); a job with `when` runs only if deep.py detect finds that instrument (deep.routing). A job with `parts` is sent as overlapping parts of about targetSec (at most maxParts, overlapSec each side of a boundary) side by side and joined back (analysis/chunks.py); `ref` are the outputs that together should equal the part's input (checks each part's lag and gain).",
+  "_comment": "Generic config for the desktop app's deep layer (any song, no per-song tuning). deep.py fills in id / title, picks the tier's sources and writes <work>/config/<id>.json. The MVSEP jobs of each tier: `input` is the original mix or a stem of an earlier job (job/stem); a job with `when` runs only if deep.py detect finds that instrument (deep.routing). A job with `parts` is sent as overlapping parts of about targetSec (at most maxParts, overlapSec each side of a boundary) side by side and joined back (analysis/chunks.py); `ref` are the outputs that together should equal the part's input (checks each part's lag and gain). The gender job (male / female vocals) runs for a duet only (routing.duet_hint), and on request from the Deep panel.",
   "id": "",
   "title": "",
   "artist": "",
@@ -65,6 +65,25 @@
             },
             "input": "sw/piano",
             "when": "piano"
+          },
+          {
+            "name": "gender",
+            "sepType": 57,
+            "opts": {
+              "add_opt1": 2,
+              "add_opt2": 0
+            },
+            "input": "sw/vocals",
+            "when": "duet",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "male",
+                "female"
+              ]
+            }
           }
         ],
         "sources": {
@@ -147,6 +166,25 @@
             },
             "input": "sw/piano",
             "when": "piano"
+          },
+          {
+            "name": "gender",
+            "sepType": 57,
+            "opts": {
+              "add_opt1": 2,
+              "add_opt2": 0
+            },
+            "input": "vocals/vocals",
+            "when": "duet",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "male",
+                "female"
+              ]
+            }
           }
         ],
         "sources": {
@@ -159,7 +197,7 @@
       }
     },
     "routing": {
-      "_comment": "routing.py: per-song detection on the SW stems (levels relative to the mix; gateDb below the mix RMS counts as silence). Starting values, tuned on the student's songs. The string ring: a guitar between guitarNearDb and guitarShowDb is not shown (near the threshold).",
+      "_comment": "routing.py: per-song detection on the SW stems (levels relative to the mix; gateDb below the mix RMS counts as silence). Starting values, tuned on the student's songs. The string ring: a guitar between guitarNearDb and guitarShowDb is not shown (near the threshold). duetAuto: run the gender split (MVSEP sep_type 57, MelRoformer 2025.01) when the song info names two singers; the male and female stems then pass the same presence and leakage checks.",
       "gateDb": -40,
       "minLevelDb": -30,
       "minActive": 0.1,
@@ -167,7 +205,8 @@
       "leakDb": 10,
       "envSec": 0.5,
       "guitarNearDb": -35,
-      "guitarShowDb": -25
+      "guitarShowDb": -25,
+      "duetAuto": true
     }
   },
   "stems": [

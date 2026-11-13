@@ -677,3 +677,16 @@ tier, instruments, kept stems), `deep:list` IPC, `analysedSongs()` on the page (
 mode with tags and an instruments line, refreshed when shown and when an analysis finishes. Tests: desktop 24,
 web 58; end-to-end tests not run (paused by the student).
 
+### Duet: two vocal rings, a man and a woman (task 2026-11-12)
+
+**Student decided** that a duet gets two vocal rings and to start with a man and a woman (MVSEP sep_type 57).
+**AI (Claude Code)** looked up the model's parameters in MVSEP's public algorithm list (no key: MelRoformer
+2025.01 = add_opt1 2, add_opt2 0, outputs male / female), proposed the triggers (song info), the roles and the
+common reference pitch, and implemented them: `routing.duet_hint / duet`, the `gender` job in both tiers (in
+parallel parts), `decide_duet` and vocals / vocals2 in the config, the duet reference in the features, a later
+"Split two singers" from the kept web stems (`deep.py duet-prep / duet-apply`, only that job), the second ring
+(vocalFrame by stem, opposite tilt and turn, two colour candidates), the Deep panel's reasons and button.
+Found while testing: a job waiting on an input that is not an MVSEP job never started yet was reported done (the
+"never started" check removed in the clean-up was put back). Tests: Python 20, desktop 30, web 63; end-to-end
+and screenshots not run (Playwright paused by the student).
+

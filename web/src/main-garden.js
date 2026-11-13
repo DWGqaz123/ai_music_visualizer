@@ -19,7 +19,7 @@ import { PianoTrack } from './data/PianoTrack.js';
 import { BEAM_PIECES, Beams } from './garden/Beams.js';
 import { FallStreaks, RecordBase, SpectrumMountain, SummitBallView, VocalRing } from './garden/GardenGPU.js';
 import {
-  BeamTrack, GARDEN, SummitBall, bandAt, barPos, columnHeight, recordFrame, vocalFrame,
+  BeamTrack, GARDEN, SummitBall, bandAt, barPos, columnHeight, recordFrame, vocal2Params, vocalFrame,
 } from './garden/gardenState.js';
 import { SongFall } from './garden/transition.js';
 import { GuitarRing } from './garden/GuitarRing.js';
@@ -55,6 +55,7 @@ const STEM_UI = {
   drums: { label: 'Drums', color: '#8cd9ff' },
   piano: { label: 'Piano', color: '#e6e6ff' },
   vocals: { label: 'Vocals', color: '#b894ff' },
+  vocals2: { label: 'Vocals 2', color: '#ff3340' }, // (a duet, deep layer: the second singer)
   guitar: { label: 'Guitar → string ring', color: '#ff700f' }, // (deep layer only: its element is new)
   strings: { label: 'Strings', color: '#7fe0b0' },
   brass: { label: 'Brass', color: '#ffd25e' },
@@ -79,8 +80,9 @@ async function loadSongData(key, ctx) {
     // deep layer from the cache: its stems when kept, its missing parts from the instant layer
     const d = await loadDeep(source.id, id);
     const player = d.hasStems ? await SongPlayer.load(ctx, 'web', { bytes: d.bytes }) : await SongPlayer.fromBytes(ctx, await source.audio(id));
+    player.stemLabels = d.labels;
     const a = d.missing.length ? withFallback(d, await analyseSong(key, player.tracks.get('mix').buffer)) : d;
-    return { sampler: a.sampler, events: a.events, piano: a.piano, guitar: a.guitar, player, analysis: 'deep' };
+    return { sampler: a.sampler, events: a.events, piano: a.piano, guitar: a.guitar, duet: a.duet, player, analysis: 'deep' };
   }
   if (source.id !== 'curated') {
     const player = await SongPlayer.fromBytes(ctx, await source.audio(id));
@@ -105,7 +107,7 @@ async function loadSongData(key, ctx) {
 // everything that belongs to one song (key: see sources/index.js); dispose() lets its audio go.
 // setAnalysis() swaps the data the song is drawn from (the instant layer: live, then whole-song).
 async function loadSong(key, ctx, mountain) {
-  const { sampler, events, piano, guitar = null, player, live = null, later = null, analysis = null } = await loadSongData(key, ctx);
+  const { sampler, events, piano, guitar = null, duet = null, player, live = null, later = null, analysis = null } = await loadSongData(key, ctx);
   const bands = MOUNTAIN_BANDS;
   const song = { id: key, player, live, later, analysis: analysis ?? (live ? 'live' : 'curated') };
 
@@ -135,14 +137,16 @@ async function loadSong(key, ctx, mountain) {
       drumTrack: new EventTrack(a.events.onsets.drums ?? [], { minStrength: params.drumMinStrength }),
       beats: new BeatGrid(a.events.beats.beats),
       downbeats: a.events.beats.downbeats,
-      vocalPitchMedian: median(a.sampler.channel('vocals', 'pitch_midi')),
+      // a duet: both vocal rings measured from the two singers' common reference pitch
+      vocalPitchMedian: a.duet ? a.duet.refPitch : median(a.sampler.channel('vocals', 'pitch_midi')),
+      duet: a.duet ?? null,
       beamTrack: new BeamTrack(Object.fromEntries(BEAM_PIECES.map((p) => [p, p === 'kick' ? kicks : pieceTrack(p)]))),
       // the string ring: only in the deep layer of a song with a guitar
       guitar: a.guitar ? { ...a.guitar, onsets: new EventTrack(a.events.onsets.guitar ?? []) } : null,
     });
     if (song.ball) song.ball.kicks = kicks;
   };
-  song.setAnalysis({ sampler, events, piano, guitar });
+  song.setAnalysis({ sampler, events, piano, guitar, duet });
   song.ball = new SummitBall(summitHeight, GARDEN.ball, { kicks: song.kicks });
   song.dispose = () => {
     live?.dispose();
@@ -176,6 +180,10 @@ async function main() {
   const record = new RecordBase();
   const ballView = new SummitBallView();
   const vocal = new VocalRing();
+  // the second singer of a duet
+  const vocal2Param = vocal2Params();
+  const vocal2 = new VocalRing(vocal2Param);
+  vocal2.fade(false, 1, 1);
   // ?strings=tight: the other radius candidate of the string ring
   const guitarRing = new GuitarRing(STRINGS, STRINGS.radii[new URLSearchParams(location.search).get('strings')] ?? STRINGS.radii.wide);
   const beams = new Beams();
@@ -205,7 +213,7 @@ async function main() {
 
   // the pitch world above the record and the drum beams round and below it; streaks outside it
   const world = new THREE.Group();
-  world.add(mountain.mesh, record.mesh, vocal.mesh, ballView.mesh, view.sprites, beams.root, guitarRing.mesh);
+  world.add(mountain.mesh, record.mesh, vocal.mesh, vocal2.mesh, ballView.mesh, view.sprites, beams.root, guitarRing.mesh);
   scene.scene.add(world, streaks.mesh);
 
   // --- drums on / off (layer key 2) ---
@@ -235,6 +243,7 @@ async function main() {
       }
       const o = objects[LAYERS[i]];
       if (o) o.visible = !o.visible;
+      if (LAYERS[i] === 'vocals') vocal2.mesh.visible = o.visible; // (one key for both singers)
     },
   });
   const mixer = new StemMixer(app, STEM_UI);
@@ -258,19 +267,20 @@ async function main() {
   const makeTune = () => {
     const open = tune?.open ?? false;
     tune?.dispose();
-    const layer = (key, label, u, base = 1) => ({ key, label, min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (u.value = base * v) });
+    const layer = (key, label, u, base = 1, value = 1) => ({ key, label, min: 0, max: 2, step: 0.01, value, onInput: (v) => (u.value = base * v) });
     tune = new TunePanel(app, {
       title: 'Brightness',
       storageKey: `garden-tune:${S.id}`,
       open,
       sliders: [
         { section: 'Overall' },
-        layer('exposure', 'Exposure', scene.exposure),
+        layer('exposure', 'Exposure', scene.exposure, 1, 0.5), // (default 0.5 since 2026-11-12: 1 was too bright)
         { key: 'bloom', label: 'Bloom', min: 0, max: 4, step: 0.05, value: 2.1, onInput: (v) => (scene.bloom.strength.value = v) },
         { section: 'Elements' },
         layer('mountain', 'Bass peaks', mountain.gain),
         layer('piano', 'Piano rings', view.exposure, params.exposure),
         layer('vocals', 'Vocal ring', vocal.gain),
+        layer('vocals2', 'Vocal ring 2', vocal2.gain),
         layer('guitar', 'Guitar strings', guitarRing.gain),
         layer('record', 'Record', record.gain),
         layer('ball', 'Ball', ballView.gain),
@@ -326,7 +336,7 @@ async function main() {
     deepSwitch = { song, a, t0: next, t1: after };
   }
   function applyDeep(song, a, sampler) {
-    song.setAnalysis({ sampler, events: a.events, piano: a.piano, guitar: a.guitar });
+    song.setAnalysis({ sampler, events: a.events, piano: a.piano, guitar: a.guitar, duet: a.duet });
     song.analysis = 'deep';
     song.live?.dispose();
     song.live = null;
@@ -490,11 +500,15 @@ async function main() {
     beams.update(S.beamTrack, t, heard('drums'), scene.controls.getAzimuthalAngle());
     record.update(recordFrame(S.beats.beatPos(t), GARDEN.record, barPos(S.downbeats, t)), shown.sample('bass', 'env_slow', t));
     vocal.update(vocalFrame(t, shown, S.vocalPitchMedian));
-    // guitar strings: features read 0 and no plucks while the guitar is not heard
     const now = performance.now() / 1000;
+    const dt = Math.min(0.1, now - (lastFrameAt ?? now));
+    // the second singer (a duet): its own stem, the same reference pitch; fades in / out with the duet
+    vocal2.fade(!!S.duet, dt);
+    if (S.duet) vocal2.update(vocalFrame(t, shown, S.vocalPitchMedian, vocal2Param, 'vocals2'));
+    // guitar strings: features read 0 and no plucks while the guitar is not heard
     const g = S.guitar;
     const gf = g ? guitarFrame(t, { sampler: shown, onsets: heard('guitar') ? g.onsets : noOnsets, lead: g.lead, bounds: g.bounds }, STRINGS, guitarOut) : null;
-    guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown, Math.min(0.1, now - (lastFrameAt ?? now)));
+    guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown, dt);
     lastFrameAt = now;
     return pf;
   }
@@ -523,7 +537,7 @@ async function main() {
 
   // exposed for automated checks (the song parts follow the current song)
   window.soundscape = {
-    backend: 'webgpu-garden', scene, sim, view, mountain, record, vocal, beams, guitarRing, strings: STRINGS, world, streaks, switchTo,
+    backend: 'webgpu-garden', scene, sim, view, mountain, record, vocal, vocal2, beams, guitarRing, strings: STRINGS, world, streaks, switchTo,
     get song() { return S; },
     get player() { return S.player; },
     get sampler() { return S.sampler; },
