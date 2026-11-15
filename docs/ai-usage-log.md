@@ -927,3 +927,18 @@ imported file yet (the function that forgets its colours is ready). Checked in t
 reset returns to the same picture within the paused-frame noise, per-song colours survive song changes and a
 restart. Tests: web 133, desktop 43.
 
+
+### NetEase -460: the device id (2026-11-14)
+
+**Student reported** the `-460` refusal of the play URL on every network, and agreed to a diagnostic line.
+**AI (Claude Code)** first guessed at the `NMTID` cookie, then read the MIT library's request code and withdrew
+that (the library makes a random one for every request); it found instead that the device id is set only by the
+library's anonymous-device registration, which this app does not call. The diagnostic (cookie names and lengths
+only; AI did not print the values although the student allowed it) confirmed it in the student's log: logged in,
+device id sent as the text "undefined". AI proposed one id per installation, stored locally and sent with every
+call. AI started the change before the student had decided and was stopped by the tool's permission check; it
+then asked. **Student decided** this corrects a malformed request and is not a way round the risk control. AI
+implemented it with a test and removed the diagnostic. Tests: desktop 44.
+**Student tried it:** `-460` still happens, now and then. AI checked offline that the id is stored and reaches the library, so the
+device id was not the cause (or not the only one), and said so; it did not go on changing request fields.
+**Student decided** to keep the fix, leave the rest as a TODO and commit.

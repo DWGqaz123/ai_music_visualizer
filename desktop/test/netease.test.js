@@ -235,3 +235,15 @@ test('only the NetEase calls this app uses are let through (lyric_new among them
   const { FUNCTIONS } = await import('../sources/netease/api.js');
   assert.ok(FUNCTIONS.includes('lyric_new'));
 });
+
+test('device id: one per installation, kept, sent with the cookie unless the cookie has one', async () => {
+  const { deviceId, withDevice } = await import('../sources/netease/api.js');
+  const dir = await mkdtemp(path.join(tmpdir(), 'soundscape-device-'));
+  const id = await deviceId(dir);
+  assert.match(id, /^[0-9A-F]{52}$/);
+  assert.equal(await deviceId(dir), id, 'the same one the next time');
+  assert.equal(withDevice('MUSIC_U=x; __csrf=y', id), `MUSIC_U=x; __csrf=y; deviceId=${id}`);
+  assert.equal(withDevice(undefined, id), `deviceId=${id}`);
+  assert.equal(withDevice('deviceId=ABC; MUSIC_U=x', id), 'deviceId=ABC; MUSIC_U=x', "the login's own is kept");
+  await rm(dir, { recursive: true, force: true });
+});

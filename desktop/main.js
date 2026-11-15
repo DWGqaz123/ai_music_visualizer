@@ -35,7 +35,7 @@ const PAGE_ORIGIN = new URL(PAGE_URL).origin;
 if (process.env.SOUNDSCAPE_USER_DATA) app.setPath('userData', process.env.SOUNDSCAPE_USER_DATA);
 const MVSEP_TEST = process.env.SOUNDSCAPE_MVSEP_API ? { base: process.env.SOUNDSCAPE_MVSEP_API, pollMs: 200, busyRetryMs: 200 } : {};
 // and at a mock NetEase server (no account)
-const neteaseApi = () => (process.env.SOUNDSCAPE_NETEASE_API ? httpApi(process.env.SOUNDSCAPE_NETEASE_API) : libraryApi());
+const neteaseApi = () => (process.env.SOUNDSCAPE_NETEASE_API ? httpApi(process.env.SOUNDSCAPE_NETEASE_API) : libraryApi(path.join(app.getPath('userData'), 'netease')));
 
 let win = null;
 let sources = null;
