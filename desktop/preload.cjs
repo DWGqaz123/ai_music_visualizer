@@ -6,7 +6,9 @@
 //   netease.*                 NetEase account: status / login (NetEase's own login page in a window) / logout (no cookie here);
 //                             playlists / playlist(id) / daily: the account's music
 //   deep.*                    deep layer: settings, key (checked with MVSEP, stored in the keychain),
-//                             analyse / cancel / status, the analysed songs (list), cached files, cache size; onProgress(fn)
+//                             analyse / cancel / status, the analysed songs (list), cached files, cache size; onProgress(fn);
+//                             the local models (local / localInstall / localCancel / localUninstall, onLocalProgress),
+//                             preview (where the jobs would run, credits), useMvsep (a failed local job on MVSEP)
 //   app.setLang(lang)           the page's interface language ('en' / 'zh'): the menu follows
 //   player.load() / save(state)  the player's remembered state; player.onCommand(fn): the Playback menu
 //                             (fn(action): playPause / previous / next / volumeUp / volumeDown / mode)
@@ -25,6 +27,17 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     setSettings: (s) => ipcRenderer.invoke('deep:setSettings', s),
     setKey: (key) => ipcRenderer.invoke('deep:setKey', key),
     clearKey: () => ipcRenderer.invoke('deep:clearKey'),
+    local: () => ipcRenderer.invoke('deep:local'),
+    localInstall: () => ipcRenderer.invoke('deep:localInstall'),
+    localCancel: () => ipcRenderer.invoke('deep:localCancel'),
+    localUninstall: () => ipcRenderer.invoke('deep:localUninstall'),
+    onLocalProgress: (fn) => {
+      const listener = (_e, p) => fn(p);
+      ipcRenderer.on('deep:localProgress', listener);
+      return () => ipcRenderer.removeListener('deep:localProgress', listener);
+    },
+    preview: (opts) => ipcRenderer.invoke('deep:preview', opts),
+    useMvsep: (source, id) => ipcRenderer.invoke('deep:useMvsep', source, id),
     status: (source, id) => ipcRenderer.invoke('deep:status', source, id),
     analyse: (source, id) => ipcRenderer.invoke('deep:analyse', source, id),
     cancel: (source, id) => ipcRenderer.invoke('deep:cancel', source, id),

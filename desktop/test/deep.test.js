@@ -540,3 +540,108 @@ test('"Split two singers" needs the kept stems', async () => {
   p.enqueue({ source: 'local', id: 'nokeep', kind: 'gender' });
   assert.match((await finished('local-nokeep')).message, /needs the stems this song kept/);
 });
+
+// ---- local models (deep/local.js stand-in): the same files as MVSEP's, one job at a time ----
+function fakeLocal({ installed = true, failOn = null } = {}) {
+  const calls = [];
+  let active = 0;
+  return {
+    calls,
+    maxActive: 0,
+    async installed() {
+      return installed ? { device: 'mps' } : null;
+    },
+    async run(job, input, out, { signal } = {}) {
+      calls.push({ job, input: path.basename(input) });
+      active++;
+      this.maxActive = Math.max(this.maxActive, active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      if (signal?.aborted) throw Object.assign(new Error('Cancelled'), { kind: 'cancelled' }); // (killed, as the real runner)
+      if (job === failOn) throw new Error('out of memory');
+      await mkdir(out, { recursive: true });
+      const stems = { sw: ['vocals', 'bass', 'drums', 'guitar', 'piano', 'other'], drumsep: ['kick', 'snare', 'toms', 'hh', 'ride', 'crash', 'drums', 'residual'] }[job];
+      if (stems) for (const s of stems) await writeFile(path.join(out, `original._${job}_mt_0_${s}.flac`), s);
+      else await writeFile(path.join(out, 'original_Transkun.mid'), 'midi');
+      return { job, device: 'mps', seconds: 1.5, parts: 1, partSeconds: [1.5], peakMB: 900 };
+    },
+  };
+}
+
+test('local models, no MVSEP key: lite runs all here (0 credits), a duet split is left out for want of a key', async () => {
+  await settings.setDeep({ tier: 'lite' });
+  const local = fakeLocal();
+  const { p, finished } = makePipeline({}, { local });
+  p.enqueue({ source: 'local', id: 'lo', input: '/x.mp3', title: 'Us', artist: 'Him / Her' });
+  const s = await finished('local-lo');
+  assert.equal(s.state, 'done', s.message);
+  assert.equal(s.credits, 0);
+  assert.equal(mock.creates.length, 0, 'nothing sent to MVSEP');
+  assert.deepEqual(local.calls.map((c) => [c.job, c.input]), [['sw', 'original.flac'], ['drumsep', 'original._sw_mt_0_drums.flac'], ['transkun', 'original._sw_mt_0_piano.flac']]);
+  assert.equal(local.maxActive, 1, 'one local job at a time');
+  const report = JSON.parse(await readFile(path.join(dir, 'features', 'local-lo', 'features', 'deep.json'), 'utf8')).mvsep;
+  assert.deepEqual(report.jobs.map((j) => [j.name, j.runner, j.device]), [['sw', 'local', 'mps'], ['drumsep', 'local', 'mps'], ['transkun', 'local', 'mps']]);
+  assert.deepEqual(report.needsKey, ['gender']);
+  assert.equal(report.creditsUsed, 0);
+});
+
+test('local models with a key: the local jobs here, the duet split on MVSEP, side by side', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true });
+  const local = fakeLocal();
+  const { p, finished } = makePipeline({}, { local });
+  p.enqueue({ source: 'local', id: 'lk', input: '/x.mp3', title: 'Us', artist: 'Him / Her' });
+  const s = await finished('local-lk');
+  assert.equal(s.state, 'done', s.message);
+  assert.deepEqual(mock.creates.map((c) => c.sepType), [57], 'only the gender split on MVSEP');
+  assert.deepEqual(local.calls.map((c) => c.job), ['sw', 'drumsep', 'transkun']);
+});
+
+test('high quality without a key asks for one even with local models; without them as before', async () => {
+  await settings.setDeep({ tier: 'hq' });
+  const { p, finished } = makePipeline({}, { local: fakeLocal() });
+  p.enqueue({ source: 'local', id: 'hq', input: '/x.mp3' });
+  const s = await finished('local-hq');
+  assert.equal(s.kind, 'key');
+  assert.match(s.message, /High quality needs an MVSEP key \(for vocals, drums, bass\)/);
+  const { p: p2, finished: f2 } = makePipeline({}, { local: fakeLocal({ installed: false }) });
+  await settings.setDeep({ tier: 'lite' });
+  p2.enqueue({ source: 'local', id: 'nk', input: '/x.mp3' });
+  assert.match((await f2('local-nk')).message, /^No MVSEP key/);
+});
+
+test('a local job fails: not sent to MVSEP by itself; "Use MVSEP for this song" runs only that job there', async () => {
+  await settings.setKey('good');
+  await settings.setDeep({ tier: 'lite', consented: true });
+  const local = fakeLocal({ failOn: 'drumsep' });
+  const { p, finished } = makePipeline({}, { local });
+  p.enqueue({ source: 'local', id: 'lf', input: '/x.mp3' });
+  const s = await finished('local-lf');
+  assert.equal(s.state, 'error');
+  assert.equal(s.kind, 'local');
+  assert.equal(s.failedJob, 'drumsep');
+  assert.match(s.message, /^drumsep \(on this computer\): out of memory/);
+  assert.equal(mock.creates.length, 0, 'nothing sent to MVSEP by itself');
+  const before = local.calls.length;
+  p.retryWithMvsep('local', 'lf');
+  const again = await finished('local-lf');
+  assert.equal(again.state, 'done', again.message);
+  assert.deepEqual(mock.creates.map((c) => c.sepType), [37], 'only DrumSep on MVSEP');
+  assert.deepEqual(local.calls.slice(before).map((c) => c.job), ['transkun'], 'SW kept from the first try; Transkun still here');
+  const report = JSON.parse(await readFile(path.join(dir, 'features', 'local-lf', 'features', 'deep.json'), 'utf8')).mvsep;
+  assert.deepEqual(report.jobs.map((j) => [j.name, j.runner]), [['sw', 'local'], ['drumsep', 'mvsep'], ['transkun', 'local']]);
+});
+
+test('"Split two singers" without a key: a clear message', async () => {
+  const cache = path.join(dir, 'features', 'local-g2', 'features');
+  await mkdir(cache, { recursive: true });
+  await writeFile(path.join(cache, 'deep.json'), JSON.stringify({ missing: [], routing: { roles: { vocals: { instrument: 'vocals' } } } }));
+  const web = path.join(dir, 'features', 'local-g2', 'web');
+  await mkdir(web, { recursive: true });
+  for (const f of ['vocals.m4a', 'mix.m4a']) await writeFile(path.join(web, f), 'aac');
+  const { p, finished } = makePipeline({}, { local: fakeLocal() });
+  p.enqueue({ source: 'local', id: 'g2', kind: 'gender' });
+  const s = await finished('local-g2');
+  assert.equal(s.kind, 'key');
+  assert.match(s.message, /Splitting two singers runs on MVSEP/);
+});

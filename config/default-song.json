@@ -207,6 +207,35 @@
       "guitarNearDb": -35,
       "guitarShowDb": -25,
       "duetAuto": true
+    },
+    "local": {
+      "_comment": "Optional local models (DESIGN.md 本机模型): the jobs they can run (tier job name -> analysis/local/local_sep.py job), each run here instead of MVSEP once they are installed. Sizes in MB, measured (see DESIGN.md). Sources and licences shown in the Deep panel before installing.",
+      "jobs": {
+        "sw": "sw",
+        "drumsep": "drumsep",
+        "transkun": "transkun"
+      },
+      "downloadMB": { "_comment": "wheels (uv.lock, this platform's) + the SW and DrumSep weights (1137 MB); Linux: PyTorch with CUDA; Windows: PyPI's PyTorch runs on the CPU", "darwin": 1540, "win32": 1520, "linux": 4440 },
+    "sources": [
+        {
+          "model": "BS-Roformer-SW (six stems)",
+          "from": "python-audio-separator model release",
+          "url": "https://github.com/nomadkaraoke/python-audio-separator",
+          "licence": "not stated by the release (to be confirmed before publishing the app)"
+        },
+        {
+          "model": "MDX23C DrumSep (aufr33 & jarredou)",
+          "from": "jarredou/models",
+          "url": "https://github.com/jarredou/models",
+          "licence": "not stated by the release (to be confirmed before publishing the app)"
+        },
+        {
+          "model": "Transkun (Yujia Yan)",
+          "from": "the transkun Python package",
+          "url": "https://github.com/Yujia-Yan/Skipping-The-Frame-Level",
+          "licence": "MIT"
+        }
+      ]
     }
   },
   "stems": [

@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MvsepClient } from './deep/mvsep.js';
+import { LocalModels } from './deep/local.js';
 import { DeepPipeline } from './deep/pipeline.js';
 import { Settings } from './deep/settings.js';
 import { AUDIO_EXTENSIONS, LocalLibrary } from './sources/local.js';
@@ -177,7 +178,16 @@ app.whenReady().then(() => {
 
   // deep layer
   settings = new Settings(app.getPath('userData'), safeStorage);
+  // optional local models (Deep panel "Local models"): in the app's data folder; SOUNDSCAPE_LOCAL_WEIGHTS (a
+  // folder holding the weights already, for development) is linked instead of downloading them
+  const local = new LocalModels({
+    dir: path.join(app.getPath('userData'), 'local-models'),
+    analysisDir: path.join(here, '..', 'analysis'),
+    weightsFrom: process.env.SOUNDSCAPE_LOCAL_WEIGHTS ?? null,
+    onProgress: (p) => win?.webContents.send('deep:localProgress', p),
+  });
   deep = new DeepPipeline({
+    local,
     dataDir: app.getPath('userData'),
     workRoot: path.join(tmpdir(), 'soundscape-deep'),
     analysisDir: path.join(here, '..', 'analysis'),
@@ -196,6 +206,22 @@ app.whenReady().then(() => {
     return account;
   });
   handle('deep:clearKey', () => settings.clearKey());
+  // local models: status, install (progress as deep:localProgress), cancel, uninstall; the plan with them
+  // (with what the panel shows before installing: sources and licences, the download for this platform)
+  handle('deep:local', async () => ({ ...(await local.status()), sources: deep.localConfig.sources ?? [], downloadMB: deep.localConfig.downloadMB?.[process.platform] ?? null }));
+  handle('deep:localInstall', () => {
+    local.install(); // (runs on: its progress is sent)
+    return local.status();
+  });
+  handle('deep:localCancel', () => local.cancel());
+  handle('deep:localUninstall', async () => {
+    if (deep.current) throw new Error('An analysis is running: wait for it or cancel it first');
+    await local.uninstall();
+    return local.status();
+  });
+  handle('deep:preview', (opts) => deep.preview(opts ?? {}));
+  // a local job failed: the song again with that job on MVSEP (the user's choice: it costs credits)
+  handle('deep:useMvsep', (sourceId, id) => deep.retryWithMvsep(sourceId, id));
   // the player's remembered state (the page checks what it reads back)
   handle('player:load', () => settings.player());
   handle('player:save', (state) => settings.setPlayer(state));

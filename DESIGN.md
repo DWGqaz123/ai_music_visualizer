@@ -472,10 +472,10 @@
   |---|---|---|
   | SW 6 轨（MVSEP 63） | BS-Roformer-SW（audio-separator） | 699 MB |
   | DrumSep（MVSEP 37） | MDX23C DrumSep（aufr33 / jarredou） | 438 MB |
-  | Transkun（MVSEP 113） | Transkun（pip 包） | 待核实，估计几十 MB |
+  | Transkun（MVSEP 113） | Transkun 2.0.1（pip 包，MIT，自带 `pretrained/2.0.pt`） | 56 MB |
 
   - **仍走 MVSEP：** 高质量档的专用模型（人声 40、鼓 44、贝斯 41，MVSEP 自有）和男女声分离（57，本机公开的模型明显更差）。
-  - 运行库：PyTorch 等，macOS 约 0.6 GB（Apple 芯片用 MPS）；Windows 有 NVIDIA 显卡时用 CUDA 版，2–3 GB，否则用 CPU 版（会很慢）。合计 macOS 约 2–2.5 GB。
+  - 运行库：PyTorch 等。下载量按 `uv.lock` 里各平台的 wheel 算：macOS 0.41 GB（Apple 芯片用 MPS）、Windows 0.42 GB（PyPI 的 PyTorch 只有 CPU 版，会很慢）、Linux 3.3 GB（带 CUDA）；加上两份权重 1.14 GB，面板显示的下载量是 macOS 1.5 GB、Windows 1.5 GB、Linux 4.4 GB（`deep.local.downloadMB`）。
   - 已有的本机数据：2026-10-28 在这台 Mac 上用 audio-separator 跑 SW，Stop This Flame 84.8 s，Love Never Felt So Good（4:11）100.1 s。
 - **规则：** 每个任务单独决定：本机装了能跑这个任务的模型就用本机，否则用 MVSEP。
   - 精简档装了本机模型：SW、DrumSep、Transkun 全在本机，**0 积分**；对唱的男女声分离仍走 MVSEP（约 4 积分）。没有 MVSEP 密钥也能跑精简档，只是不做对唱分离。
@@ -487,6 +487,27 @@
   - 权重从原作者发布的地方下载，**不打进 app 安装包**（社区权重的许可还没确认）。
 - **记录：** `deep.json` 的 `mvsep` 记录里每个任务写明在本机还是 MVSEP 跑、用时；面板显示“用时 · 积分”，本机任务写 “local”。
 - **发布前要做：** 逐个确认 SW、DrumSep 权重的许可是否允许下载使用，写进 README。
+
+**本机模型的实现（2026-11-14）**
+- **运行器 `analysis/local/local_sep.py`**（自己的 uv 环境 `analysis/local/pyproject.toml`：audio-separator[cpu] 0.47.1、torch、transkun、setuptools<81）：`run <job> <输入> <输出目录>`、`download`、`selftest`、`device`，进度是 JSON 行。SW、DrumSep 按 60 s 一段（两侧各多 3 s，最多 12 段）**一段接一段**跑，模型只加载一次，再用 `chunks.py` 拼回去；输出和 MVSEP 下载后完全同名同格式（`original._sw_mt_0_<stem>.flac`，16 位 FLAC；DrumSep 另写 `drums`（它的输入）和 `residual`，和 MVSEP 一样；Transkun 写 `original_Transkun.mid`），后面的检测、ingest、特征一行不改。设备：CUDA → MPS → CPU。
+- **安装（`desktop/deep/local.js`）：** 装到 `<应用数据>/local-models/`：`env/`（复制 pyproject + uv.lock，`uv sync --frozen`）→ `models/`（`download` 从 audio-separator 的发布处取 SW 和 DrumSep 权重）→ 试运行（6 s 合成音频跑三个任务，得到每秒音频的耗时）→ 最后写 `installed.json`（设备、试运行、占用），所以中断的安装不会被当成装好了。取消会删掉整个目录；卸载也是删整个目录（分析进行中不允许卸载）。
+- **调度（`desktop/deep/plan.js`，纯函数）：** 每个任务：装了且在 `deep.local.jobs` 里、这首歌没被改成 MVSEP → 本机；否则有密钥 → MVSEP；没密钥时对唱分离跳过，其余任务让整次分析要求密钥（高质量档没密钥会说“High quality needs an MVSEP key (for vocals, drums, bass)”）。本机任务一次一个（`localSlot`），和 MVSEP 任务同时跑。本机任务失败：错误带任务名（“drumsep (on this computer): …”），面板给 Retry 和 “Use MVSEP for this song”（只把失败的任务改到 MVSEP，已完成的保留）。
+- **记录：** 每个任务的 `mvsep.done` 写 `runner`（local / mvsep），本机任务另写设备、用时、段数、每段用时、内存峰值；`deep.json` 的 `routing.jobsRun` 只列 MVSEP 任务、`jobsLocal` 列本机任务，积分只算 MVSEP 的。
+- **界面：** Deep 面板新增 “Local models” 一节（没装：下载量、三个模型的来源和许可、Install；安装中：第几步、Cancel；装好：设备、占用、试运行估计、Uninstall；CPU 上警告 “Local separation will be slow on this computer”）；分析按钮下显示 “On this computer: SW, DrumSep, Transkun · MVSEP: none · no MVSEP credits”；没有密钥但本机能跑全部任务时按钮是 “Analyse on this computer”，右侧大卡片也能直接 “Analyse now”；没密钥时 “Split two singers” 变灰并说明原因。中英文都有。
+- **实测（2026-11-14，M5 Pro，MPS）：**
+  - 全新目录真实安装：2 分 50 秒（环境 0.3 s，因为 uv 缓存里已有这些 wheel；权重下载 154 s；试运行 16 s）；装好占 2.51 GB（env 1.3 GB + 权重 1.14 GB）；试运行 SW 1.23、DrumSep 0.40、Transkun 0.82 秒 / 每秒音频（含加载模型，所以面板的估计偏高）。卸载后目录完全删除。
+  - 精简档完整流程（真实流水线，无密钥，0 积分）：
+
+    | 歌 | 长度 | SW | DrumSep | Transkun | 总计 | MVSEP 会员精简档 | 内存峰值 |
+    |---|---|---|---|---|---|---|---|
+    | Love Never Felt So Good | 4:11 | 116 s（5 段） | 58 s | 13 s | 216 s | — | 1.9 GB |
+    | Stop This Flame | 3:29 | 92 s（4 段） | 45 s | 10 s | 172 s | — | 1.9 GB |
+    | imok（导入） | 2:44 | 73 s（3 段） | 35 s | 10 s | 140 s | 205 s | 2.0 GB |
+    | Sicilia（导入） | 1:46 | 50 s（2 段） | 23 s | 7 s | 96 s | 136 s | 1.5 GB |
+
+    每段 60 s 的音频 SW 约 22 s、DrumSep 约 10 s，本机总用时约为歌长的 0.85 倍；同样的歌 MVSEP 会员要 1.3 倍左右（用户其他歌 122–259 s）。两首精选歌之前没有 MVSEP 精简档的记录，所以只和导入的两首比。
+  - **SW 质量对比**（同一首歌，MVSEP SW 的检测结果 vs 本机 SW）：12 条轨里 11 条判定相同，响度相差 ≤ 1.1 dB、出现比例相差 ≤ 0.06；唯一不同的是 Sicilia 的 other（−29.4 vs −29.8 dB，MVSEP 判 leak、本机判 present，正好在门限附近）。
+  - **Transkun 对比**（音符起点 ±50 ms、音高相同，以 MVSEP 的 MIDI 为准）：Love Never Felt So Good F1 0.79（precision 0.94，recall 0.68）；imok 0.59（0.77 / 0.48）；Sicilia 0.65（0.96 / 0.49）。本机给出的音符基本都对，但少 30–50%。同一条钢琴轨在 MPS 和 CPU 上转出的 MIDI 完全相同，pip 包里只有这一个权重，所以差别来自 MVSEP 那边的 Transkun 设置或输入，不是设备。钢琴环会少一些音符。
 
 ## 视觉方向 D：悬浮 3D 花园（2026-10-29 确定，入口 `web/garden.html`）
 

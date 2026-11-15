@@ -27,7 +27,7 @@ function indirectKeys() {
   const grab = (text) => {
     for (const m of text.matchAll(/'((?:\\'|[^'])*)'/g)) keys.add(unquote(m[1]));
   };
-  const tables = { 'ui/DeepPanel.js': ['STAGES', 'PART'], 'ui/PlayerBar.js': ['MODE_LABEL'], 'ui/Library.js': ['SOURCE', 'ANALYSIS'], 'ui/DeepPrompt.js': ['COST'], 'main-garden.js': ['PIECE_LABEL'] };
+  const tables = { 'ui/DeepPanel.js': ['STAGES', 'PART', 'INSTALL', 'DEVICE'], 'ui/PlayerBar.js': ['MODE_LABEL'], 'ui/Library.js': ['SOURCE', 'ANALYSIS'], 'ui/DeepPrompt.js': ['COST'], 'main-garden.js': ['PIECE_LABEL'] };
   for (const [f, names] of Object.entries(tables)) {
     const s = read(path.join(SRC, f));
     for (const n of names) grab(s.match(new RegExp(`const ${n} = \\{([^}]*)\\}`))[1].replace(/^\s*\w+:/gm, '').replace(/\b\w+: /g, ''));

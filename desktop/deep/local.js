@@ -1,0 +1,100 @@
+// Optional local models (DESIGN.md 本机模型): installed into the app's data folder on request, never shipped
+// with the app.
+//   <dir>/env/       a uv project (analysis/local/pyproject.toml and uv.lock): PyTorch, audio-separator,
+//                    transkun (its piano weights come with it)
+//   <dir>/models/    the SW and DrumSep weights, from where they are published (local_sep.py download); in
+//                    development `weightsFrom` (a folder holding them already) is linked instead
+//   <dir>/installed.json   { device, selftest, bytes, at }: written last, so an interrupted install is not
+//                    taken for an installed one
+// install(): env -> weights -> a test run on a few seconds of synthetic audio (does it work, how fast);
+// progress to onProgress({ stage: 'env' | 'weights' | 'test' | 'done' | 'error' | 'cancelled', message }).
+// run(): one job (the pipeline runs one at a time).
+
+import { cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { runJsonLines } from './jsonlines.js';
+
+async function dirSize(dir) {
+  let total = 0;
+  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) total += await dirSize(p);
+    else total += (await stat(p).catch(() => ({ size: 0 }))).size; // (a linked weight: its target's size)
+  }
+  return total;
+}
+
+export class LocalModels {
+  // dir: <userData>/local-models; analysisDir: analysis/; spawn: the JSON-lines runner (tests replace it)
+  constructor({ dir, analysisDir, weightsFrom = null, spawn = runJsonLines, onProgress = () => {} }) {
+    Object.assign(this, { dir, analysisDir, weightsFrom, spawn, onProgress });
+    this.env = path.join(dir, 'env');
+    this.models = path.join(dir, 'models');
+    this.script = path.join(analysisDir, 'local', 'local_sep.py');
+    this.installing = null; // { stage, abort } while installing
+  }
+
+  // the install record, or null
+  async installed() {
+    if (this.installing) return null;
+    return JSON.parse(await readFile(path.join(this.dir, 'installed.json'), 'utf8').catch(() => 'null'));
+  }
+
+  async status() {
+    const rec = await this.installed();
+    return { installed: !!rec, ...(rec ?? {}), installing: this.installing ? { stage: this.installing.stage } : null, platform: process.platform };
+  }
+
+  py(args, opts) {
+    return this.spawn('uv', ['run', '--project', this.env, 'python', this.script, ...args], { ...opts, missing: 'The local models need `uv` (Python) on this computer' });
+  }
+
+  async install() {
+    if (this.installing) return;
+    const abort = new AbortController();
+    this.installing = { stage: 'env', abort };
+    const say = (stage, message = '') => {
+      this.installing.stage = stage;
+      this.onProgress({ stage, message });
+    };
+    const { signal } = abort;
+    try {
+      await rm(path.join(this.dir, 'installed.json'), { force: true });
+      say('env', 'Installing PyTorch, audio-separator and Transkun');
+      await mkdir(this.env, { recursive: true });
+      for (const f of ['pyproject.toml', 'uv.lock']) await cp(path.join(this.analysisDir, 'local', f), path.join(this.env, f));
+      await this.spawn('uv', ['sync', '--project', this.env, '--frozen'], { signal, plain: true, missing: 'The local models need `uv` (Python) on this computer' });
+      say('weights', 'Downloading the SW and DrumSep weights');
+      await mkdir(this.models, { recursive: true });
+      if (this.weightsFrom) {
+        for (const f of await readdir(this.weightsFrom)) await symlink(path.join(this.weightsFrom, f), path.join(this.models, f)).catch(() => {});
+      } else await this.py(['download', '--models', this.models], { signal });
+      say('test', 'Trying them on a few seconds of audio');
+      const test = await this.py(['selftest', '--models', this.models], { signal });
+      const rec = { device: test.done.device, selftest: test.done.secondsPerSecond, peakMB: test.done.peakMB, bytes: await dirSize(this.dir), at: Date.now() };
+      await writeFile(path.join(this.dir, 'installed.json'), JSON.stringify(rec, null, 1));
+      this.installing = null;
+      this.onProgress({ stage: 'done', ...rec });
+    } catch (err) {
+      const cancelled = err.kind === 'cancelled';
+      this.installing = null;
+      if (cancelled) await rm(this.dir, { recursive: true, force: true });
+      this.onProgress({ stage: cancelled ? 'cancelled' : 'error', message: err.message });
+    }
+  }
+
+  cancel() {
+    this.installing?.abort.abort();
+  }
+
+  async uninstall() {
+    this.cancel();
+    await rm(this.dir, { recursive: true, force: true });
+  }
+
+  // one job (local_sep.py run): resolves with its done record
+  async run(job, input, out, { signal, onLine } = {}) {
+    return (await this.py(['run', job, input, out, '--models', this.models], { signal, onLine })).done;
+  }
+}
+

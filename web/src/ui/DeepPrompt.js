@@ -1,11 +1,13 @@
 // The large card on the right while the playing song has no deep analysis (desktop app; imported and NetEase
-// songs): what a deep analysis adds, its cost, and "Analyse now" (one click; without an MVSEP key yet, "Set up
-// MVSEP key" opens the Deep panel, where the key and its notice are). "Not now" hides it for that song until
+// songs): what a deep analysis adds, where it would run and its cost, and "Analyse now" (one click; it needs
+// an MVSEP key unless the local models run every job: without one, "Set up MVSEP key" opens the Deep panel,
+// where the key, its notice and the local models are). "Not now" hides it for that song until
 // the app is opened again. While the analysis runs it shows the stage and Cancel; when it is done it goes (the
 // "Switch now" note takes over).
 // And the badge at the top right while the deep analysis is in use.
 
 import { t } from '../i18n.js';
+import { planText } from './DeepPanel.js';
 import { esc } from './songList.js';
 
 const COST = { lite: 'Lite · about 12 MVSEP credits for 4 min', hq: 'High quality · about 24 MVSEP credits for 4 min' };
@@ -32,9 +34,9 @@ export class DeepPrompt {
     });
   }
 
-  // state: 'offer' (with settings: { hasKey, tier }), 'running' (with stage text), or null (hidden); deep: the
+  // state: 'offer' (with settings: { hasKey, tier } and plan: DeepPipeline.preview()), 'running' (with stage text), or null (hidden); deep: the
   // deep analysis is in use (the badge)
-  show(key, state, { settings = null, stage = '', deep = false } = {}) {
+  show(key, state, { settings = null, plan = null, stage = '', deep = false } = {}) {
     this.key = key;
     this.badge.hidden = !deep;
     this.badge.innerHTML = `<i></i><span><b>${t('Deep analysis complete')}</b> · ${t('Visuals at full power')}</span>`;
@@ -48,10 +50,10 @@ export class DeepPrompt {
         <div class="dp-text">${esc(stage)}</div>
         <div class="dp-btns"><button class="dp-btn" data-dp="cancel">${t('Cancel')}</button></div>`
       : `<div class="dp-title">${t('Deep analysis')}</div>
-        <div class="dp-text">${t("Separate this song into its stems with MVSEP: every instrument gets its own visuals (bass peaks, drum beams, piano rings, vocal rings, guitar strings) instead of the instant layer's estimate from the mix.")}</div>
-        <div class="dp-cost">${esc(t(COST[settings?.tier] ?? COST.lite))}</div>
+        <div class="dp-text">${t("Separate this song into its stems: every instrument gets its own visuals (bass peaks, drum beams, piano rings, vocal rings, guitar strings) instead of the instant layer's estimate from the mix.")}</div>
+        <div class="dp-cost">${esc(plan?.local.length ? planText(plan) : t(COST[settings?.tier] ?? COST.lite))}</div>
         <div class="dp-btns">
-          ${settings?.hasKey ? `<button class="dp-btn primary" data-dp="analyse">${t('Analyse now')}</button>` : `<button class="dp-btn primary" data-dp="setUp">${t('Set up MVSEP key')}</button>`}
+          ${(plan ? !plan.needsKey : settings?.hasKey) ? `<button class="dp-btn primary" data-dp="analyse">${t('Analyse now')}</button>` : `<button class="dp-btn primary" data-dp="setUp">${t('Set up MVSEP key')}</button>`}
           <button class="dp-btn" data-dp="later">${t('Not now')}</button>
         </div>`;
   }

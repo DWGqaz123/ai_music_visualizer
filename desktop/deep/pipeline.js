@@ -20,12 +20,20 @@
 // A job of kind 'gender' (the Deep panel's "Split two singers") works on an analysed song instead: from its
 // kept web stems, only the gender split runs, and its result is applied to the cached analysis
 // (analysis/deep.py duet-prep / duet-apply).
+// Local models (DESIGN.md 本机模型; local.js): once installed, each job they can run (config deep.local.jobs)
+// runs here instead (plan.js), one at a time, side by side with the MVSEP ones, its results in the same
+// mvsep/<job>/ folder under the same names; mvsep.done says runner 'local'. Without an MVSEP key only the
+// jobs needing MVSEP are a problem: the duet split is left out, anything else asks for the key. A local job
+// that fails is not sent to MVSEP by itself (it costs credits): the error names it, and "Use MVSEP for this
+// song" (retryWithMvsep) runs the song again with that job on MVSEP, the finished jobs kept.
 
 import { spawn } from 'node:child_process';
+import { runJsonLines } from './jsonlines.js';
 import { readFileSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MvsepError } from './mvsep.js';
+import { planRunners, preview } from './plan.js';
 
 // MVSEP lets a premium account hold at most 8 jobs at once (mvsep.com/queue). The app assumes premium;
 // a free account answers a second job with "unprocessed file in queue" and the client waits and retries.
@@ -33,43 +41,8 @@ const MAX_PARALLEL = 8;
 const sec = (ms) => Math.round(ms / 100) / 10;
 
 // python runner: `uv run python deep.py <args>` in analysis/; resolves the last {"done": ...} line
-export function runDeepPy(analysisDir, args, { onLine, signal } = {}) {
-  return new Promise((resolve, reject) => {
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn('uv', ['run', 'python', 'deep.py', ...args], { cwd: analysisDir, env });
-    const kill = () => child.kill('SIGTERM');
-    signal?.addEventListener('abort', kill, { once: true });
-    let done = null;
-    let error = null;
-    let buf = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => {
-      buf += chunk;
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!line.startsWith('{')) continue; // the pipeline's own logs
-        try {
-          const msg = JSON.parse(line);
-          if (msg.done) done = msg;
-          else if (msg.error) error = msg.error;
-          else if (msg.stage) onLine?.(msg);
-        } catch {
-          // not ours
-        }
-      }
-    });
-    child.stderr.on('data', (c) => (stderr = (stderr + c).slice(-2000)));
-    child.on('error', (err) => reject(new Error(err.code === 'ENOENT' ? 'The analysis needs `uv` (Python) on this computer' : err.message)));
-    child.on('close', (code) => {
-      signal?.removeEventListener('abort', kill);
-      if (signal?.aborted) reject(new MvsepError('cancelled', 'Cancelled'));
-      else if (code === 0 && done) resolve(done);
-      else reject(new Error(error ?? `analysis failed (${code}): ${stderr.split('\n').filter(Boolean).pop() ?? ''}`));
-    });
-  });
+export function runDeepPy(analysisDir, args, opts = {}) {
+  return runJsonLines('uv', ['run', 'python', 'deep.py', ...args], { ...opts, cwd: analysisDir, missing: 'The analysis needs `uv` (Python) on this computer' });
 }
 
 // a 16-bit FLAC copy of a WAV (ffmpeg), for an upload: a float WAV of a whole song can be over MVSEP's
@@ -131,10 +104,16 @@ export class DeepPipeline {
   // dataDir: features cache root; workRoot: temporary folder; analysisDir: analysis/ (deep.py, uv env);
   // client(token) -> MvsepClient; runPy(args, opts) -> deep.py runner (replaced in tests)
   // stemStores: source -> folder of its kept stems (default: inside the features cache)
-  constructor({ dataDir, workRoot, analysisDir, settings, client, runPy = (args, o) => runDeepPy(analysisDir, args, o), onProgress = () => {}, stemStores = {}, toFlac = wavToFlac }) {
-    Object.assign(this, { dataDir, workRoot, analysisDir, settings, client, runPy, onProgress, stemStores, toFlac });
+  // local: the local models (local.js), or null
+  constructor({ dataDir, workRoot, analysisDir, settings, client, runPy = (args, o) => runDeepPy(analysisDir, args, o), onProgress = () => {}, stemStores = {}, toFlac = wavToFlac, local = null }) {
+    Object.assign(this, { dataDir, workRoot, analysisDir, settings, client, runPy, onProgress, stemStores, toFlac, local });
     this.cacheDir = path.join(dataDir, 'features');
-    this.tiers = JSON.parse(readFileSync(path.join(analysisDir, '..', 'config', 'default-song.json'), 'utf8')).deep.tiers;
+    const deep = JSON.parse(readFileSync(path.join(analysisDir, '..', 'config', 'default-song.json'), 'utf8')).deep;
+    this.tiers = deep.tiers;
+    this.localConfig = deep.local ?? {};
+    this.localJobs = this.localConfig.jobs ?? {};
+    this.lastJob = new Map(); // key -> the job as enqueued (retryWithMvsep runs it again)
+    this.localSlot = new Slots(1); // the local models: one job at a time (one model in memory)
     this.queue = []; // { key, ... } waiting
     this.current = null;
     this.state = new Map(); // key -> last progress
@@ -181,6 +160,14 @@ export class DeepPipeline {
     return this.state.get(DeepPipeline.key(source, id)) ?? null;
   }
 
+  // what an analysis would run where with the current settings (the Deep panel): { tier, installed, local,
+  // mvsep, skipped, credits (for `minutes` of audio), needsKey }
+  async preview({ minutes = 4, duet = false } = {}) {
+    const s = await this.settings.public();
+    const installed = !!(await this.local?.installed());
+    return { tier: s.tier, installed, ...preview(this.tiers[s.tier].jobs, { localJobs: this.localJobs, installed, hasKey: s.hasKey && s.consented }, { minutes, duet }) };
+  }
+
   progress(job, p) {
     const s = { key: job.key, source: job.source, id: job.id, ...p };
     this.state.set(job.key, s);
@@ -192,6 +179,7 @@ export class DeepPipeline {
   //        split an analysed song's two singers) }
   enqueue(job) {
     job.key = DeepPipeline.key(job.source, job.id);
+    if (job.kind !== 'gender') this.lastJob.set(job.key, job);
     if (this.current?.key === job.key || this.queue.some((j) => j.key === job.key)) return;
     this.queue.push(job);
     this.progress(job, { state: 'queued', stage: 'waiting' });
@@ -218,7 +206,7 @@ export class DeepPipeline {
     } catch (err) {
       const kind = err.kind ?? 'failed';
       if (kind === 'cancelled') await rm(this.work(job), { recursive: true, force: true });
-      this.progress(job, { state: kind === 'cancelled' ? 'cancelled' : 'error', kind, message: err.message });
+      this.progress(job, { state: kind === 'cancelled' ? 'cancelled' : 'error', kind, message: err.message, ...(err.job ? { failedJob: err.job } : {}) });
     } finally {
       this.current = null;
       this.next();
@@ -227,6 +215,16 @@ export class DeepPipeline {
 
   work(job) {
     return path.join(this.workRoot, job.key);
+  }
+
+  // "Use MVSEP for this song": the song again, its failed local job on MVSEP (the finished ones kept)
+  retryWithMvsep(source, id) {
+    const key = DeepPipeline.key(source, id);
+    const last = this.lastJob.get(key);
+    const failed = this.state.get(key)?.failedJob;
+    if (!last || !failed) throw new MvsepError('failed', 'Nothing to run on MVSEP for this song');
+    const { abort, ...job } = last;
+    this.enqueue({ ...job, forceMvsep: [...new Set([...(last.forceMvsep ?? []), failed])] });
   }
 
   async account() {
@@ -241,8 +239,17 @@ export class DeepPipeline {
     if (job.kind === 'gender') return this.runGender(job);
     const { signal } = job.abort;
     const t0 = Date.now();
-    const { settings, client } = await this.account();
+    const settings = await this.settings.public();
+    const token = await this.settings.key();
     const tier = this.tiers[settings.tier];
+    // where each job runs: the local models when installed, MVSEP for the rest (plan.js)
+    const installed = !!(await this.local?.installed());
+    const { runners, needsKey, missingKey } = planRunners(tier.jobs, { localJobs: this.localJobs, installed, hasKey: !!token && settings.consented, forceMvsep: job.forceMvsep ?? [] });
+    if (needsKey) {
+      if (token && !settings.consented) throw new MvsepError('key', 'Confirm the MVSEP notice in Settings first');
+      throw new MvsepError('key', installed ? `${settings.tier === 'hq' ? 'High quality' : 'This analysis'} needs an MVSEP key (for ${missingKey.join(', ')}): add yours in Settings` : 'No MVSEP key: add yours in Settings');
+    }
+    const client = token && settings.consented ? this.client(token) : null;
     const work = this.work(job);
     const song = path.join(work, 'songs', job.id);
     const mvsep = path.join(song, 'stems', 'mvsep');
@@ -255,18 +262,19 @@ export class DeepPipeline {
     await this.runPy(['prepare', work, job.id, job.input], { signal });
 
     // jobs always run side by side (the app assumes a premium account); the credits before and after
-    // give the cost
-    const account = await client.user(signal);
-    const parts = new Map(tier.jobs.map((j) => [j.name, { job: j.name, stage: 'waiting' }]));
-    const ctx = { song, mvsep, client, signal, slots: new Slots(MAX_PARALLEL), parts, finished: new Set() };
+    // give the cost (no key: every job runs here, nothing to pay)
+    const account = client ? await client.user(signal) : null;
+    const parts = new Map(tier.jobs.map((j) => [j.name, { job: j.name, stage: 'waiting', runner: runners[j.name] }]));
+    const ctx = { song, mvsep, client, signal, slots: new Slots(MAX_PARALLEL), parts, finished: new Set(), runners };
     // 1. the jobs every song needs (SW; on hq also the dedicated models), side by side
     const mv = await this.runJobs(job, tier.jobs.filter((j) => !j.when), ctx);
     // 2. what the song really has (analysis/deep.py detect, local, a few seconds): DrumSep only with
     //    drums, Transkun only with piano, the gender split only with vocals and two singers in the song info
     this.progress(job, { state: 'running', stage: 'detect', parts: [...parts.values()].map((q) => ({ ...q })) });
     const plan = await this.runPy(['detect', work, job.id, '--tier', settings.tier, '--title', job.title ?? '', '--artist', job.artist ?? ''], { signal });
-    const later = tier.jobs.filter((j) => j.when && plan.jobs?.includes(j.name));
-    for (const j of tier.jobs) if (j.when && !later.includes(j)) parts.get(j.name).stage = 'skipped';
+    const asked = tier.jobs.filter((j) => j.when && plan.jobs?.includes(j.name));
+    const later = asked.filter((j) => runners[j.name] !== 'skip');
+    for (const j of tier.jobs) if (j.when && !later.includes(j)) parts.get(j.name).stage = asked.includes(j) ? 'needsKey' : 'skipped';
     // 3. those, side by side
     mv.push(...(await this.runJobs(job, later, ctx)));
 
@@ -289,9 +297,9 @@ export class DeepPipeline {
     await rm(work, { recursive: true, force: true });
 
     // what it took (the deep layer's timing table): written next to the analysis
-    const after = await client.user(signal).catch(() => null);
-    const used = account.credits != null && after?.credits != null ? Math.round((account.credits - after.credits) * 100) / 100 : null;
-    const report = { premium: account.premium, parallel: MAX_PARALLEL, totalSec: sec(Date.now() - t0), computeSec: done.totalSeconds ?? null, creditsUsed: used, jobs: mv, skipped: tier.jobs.filter((j) => j.when && !later.includes(j)).map((j) => j.name) };
+    const after = client ? await client.user(signal).catch(() => null) : null;
+    const used = !client ? 0 : account.credits != null && after?.credits != null ? Math.round((account.credits - after.credits) * 100) / 100 : null;
+    const report = { premium: account?.premium ?? null, parallel: MAX_PARALLEL, totalSec: sec(Date.now() - t0), computeSec: done.totalSeconds ?? null, creditsUsed: used, jobs: mv, skipped: tier.jobs.filter((j) => j.when && !later.includes(j)).map((j) => j.name), ...(asked.some((j) => runners[j.name] === 'skip') ? { needsKey: asked.filter((j) => runners[j.name] === 'skip').map((j) => j.name) } : {}) };
     const summaryFile = path.join(dest, 'features', 'deep.json');
     const summary = JSON.parse(await readFile(summaryFile, 'utf8').catch(() => '{}'));
     await writeFile(summaryFile, JSON.stringify({ ...summary, mvsep: report }, null, 1));
@@ -309,6 +317,7 @@ export class DeepPipeline {
     const web = this.webDir(job.source, job.id);
     const has = (f) => stat(path.join(web, f)).then(() => true, () => false);
     if (!(await has('vocals.m4a')) || !(await has('mix.m4a'))) throw new MvsepError('failed', 'Splitting the singers needs the stems this song kept: switch on keeping stems and analyse it again');
+    if (!(await this.settings.key())) throw new MvsepError('key', 'Splitting two singers runs on MVSEP: add your MVSEP key in Settings');
     const { settings, client } = await this.account();
     const gender = this.tiers[settings.tier].jobs.find((j) => j.name === 'gender');
     const work = this.work(job);
@@ -342,7 +351,7 @@ export class DeepPipeline {
   // is skipped; one that was started is waited for again (its hash is kept), so a retry does not pay
   // twice. When one job fails the others stop too (they stay resumable) and the error is reported.
   // parts: job name -> its shown state; finished: names of the jobs done so far (shared between rounds).
-  async runJobs(job, jobs, { song, mvsep, client, signal, slots, parts, finished }) {
+  async runJobs(job, jobs, { song, mvsep, client, signal, slots, parts, finished, runners = {} }) {
     const report = () => this.progress(job, { state: 'running', stage: 'mvsep', parts: [...parts.values()].map((p) => ({ ...p })) });
     const set = (name, p) => {
       Object.assign(parts.get(name), p);
@@ -368,7 +377,8 @@ export class DeepPipeline {
           if (failure) break;
           const dep = j.input === 'original' ? null : j.input.split('/')[0];
           if (finished.has(j.name) || running.has(j.name) || (dep && !finished.has(dep))) continue;
-          running.set(j.name, this.runJob(j, { song, mvsep, client, signal: stop.signal, slots, set: (p) => set(j.name, p) })
+          const opts = { song, mvsep, client, signal: stop.signal, slots, set: (p) => set(j.name, p) };
+          running.set(j.name, (runners[j.name] === 'local' ? this.runLocal(j, opts) : this.runJob(j, opts))
             .then((t) => {
               finished.add(j.name);
               timing[j.name] = t;
@@ -411,8 +421,39 @@ export class DeepPipeline {
       if (err.kind !== 'cancelled' && !err.message.startsWith(`${j.name}: `)) err.message = `${j.name}: ${err.message}`; // which job
       throw err;
     }
-    await writeFile(path.join(out, 'mvsep.done'), JSON.stringify({ sepType: j.sepType, ...t }));
-    return { sepType: j.sepType, ...t };
+    await writeFile(path.join(out, 'mvsep.done'), JSON.stringify({ sepType: j.sepType, runner: 'mvsep', ...t }));
+    return { sepType: j.sepType, runner: 'mvsep', ...t };
+  }
+
+  // one job on the local models into mvsep/<job>/ (the same files as MVSEP's), one at a time; writes
+  // mvsep.done (runner 'local', device, time, parts) and returns it
+  async runLocal(j, { song, mvsep, signal, set }) {
+    const out = path.join(mvsep, j.name);
+    set({ stage: 'localWait' });
+    let d;
+    try {
+      const input = j.input === 'original' ? path.join(song, 'original.flac') : await this.stemFile(mvsep, j.input);
+      await this.localSlot.take(signal);
+      try {
+        set({ stage: 'local' });
+        d = await this.local.run(this.localJobs[j.name], input, out, {
+          signal,
+          onLine: (m) => (m.parts ? set({ stage: 'local', partsDone: m.part - 1, partsTotal: m.parts }) : null),
+        });
+      } finally {
+        this.localSlot.give();
+      }
+    } catch (err) {
+      if (err.kind !== 'cancelled') {
+        err.kind = 'local';
+        err.job = j.name;
+        err.message = `${j.name} (on this computer): ${err.message}`;
+      }
+      throw err;
+    }
+    const t = { sepType: j.sepType, runner: 'local', device: d.device, wallSec: d.seconds, parts: d.parts, partSeconds: d.partSeconds ?? null, peakMB: d.peakMB ?? null };
+    await writeFile(path.join(out, 'mvsep.done'), JSON.stringify(t));
+    return t;
   }
 
   // a job sent as overlapping parts side by side (analysis/chunks.py): split -> separate each part ->

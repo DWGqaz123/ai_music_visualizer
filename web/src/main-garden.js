@@ -354,8 +354,8 @@ async function main() {
     if (!canAnalyse() || deep || deepProgress?.state === 'done') deepPrompt.show(key, null, { deep });
     else if (running) deepPrompt.show(key, 'running', { stage: stageText(deepProgress) });
     else {
-      const settings = await desktop.deep.settings();
-      if (key === S.id) deepPrompt.show(key, 'offer', { settings });
+      const [settings, plan] = await Promise.all([desktop.deep.settings(), desktop.deep.preview({ minutes: 4 })]);
+      if (key === S.id) deepPrompt.show(key, 'offer', { settings, plan });
     }
   };
   const showSong = () => {
@@ -500,7 +500,7 @@ async function main() {
   // instant layer at the next bar line, crossfaded over one bar (the music never stops)
   let deepSwitch = null; // { song, analysis, t0, t1 } waiting for the bar line
   const deepPanel = desktop
-    ? new DeepPanel(app, desktop, { song: () => ({ ...parseKey(S.id), key: S.id, title: switcher.find(S.id)?.title ?? '', analysis: S.analysis }), toast })
+    ? new DeepPanel(app, desktop, { song: () => ({ ...parseKey(S.id), key: S.id, title: switcher.find(S.id)?.title ?? '', analysis: S.analysis }), toast, onLocal: () => syncBar() })
     : null;
   async function useDeep(song) {
     const { source, id } = parseKey(song.id);

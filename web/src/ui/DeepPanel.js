@@ -1,9 +1,10 @@
 // Deep layer panel (desktop app; opened from the player's deep analysis button, show()): the user's own MVSEP key, the tier, keeping
-// stems, the current song's analysis (start / progress / cancel / retry) and the cache.
+// stems, the current song's analysis (start / progress / cancel / retry; where each job would run), the
+// optional local models (install / uninstall: DESIGN.md 本机模型) and the cache.
 // The first time a key is saved the notice below must be confirmed: audio goes to MVSEP and is
 // processed with the user's own account and credits, at the user's own responsibility.
 
-import { t } from '../i18n.js';
+import { t, tMessage } from '../i18n.js';
 
 const NOTICE =
   'Deep analysis uploads this song\'s audio to MVSEP (mvsep.com), where it is separated with your own ' +
@@ -14,7 +15,7 @@ const NOTICE =
 const STAGES = {
   waiting: 'Waiting for another song to finish',
   prepare: 'Preparing the audio',
-  mvsep: 'MVSEP',
+  mvsep: 'Separating',
   detect: 'Finding the instruments',
   features: 'Computing the features',
 };
@@ -30,21 +31,43 @@ const PART = {
   download: 'downloading',
   done: 'done',
   skipped: 'not needed',
+  local: 'on this computer',
+  localWait: 'waiting for the other job on this computer',
+  needsKey: 'needs an MVSEP key',
 };
+// the local models' install steps
+const INSTALL = {
+  env: 'Installing PyTorch, audio-separator and Transkun (1/3)',
+  weights: 'Downloading the SW and DrumSep weights (2/3)',
+  test: 'Trying them on a few seconds of audio (3/3)',
+};
+const DEVICE = { mps: 'Apple GPU (MPS)', cuda: 'NVIDIA GPU (CUDA)', cpu: 'CPU' };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 
+// a job's name as the panel shows it
+const jobName = (n) => ({ sw: 'SW', drumsep: 'DrumSep', transkun: 'Transkun', gender: t('male / female split') })[n] ?? n;
+
+// where an analysis would run its jobs (DeepPipeline.preview()): "On this computer: SW, DrumSep, Transkun ·
+// MVSEP: none · no MVSEP credits"; without local models, the MVSEP part only
+export function planText(plan) {
+  if (!plan) return '';
+  const names = (l) => (l.length ? l.map(jobName).join(', ') : t('none'));
+  const credits = plan.credits ? t('about {n} credits', { n: plan.credits }) : t('no MVSEP credits');
+  return `${plan.installed ? `${t('On this computer')}: ${names(plan.local)} · ` : ''}MVSEP: ${names(plan.mvsep)} · ${credits}`;
+}
+
 export function stageText(p) {
   if (!p) return '';
   if (p.state === 'queued') return t(STAGES.waiting);
-  if (p.state === 'error') return t('Failed: {why}', { why: p.message });
+  if (p.state === 'error') return t('Failed: {why}', { why: tMessage(p.message) });
   if (p.state === 'cancelled') return t('Cancelled');
   if (p.state === 'done') return t('Deep analysis ready');
   let s = STAGES[p.stage] ? t(STAGES[p.stage]) : p.stage;
   if (p.parts) {
     s += ': ' + p.parts.map((q) => {
-      let line = `${q.job} ${PART[q.stage] ? t(PART[q.stage]) : q.stage}`;
+      let line = `${jobName(q.job)} ${PART[q.stage] ? t(PART[q.stage]) : q.stage}`;
       if (q.partsTotal && !['done', 'join', 'skipped'].includes(q.stage)) line += ` ${t('({done}/{total} parts done)', { done: q.partsDone, total: q.partsTotal })}`;
       else if (q.stage === 'queue' && q.position != null) line += ` (#${q.position}${q.queue != null ? ` ${t('of {n}', { n: q.queue })}` : ''})`;
       return line;
@@ -69,7 +92,7 @@ export function routingHtml(r) {
   return `<div class="tune-section">${t('Instruments')}</div>
     <details class="deep-routing"><summary>${esc(r.summary ?? '')}</summary>
       <table><tr><th>${t('SW stem')}</th><th>${t('level')}</th><th>${t('heard')}</th><th></th></tr>${rows}</table>${skipped}${duet}
-      ${r.jobsRun ? `<div class="deep-note">${t('MVSEP jobs: {jobs} · about {n} credits', { jobs: esc(r.jobsRun.join(', ')), n: r.creditsEstimate })}</div>` : ''}
+      ${r.jobsRun ? `<div class="deep-note">${esc(planText({ installed: !!r.jobsLocal?.length, local: r.jobsLocal ?? [], mvsep: r.jobsRun, credits: r.creditsEstimate }))}</div>` : ''}
     </details>`;
 }
 
@@ -78,12 +101,39 @@ export function costText(p) {
   if (p?.state !== 'done' || p.seconds == null) return '';
   const m = Math.floor(p.seconds / 60);
   const time = m ? `${m} min ${Math.round(p.seconds % 60)} s` : `${Math.round(p.seconds)} s`;
-  return `${t('took {time}', { time })}${p.credits != null ? ` · ${t('{n} credits', { n: p.credits })}` : ''}`;
+  return `${t('took {time}', { time })}${p.credits != null ? ` · ${p.credits ? t('{n} credits', { n: p.credits }) : t('no MVSEP credits')}` : ''}`;
+}
+
+// the local models section: not installed (size, sources, Install), installing (step, Cancel), installed
+// (device, size, the test run's estimate, Uninstall); msg: the last install message (an error)
+export function localHtml(L, msg) {
+  if (!L) return '';
+  if (L.installing) {
+    return `<div class="deep-note">${t(INSTALL[L.installing.stage] ?? 'Installing')}…</div>
+      <button class="deep-btn" data-act="localCancel">${t('Cancel')}</button>`;
+  }
+  if (L.installed) {
+    // the test run includes loading the models: an upper estimate for a 4-minute song (lite: all three)
+    const per = Object.values(L.selftest ?? {}).reduce((a, b) => a + b, 0);
+    const est = per ? Math.max(1, Math.round((per * 240) / 60)) : null;
+    return `<div class="deep-note ok">${t('Installed')} · ${esc(t(DEVICE[L.device] ?? L.device))} · ${mb(L.bytes ?? 0)}</div>
+      ${L.device === 'cpu' ? `<div class="deep-note warn">${t('Local separation will be slow on this computer')}</div>` : ''}
+      ${est ? `<div class="deep-note">${t('Test run: about {n} min for a 4-minute song', { n: est })}</div>` : ''}
+      <div class="deep-note">${t('SW, DrumSep and Transkun now run here, with no MVSEP credits; the rest (high quality, the male / female split) still needs MVSEP.')}</div>
+      <button class="deep-btn" data-act="localUninstall">${t('Uninstall')}</button>`;
+  }
+  const src = (L.sources ?? []).map((x) => `<li>${esc(x.model)} · <a href="${esc(x.url)}" target="_blank" rel="noreferrer">${esc(x.from)}</a> · ${t('licence')}: ${esc(t(x.licence))}</li>`).join('');
+  return `<div class="deep-note">${t('Run SW, DrumSep and Transkun on this computer instead of MVSEP: no credits, the audio stays here.')}${L.downloadMB ? ` ${t('Download about {size}.', { size: mb(L.downloadMB * 1e6) })}` : ''}</div>
+    <ul class="deep-sources">${src}</ul>
+    ${msg?.stage === 'error' ? `<div class="deep-note warn">${t('Install failed')}: ${esc(tMessage(msg.message))}</div>` : ''}
+    <button class="deep-btn" data-act="localInstall">${t('Install local models')}</button>`;
 }
 
 export class DeepPanel {
   // song(): { key, source, id, title, analysis } of the current song
-  constructor(container, desktop, { song, toast }) {
+  // onLocal(): the local models were installed or removed (what "Analyse now" can do changed)
+  constructor(container, desktop, { song, toast, onLocal = () => {} }) {
+    this.onLocal = onLocal;
     this.desktop = desktop;
     this.song = song;
     this.toast = toast;
@@ -96,6 +146,12 @@ export class DeepPanel {
       if (p.state === 'done') this.routes?.delete(`${p.source}:${p.id}`); // (its routing may have changed)
       const cur = this.song();
       if (cur && p.source === cur.source && p.id === cur.id) this.progress = p;
+      if (!this.box.hidden) this.render();
+    });
+    desktop.deep.onLocalProgress((m) => {
+      this.localMsg = m;
+      if (m.stage === 'done') this.toast(t('Local models installed'));
+      onLocal();
       if (!this.box.hidden) this.render();
     });
   }
@@ -118,8 +174,10 @@ export class DeepPanel {
   async render() {
     let s;
     let cache;
+    let L;
+    let plan;
     try {
-      [s, cache] = await Promise.all([this.desktop.deep.settings(), this.desktop.deep.cache()]);
+      [s, cache, L, plan] = await Promise.all([this.desktop.deep.settings(), this.desktop.deep.cache(), this.desktop.deep.local(), this.desktop.deep.preview({ minutes: 4 })]);
     } catch (err) {
       this.box.innerHTML = `<div class="tune-head"><span>${t('Deep analysis')}</span></div><div class="deep-note">${t('Cannot read the settings')}: ${esc(err.message)}</div>`;
       return;
@@ -138,14 +196,21 @@ export class DeepPanel {
       const canSplit = r?.roles?.vocals && !r.duet && !running;
       songPart = `<div class="deep-note ok">${t('Deep analysis in use')}${costText(p) ? ` · ${costText(p)}` : ''}.</div>
         ${running ? `<div class="deep-note">${esc(stageText(p))}</div><button class="deep-btn" data-act="cancel">${t('Cancel')}</button>` : ''}
-        ${canSplit ? `<button class="deep-btn" data-act="splitSingers" title="${t('A duet of a man and a woman: one vocal ring each (MVSEP male / female split, about 1 credit per minute)')}">${t('Split two singers')}</button>` : ''}
+        ${canSplit ? `<button class="deep-btn" data-act="splitSingers" ${s.hasKey ? '' : 'disabled'} title="${s.hasKey ? t('A duet of a man and a woman: one vocal ring each (MVSEP male / female split, about 1 credit per minute)') : t('Splitting two singers runs on MVSEP: add your MVSEP key below')}">${t('Split two singers')}</button>` : ''}
         ${p?.state === 'error' ? `<div class="deep-note">${esc(stageText(p))}</div>` : ''}`;
     }
     else if (p?.state === 'done') songPart = `<div class="deep-note ok">${t('Deep analysis ready')}${costText(p) ? ` · ${costText(p)}` : ''}: ${t('“Switch now” in the note brings it in.')}</div>`;
     else {
+      // a local job that failed: again here, or that job on MVSEP (the user's choice: it costs credits)
+      const localFail = p?.state === 'error' && p.kind === 'local' && p.failedJob;
+      const label = p?.state === 'error' ? t('Retry') : plan.mvsep.length ? t('Analyse with MVSEP') : t('Analyse on this computer');
       songPart = `<div class="deep-note">${esc(running || p?.state === 'error' ? stageText(p) : t('Instant layer (from the mix). A deep analysis separates the stems.'))}</div>
-        ${running ? `<button class="deep-btn" data-act="cancel">${t('Cancel')}</button>` : `<button class="deep-btn primary" data-act="analyse" ${s.hasKey ? '' : 'disabled'}>${p?.state === 'error' ? t('Retry') : t('Analyse with MVSEP')}</button>`}
-        ${s.hasKey ? '' : `<div class="deep-note">${t('Add your MVSEP key below first.')}</div>`}`;
+        ${running ? `<button class="deep-btn" data-act="cancel">${t('Cancel')}</button>` : `<button class="deep-btn primary" data-act="analyse" ${plan.needsKey ? 'disabled' : ''}>${label}</button>`}
+        ${localFail ? `<button class="deep-btn" data-act="useMvsep" ${s.hasKey ? '' : 'disabled'} title="${t('Runs {job} on MVSEP for this song (credits); the jobs done here are kept', { job: jobName(p.failedJob) })}">${t('Use MVSEP for this song')}</button>` : ''}
+        ${running ? '' : `<div class="deep-note">${esc(planText(plan))}</div>`}
+        ${!plan.needsKey ? '' : L.installed
+          ? `<div class="deep-note">${t('{tier} needs an MVSEP key (for {jobs}): add yours below, or choose Lite.', { tier: s.tier === 'hq' ? t('High quality') : t('This analysis'), jobs: plan.missingKey.map(jobName).join(', ') })}</div>`
+          : `<div class="deep-note">${t('Add your MVSEP key below first, or install the local models.')}</div>`}`;
     }
     this.box.innerHTML = `
       <div class="tune-head"><span>${t('Deep analysis')}</span></div>
@@ -162,6 +227,8 @@ export class DeepPanel {
       <label class="deep-row"><input type="radio" name="tier" value="hq" ${s.tier === 'hq' ? 'checked' : ''}> ${t('High quality · about 24 credits')}</label>
       <label class="deep-row"><input type="checkbox" class="deep-stems" ${s.keepStems ? 'checked' : ''}> ${t('Keep stems of imported files (stem mute / solo)')}</label>
       ${cache.stores?.netease ? `<label class="deep-row"><input type="checkbox" class="deep-ne-stems" ${s.keepNeteaseStems ? 'checked' : ''}> ${t('Keep stems of NetEase songs (course project; kept in their own folder)')}</label>` : ''}
+      <div class="tune-section">${t('Local models')}</div>
+      ${localHtml(L, this.localMsg)}
       <div class="tune-section">${t('Cache')}</div>
       <div class="deep-row"><span class="deep-note">${mb(cache.bytes)} · ${t('{n} songs', { n: cache.songs })}</span><button class="deep-btn" data-act="clearCache" ${cache.bytes ? '' : 'disabled'}>${t('Clear cache')}</button></div>
       ${cache.stores?.netease ? `<div class="deep-row"><span class="deep-note">${t('NetEase stems')}: ${mb(cache.stores.netease.bytes)} · ${t('{n} songs', { n: cache.stores.netease.songs })}</span><button class="deep-btn" data-act="clearStore" ${cache.stores.netease.bytes ? '' : 'disabled'}>${t('Delete')}</button></div>` : ''}
@@ -203,6 +270,17 @@ export class DeepPanel {
         await this.desktop.deep.splitSingers(cur.source, cur.id);
       }
       else if (what === 'cancel') await this.desktop.deep.cancel(cur.source, cur.id);
+      else if (what === 'useMvsep') await this.desktop.deep.useMvsep(cur.source, cur.id);
+      else if (what === 'localInstall') {
+        this.localMsg = null;
+        await this.desktop.deep.localInstall();
+      } else if (what === 'localCancel') await this.desktop.deep.localCancel();
+      else if (what === 'localUninstall') {
+        if (!window.confirm(t('Remove the local models from this computer? Analyses then run on MVSEP again.'))) return;
+        await this.desktop.deep.localUninstall();
+        this.toast(t('Local models removed'));
+        this.onLocal();
+      }
       else if (what === 'clearKey') await this.desktop.deep.clearKey();
       else if (what === 'clearCache') {
         await this.desktop.deep.clearCache();
@@ -222,7 +300,7 @@ export class DeepPanel {
         await this.saveKey();
       } else if (what === 'noticeNo') this.box.querySelector('.deep-modal').hidden = true;
     } catch (err) {
-      this.toast(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+      this.toast(tMessage(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')));
     }
     this.render();
   }

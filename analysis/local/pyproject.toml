@@ -1,0 +1,19 @@
+[project]
+name = "soundscape-local-models"
+version = "0.1.0"
+description = "Optional local models for the deep layer (SW, DrumSep, Transkun): installed into the app's data folder, not shipped with it"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "audio-separator[cpu]==0.47.1", # (onnxruntime: its ONNX models; ours run on torch: MPS / CUDA)
+    "transkun",
+    "torch",
+    "soundfile",
+    "audioread>=3.1.0", # (audio-separator needs these without declaring them, as in analysis/separation)
+    "librosa>=0.11.0",
+    "requests>=2.34.2",
+    "numpy<2.3",
+    "setuptools<81", # transkun imports pkg_resources
+]
+
+[tool.uv]
+package = false

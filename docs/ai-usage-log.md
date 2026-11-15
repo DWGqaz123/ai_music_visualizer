@@ -852,3 +852,18 @@ above the summit, the fall's streak spacing uses the same value). Checked with a
 16 rows of square mirror tiles (fewer per row towards the poles), dark seams, per-tile tilt so the tiles facing a
 light flash as the ball spins, and a few twinkling by song time. Checked with close-up screenshots. Tests: web 99.
 
+### Optional local models (2026-11-13 / 14)
+
+**Student decided** (task docs/tasks/2026-11-13-local-models.md) that the models MVSEP runs for the lite tier can be
+installed on the computer, optional, and used first when installed, to save credits. **AI (Claude Code)** built a
+local runner (analysis/local/local_sep.py, its own uv env: SW and DrumSep through audio-separator in 60 s parts one
+after the other, Transkun; the same files MVSEP gives, so nothing after it changed), install / test run / uninstall
+into the app's data folder (weights downloaded from where they are published, not shipped), per-job scheduling
+(local first, MVSEP with a key, the duet split skipped without one, local failures not sent to MVSEP on their own
+but offered with "Use MVSEP for this song"), the runner recorded per job, and the Deep panel's "Local models"
+section, plan line and buttons in both languages. Measured on this Mac (MPS): a fresh install 2 min 50 s, 2.51 GB;
+lite analysis fully local in 0.85x the song's length (96-216 s, 0 credits), faster than MVSEP premium on the same
+songs; SW detection levels within 1.1 dB and 11 of 12 verdicts the same; local Transkun F1 0.59-0.79 against
+MVSEP's (high precision, fewer notes; MPS and CPU identical). MVSEP was not called (a mock in the tests; the
+user's key was not used). Tests: web 99, desktop 42, analysis 20 + 2.
+

@@ -232,10 +232,19 @@ def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artis
     import soundfile as sf
 
     minutes = sf.info(song / "original.flac").duration / 60
-    ran = sorted(d.name for d in (song / "stems" / "mvsep").iterdir() if d.is_dir() and "." not in d.name)
-    # standard MVSEP models: about 1 credit per minute of audio per job
+    jobs = sorted(d for d in (song / "stems" / "mvsep").iterdir() if d.is_dir() and "." not in d.name)
+
+    def runner(d):  # the app's record of where the job ran (local models: no credits)
+        try:
+            return json.loads((d / "mvsep.done").read_text()).get("runner", "mvsep")
+        except (OSError, ValueError):
+            return "mvsep"
+
+    ran = [d.name for d in jobs if runner(d) != "local"]
+    local = [d.name for d in jobs if runner(d) == "local"]
+    # standard MVSEP models: about 1 credit per minute of audio per job (the local ones: none)
     summary["routing"] = {**{k: route.get(k) for k in ("stems", "roles", "present", "skipped", "summary", "thresholds", "hidden", "duetHint", "duet")},
-                          "detectSeconds": route["seconds"], "jobsRun": ran, "creditsEstimate": round(minutes * len(ran), 1)}
+                          "detectSeconds": route["seconds"], "jobsRun": ran, "jobsLocal": local, "creditsEstimate": round(minutes * len(ran), 1)}
     # the stem strip's names of a duet: "Female vocals → vocal ring", "Male vocals → vocal ring 2"
     summary["instruments"] = {s["id"]: s["instrument"] for s in conf["stems"] if s.get("instrument")}
     (song / "features" / "deep.json").write_text(json.dumps(summary, indent=1))
