@@ -130,6 +130,7 @@ export class LyricWall {
     this.cacheOf = null; // the lyrics the cache belongs to
     this.geo = null;
     this.mesh = new THREE.Group(); // the wall
+    this.colour = uniform(new THREE.Color(1, 1, 1)); // the letters' colour (the Colours panel)
     this.planes = Array.from({ length: PLANES }, () => this.plane());
     this.planes.forEach((p) => this.mesh.add(p.mesh));
   }
@@ -165,7 +166,7 @@ export class LyricWall {
     const letters = max(aA, aB);
     const halo = glow.a.mul(float(1).sub(letters));
     const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    mat.colorNode = vec4(vec3(letters).add(tint.mul(halo)).mul(level), 1);
+    mat.colorNode = vec4(vec3(letters).mul(this.colour).add(tint.mul(halo)).mul(level), 1);
     mat.mrtNode = mrt({ lyricMask: vec4(1, 1, 1, letters) }); // (additive: the mask is the letters' coverage)
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
     mesh.visible = false;

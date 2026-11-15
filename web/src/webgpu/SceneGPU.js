@@ -24,7 +24,7 @@ export class SceneGPU {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     // 0x020206 as *linear*, sRGB-encoded on output: the blue-grey (22, 22, 42) background the
     // student approved
-    this.renderer.setClearColor(new THREE.Color().setRGB(2 / 255, 2 / 255, 6 / 255, THREE.LinearSRGBColorSpace), 1);
+    this.setBackground([2 / 255, 2 / 255, 6 / 255]); // (colours.js BACKGROUND; the Colours panel changes it)
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -47,6 +47,11 @@ export class SceneGPU {
     this.post.outputNode = color.add(this.bloom).add(this.vocalBloom).mul(this.exposure);
 
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // the background, linear RGB
+  setBackground(rgb) {
+    this.renderer.setClearColor(new THREE.Color().setRGB(rgb[0], rgb[1], rgb[2], THREE.LinearSRGBColorSpace), 1);
   }
 
   async init() {

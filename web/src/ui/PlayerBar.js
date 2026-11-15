@@ -4,7 +4,8 @@
 //   centre  play mode (list loop / repeat one / shuffle), previous, play / pause, next; below, the energy
 //           bar (the song's loudness, player/energy.js: played part bright; hover shows the time there,
 //           click or drag to seek) between the time and the length
-//   right   volume (the speaker mutes / unmutes), lyrics, stems strip, deep analysis state, queue, full
+//   right   volume (the speaker mutes / unmutes), lyrics, stems strip, deep analysis state, colours (the
+//           desktop app), queue, full
 //           screen, the interface language (EN / 中), and a chevron that hides the player (with the stem strip) until the small "Player"
 //           tab at the bottom brings it back (remembered in this browser). Narrower than 900 px: volume,
 //           queue and the chevron only, the others in a "More" menu.
@@ -35,6 +36,7 @@ export const ICON = {
   stems: '<svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M6 4v16M12 4v16M18 4v16"/><circle cx="6" cy="14" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="15" r="2"/></svg>',
   deep: '<svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M12 3 3 8l9 5 9-5zM3 12.5l9 5 9-5M3 16.5l9 5 9-5"/></svg>',
   queue: '<svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M4 6h12M4 11h12M4 16h7M15 14.5v6l5-3z"/></svg>',
+  colours: '<svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.4-2l-.4-1a1.6 1.6 0 0 1 1.5-2.2H17a4 4 0 0 0 4-4c0-4.9-4-8.8-9-8.8z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></svg>',
   full: '<svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   down: '<svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M6 9l6 6 6-6"/></svg>',
   up: '<svg viewBox="0 0 24 24" aria-hidden="true" class="line"><path d="M6 15l6-6 6 6"/></svg>',
@@ -48,6 +50,7 @@ const LABELS = {
   lyrics: ['Lyrics', ' (L)'],
   stems: ['Stems', ''],
   queue: ['Queue', ''],
+  colours: ['Colours', ''],
   fullscreen: ['Full screen', ''],
   more: ['More', ''],
   collapse: ['Hide the player', ''],
@@ -91,6 +94,7 @@ export class PlayerBar {
         <button class="pb-btn pb-opt" data-act="lyrics">${ICON.lyrics}</button>
         <button class="pb-btn pb-opt" data-act="stems">${ICON.stems}</button>
         <button class="pb-btn pb-opt pb-deep" data-act="deep">${ICON.deep}<i></i></button>
+        <button class="pb-btn pb-opt" data-act="colours">${ICON.colours}</button>
         <button class="pb-btn" data-act="queue">${ICON.queue}</button>
         <button class="pb-btn pb-opt" data-act="fullscreen">${ICON.full}</button>
         <button class="pb-btn pb-opt pb-lang" data-act="lang"></button>
@@ -171,7 +175,7 @@ export class PlayerBar {
   menu(open) {
     this.el.menu.hidden = !open;
     if (!open) return;
-    const items = [['lyrics', t('Lyrics'), this.state.lyrics], ['stems', t('Stems'), this.state.stems], ['deep', this.el.deep.title || t('Deep analysis')], ['fullscreen', t('Full screen')], ['lang', getLang() === 'zh' ? 'English' : '中文']];
+    const items = [['lyrics', t('Lyrics'), this.state.lyrics], ['stems', t('Stems'), this.state.stems], ['deep', this.el.deep.title || t('Deep analysis')], ['colours', t('Colours')], ['fullscreen', t('Full screen')], ['lang', getLang() === 'zh' ? 'English' : '中文']];
     this.el.menu.innerHTML = items.map(([act, label, on]) => `<button role="menuitem" data-m="${act}">${act === 'lang' ? '<span class="pb-menu-lang">文A</span>' : ICON[act === 'fullscreen' ? 'full' : act]}<span>${esc(label)}${on === undefined ? '' : on ? ` · ${t('on')}` : ` · ${t('off')}`}</span></button>`).join('');
     for (const b of this.el.menu.querySelectorAll('[data-m]')) {
       b.addEventListener('click', (e) => {

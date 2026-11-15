@@ -6,13 +6,12 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, abs, float, fract, instancedBufferAttribute, normalView, positionViewDirection, pow, smoothstep, uniform, uv,
-  varying, vec3, vec4,
+  varying, vec4,
 } from 'three/tsl';
 import { DEFAULT_PARAMS } from '../sim/params.js';
 import { GARDEN, RECORD_BOTTOM, beamsAt } from './gardenState.js';
 
 export const BEAM_PIECES = ['kick', 'snare', 'toms', 'hh', 'ride', 'crash'];
-const COLORS = DEFAULT_PARAMS.drums;
 const CAP = 48; // beams per piece on screen at once
 
 // texture of a beam (brightness 0..~1.5) from: along (0 bottom .. 1 top), around (0..1), its length,
@@ -36,6 +35,7 @@ export class Beams {
     this.b = b;
     this.time = uniform(0);
     this.gain = uniform(b.gain); // overall beam brightness, live (tuning panel)
+    this.colours = Object.fromEntries(BEAM_PIECES.map((p) => [p, DEFAULT_PARAMS.drums[p].color])); // (the Colours panel)
     this.root = new THREE.Group();
     this.root.position.y = RECORD_BOTTOM - b.drop; // the landing plane
 
@@ -48,7 +48,8 @@ export class Beams {
       geo.setAttribute('aInfo', info);
       const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       const inf = varying(instancedBufferAttribute(info));
-      const col = vec3(...COLORS[piece].color);
+      const colour = uniform(new THREE.Color(...DEFAULT_PARAMS.drums[piece].color)); // (the Colours panel)
+      const col = colour;
       mat.colorNode = Fn(() => {
         const along = uv().y;
         const facing = abs(normalView.dot(positionViewDirection));
@@ -61,7 +62,7 @@ export class Beams {
       mesh.frustumCulled = false;
       mesh.count = 0;
       this.root.add(mesh);
-      return { piece, info, mesh };
+      return { piece, info, mesh, colour };
     });
 
     // ripples: flat rings on the landing plane
@@ -104,6 +105,12 @@ export class Beams {
     this.tmp = { m4: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), s: new THREE.Vector3() };
   }
 
+  // a piece's colour (the Colours panel): the beams now, the ripples and flashes from the next frame
+  setColour(piece, rgb) {
+    this.colours[piece] = rgb;
+    this.pieces.find((p) => p.piece === piece).colour.value.fromArray(rgb);
+  }
+
   // track: gardenState.BeamTrack; on: whether the drums are shown (heard); azimuth: the camera's orbit
   // angle (the beams keep their place in the view, sector 90 deg = towards the camera)
   update(track, t, on = true, azimuth = 0) {
@@ -130,7 +137,7 @@ export class Beams {
       p.set(r.x, 0.001, r.z);
       s.set(2 * r.radius, 1, 2 * r.radius);
       this.ripples.setMatrixAt(i, m4.compose(p, q, s));
-      const c = COLORS[r.piece].color;
+      const c = this.colours[r.piece];
       const a = r.alpha * rg;
       this.rippleCol.array.set([c[0] * a, c[1] * a, c[2] * a], i * 3);
     });
@@ -141,7 +148,7 @@ export class Beams {
     gl.forEach((g, i) => {
       this.gPos.array.set([g.x, g.y, g.z], i * 3);
       this.gSize.array[i] = g.size;
-      const c = COLORS[g.piece].color;
+      const c = this.colours[g.piece];
       const a = g.alpha * this.gain.value;
       this.gCol.array.set([c[0] * a, c[1] * a, c[2] * a], i * 3);
     });

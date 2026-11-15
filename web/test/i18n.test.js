@@ -39,6 +39,12 @@ function indirectKeys() {
   for (const m of garden.matchAll(/\{ curated: '([^']*)', deep: '([^']*)', instant: '([^']*)', live: '([^']*)' \}/g)) m.slice(1).forEach((k) => keys.add(k));
   grab(read(path.join(SRC, 'ui/PlayerBar.js')).match(/const LABELS = \{([\s\S]*?)\};/)[1].replace(/'\s*\(.*?\)'|' \(\{mod\}.\)'|' \(L\)'/g, ''));
   keys.add(read(path.join(SRC, 'ui/DeepPanel.js')).match(/const NOTICE =\n([\s\S]*?);\n/)[1].split('\n').map((l) => unquote(l.trim().replace(/^'|' \+$|'$/g, ''))).join(''));
+  // the Colours panel's items and messages (colours.js)
+  const colours = read(path.join(SRC, 'colours.js'));
+  for (const m of colours.matchAll(/\blabel: '([^']*)'/g)) keys.add(m[1]);
+  for (const m of colours.matchAll(/\b(?:kick|snare|toms|hh|ride|crash): '([^']*)'/g)) keys.add(m[1]);
+  for (const m of colours.matchAll(/\berror: '([^']*)'/g)) keys.add(m[1]);
+  for (const m of colours.matchAll(/\bgroup: '([^']*)'/g)) keys.add(m[1]);
   keys.delete('');
   keys.delete('#888');
   return keys;

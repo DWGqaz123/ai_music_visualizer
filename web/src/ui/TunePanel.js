@@ -64,7 +64,7 @@ export class TunePanel {
     // the deep layer panel opens in the same place: one at a time
     const show = (on) => {
       box.hidden = !on;
-      if (on) for (const other of document.querySelectorAll('.tune.deep')) other.hidden = true;
+      if (on) for (const other of document.querySelectorAll('.tune.deep, .tune.colours')) other.hidden = true;
     };
     box.querySelector('.tune-reset').addEventListener('click', () => {
       for (const s of sliders) this.set(s, s.auto ?? s.value);

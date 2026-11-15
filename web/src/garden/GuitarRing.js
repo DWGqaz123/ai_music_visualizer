@@ -23,6 +23,7 @@ export class GuitarRing {
     this.time = uniform(0);
     this.show = uniform(0); // fade of the whole ring
     this.gain = uniform(1); // brightness, live (tuning panel)
+    this.colour = uniform(new THREE.Color(...g.color)); // (the Colours panel; set while hidden too)
     this.visible = 0; // eased towards the target in update()
     this.mesh = new THREE.Group();
     this.mesh.position.y = g.y;
@@ -78,7 +79,7 @@ export class GuitarRing {
       // radial, with part of it up out of the plane (seen from the camera's low angle)
       return d.mul(r).add(vec3(0, 0, disp.mul(-g.lift))).add(tubeOff.mul(tube));
     })();
-    const col = vec3(...g.color);
+    const col = this.colour;
     mat.colorNode = vec4(col.mul(this.glow.element(i).add(lit.mul(0.8))).mul(g.brightness).mul(this.show).mul(this.gain), 1);
     return mat;
   }

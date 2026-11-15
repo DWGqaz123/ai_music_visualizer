@@ -33,6 +33,11 @@ export class SpectrumMountain {
     this.cols.forEach((_, k) => this.mesh.setColorAt(k, this.color));
   }
 
+  // its colour (the Colours panel): used from the next frame on
+  setColour(rgb) {
+    this.color.fromArray(rgb);
+  }
+
   // visibility 0..1 (the layer key hides the mesh itself; this hides its material)
   setShow(v) {
     this.show.value = v;
@@ -63,7 +68,8 @@ export class SummitBallView {
     this.air = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
     this.time = uniform(0); // song time (the tiles' twinkle: the same picture after a seek)
-    const col = vec3(...b.color);
+    this.colour = uniform(new THREE.Color(...b.color)); // (the Colours panel)
+    const col = this.colour;
     const mat = new THREE.MeshBasicNodeMaterial();
     // a disco ball (the student, 2026-11-13; a latitude / longitude grid before): rows of small square
     // mirror tiles in the ball's own frame (fewer to a row towards the poles, so they stay square), thin
@@ -111,7 +117,8 @@ export class RecordBase {
     this.pulse = uniform(0);
     this.bass = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
-    const accentC = vec3(...accent);
+    this.colour = uniform(new THREE.Color(...accent)); // label and ticks (the Colours panel)
+    const accentC = this.colour;
     const mat = new THREE.MeshBasicNodeMaterial();
     mat.colorNode = Fn(() => {
       const p = positionLocal;
@@ -178,7 +185,8 @@ export class VocalRing {
       const tube = float(v.tube).add(this.level.mul(v.tubeLevel));
       return d.mul(radial.mul(v.wave).add(1).mul(R)).add(vec3(0, 0, lift.mul(v.wave * 0.6 * R))).add(tubeOff.mul(tube));
     })();
-    const col = vec3(...v.color);
+    this.colour = uniform(new THREE.Color(...v.color)); // (the Colours panel)
+    const col = this.colour;
     mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))).mul(this.gain).mul(this.show), 1);
     mat.mrtNode = mrt({ vocalGlow: float(1) }); // its own extra glow (SceneGPU.js VOCAL_GLOW)
     // tilted ring inside groups that turn slowly around the vertical garden axis and a horizontal one

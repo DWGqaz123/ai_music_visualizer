@@ -8,6 +8,7 @@
 import {
   Fn, float, floor, instanceIndex, instancedArray, int, min, mix, sign, smoothstep, uniform, uniformArray, vec3, vec4,
 } from 'three/tsl';
+import { Color } from 'three/webgpu';
 import { fmod, shaderLib } from './tslCommon.js';
 
 export class ParticleSimGPU {
@@ -51,9 +52,10 @@ export class ParticleSimGPU {
       pianoAct: uniformArray(new Array(36).fill(0), 'float'),
       pianoLevel: uniform(0),
       sizeK: uniform(0.01), // world sprite size per unit `size`
+      pianoColor: uniform(new Color(...params.pianoColor)), // (the Colours panel)
     };
     const V = this.view;
-    const baseColor = vec3(...params.pianoColor);
+    const baseColor = V.pianoColor;
 
     this.renderKernel = Fn(() => {
       const b4 = this.base.element(instanceIndex);

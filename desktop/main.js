@@ -225,6 +225,9 @@ app.whenReady().then(() => {
   // the player's remembered state (the page checks what it reads back)
   handle('player:load', () => settings.player());
   handle('player:save', (state) => settings.setPlayer(state));
+  // the Colours panel's changes (all songs, and per song)
+  handle('colours:load', () => settings.colours());
+  handle('colours:save', (store) => settings.setColours(store));
   // the page's language: the menu follows
   handle('app:lang', (lang) => buildMenu(lang === 'zh' ? 'zh' : 'en'));
   handle('deep:status', async (sourceId, id) => ({ ready: await deep.ready(sourceId, id), progress: deep.status(sourceId, id) }));

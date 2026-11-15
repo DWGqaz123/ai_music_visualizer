@@ -12,6 +12,7 @@
 //   app.setLang(lang)           the page's interface language ('en' / 'zh'): the menu follows
 //   player.load() / save(state)  the player's remembered state; player.onCommand(fn): the Playback menu
 //                             (fn(action): playPause / previous / next / volumeUp / volumeDown / mode)
+//   colours.load() / save(store)  the Colours panel's changes (all songs, per song)
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
@@ -63,6 +64,10 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
   },
   app: {
     setLang: (lang) => ipcRenderer.invoke('app:lang', lang),
+  },
+  colours: {
+    load: () => ipcRenderer.invoke('colours:load'),
+    save: (store) => ipcRenderer.invoke('colours:save', store),
   },
   player: {
     load: () => ipcRenderer.invoke('player:load'),

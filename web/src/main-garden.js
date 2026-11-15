@@ -26,6 +26,9 @@ import { SongFall } from './garden/transition.js';
 import { GuitarRing } from './garden/GuitarRing.js';
 import { LyricWall } from './garden/LyricWall.js';
 import { LYRIC_WALL, lineOwners } from './lyrics/wall.js';
+import { mixColours, resolve } from './colours.js';
+import { ColourPanel } from './ui/ColourPanel.js';
+import { ownColours } from './ui/songList.js';
 import { STRINGS, guitarFrame } from './garden/guitarState.js';
 import { computePiano, drumSync } from './sim/frameState.js';
 import { buildRingLayout } from './sim/layout.js';
@@ -240,6 +243,43 @@ async function main() {
   updateSize();
   scene.onResize = updateSize;
 
+  // --- colours (the Colours panel, desktop app): all songs' and each song's, resolved per song ---
+  // (colours.js; every element's colour is a uniform, so a change needs no rebuild)
+  let colourStore = desktop ? await desktop.colours.load().catch(() => null) : null;
+  colourStore ??= { global: {}, songs: {} };
+  const coloursFor = (key) => resolve(colourStore.global, colourStore.songs[key]);
+  let shownColours = null; // what the elements show now
+  let colourFade = null; // { from, to, start }: a song change, over COLOUR_FADE s
+  const COLOUR_FADE = 1.5;
+  function applyColours(c) {
+    shownColours = c;
+    mountain.setColour(c.mountain);
+    ballView.colour.value.fromArray(c.ball);
+    sim.view.pianoColor.value.fromArray(c.piano);
+    vocal.colour.value.fromArray(c.vocals);
+    vocal2.colour.value.fromArray(c.vocals2);
+    guitarRing.colour.value.fromArray(c.guitar);
+    for (const p of BEAM_PIECES) beams.setColour(p, c[p]);
+    scene.setBackground(c.background);
+    record.colour.value.fromArray(c.record);
+    lyricWall.colour.value.fromArray(c.lyrics);
+    lyricWall.colors = { vocals: c.vocals, vocals2: c.vocals2 }; // (a duet's line glows in its singer's colour)
+  }
+  // towards a song's colours over COLOUR_FADE s (the change of song)
+  const fadeColours = (key) => (colourFade = { from: shownColours, to: coloursFor(key), start: performance.now() / 1000 });
+  const stepColours = () => {
+    if (!colourFade) return;
+    const k = Math.min(1, (performance.now() / 1000 - colourFade.start) / COLOUR_FADE);
+    applyColours(mixColours(colourFade.from, colourFade.to, k * k * (3 - 2 * k)));
+    if (k >= 1) colourFade = null;
+  };
+  const markOwnColours = () => {
+    ownColours.clear();
+    for (const k of Object.keys(colourStore.songs)) ownColours.add(k);
+  };
+  markOwnColours();
+  applyColours(coloursFor(S.id)); // (no change unless the user set colours)
+
   // the pitch world above the record and the drum beams round and below it; streaks outside it
   const world = new THREE.Group();
   world.add(mountain.mesh, record.mesh, vocal.mesh, vocal2.mesh, ballView.mesh, view.sprites, beams.root, guitarRing.mesh);
@@ -302,12 +342,14 @@ async function main() {
         syncBar();
       },
       deep: () => deepPanel?.show(),
+      colours: () => colourPanel?.show(),
       queue: () => showQueue(!queueDrawer.isOpen),
       fullscreen: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
       lang: () => setLang(getLang() === 'zh' ? 'en' : 'zh'),
     },
     keys: { toggleHud: () => hud.toggle(), resetView: () => scene.resetView(), toggleLayer, toggleLyrics },
   });
+  if (!desktop) bar.root.querySelector('[data-act="colours"]').hidden = true; // (the colours are kept by the desktop app)
   const mixer = new StemMixer(app, STEM_UI, { onError: (msg) => toast(msg) });
   mixer.setPlayer(S.player);
   // media keys and the system's Now Playing
@@ -423,7 +465,7 @@ async function main() {
     syncBar();
     desktop?.app.setLang(lang);
   });
-  const autoHide = new AutoHide(() => S.player.playing && !queueDrawer.isOpen && !switcher.library.isOpen && !bar.root.querySelector(':focus-visible'));
+  const autoHide = new AutoHide(() => S.player.playing && !queueDrawer.isOpen && !switcher.library.isOpen && !colourPanel?.isOpen && !bar.root.querySelector(':focus-visible'));
   // a stem that is not heard (muted, or another one soloed) is shown as silent: its features read 0,
   // the piano plays no notes, the drums drop no beams; and, as in a quiet passage of the song, its
   // element is not seen at all (presence, below: the student, 2026-11-13; the ball and the record stay).
@@ -509,6 +551,29 @@ async function main() {
   // deep layer (desktop app): when the current song's deep analysis is ready, its data replaces the
   // instant layer at the next bar line, crossfaded over one bar (the music never stops)
   let deepSwitch = null; // { song, analysis, t0, t1 } waiting for the bar line
+  // the Colours panel: a change applies at once and is saved (a moment later, while a colour is being picked)
+  let saveColoursTimer = null;
+  const colourPanel = desktop
+    ? new ColourPanel(app, colourStore, {
+      song: () => ({ key: S.id, title: switcher.find(S.id)?.title ?? '' }),
+      on: {
+        toast,
+        change: (store) => {
+          colourStore = store;
+          colourFade = null;
+          applyColours(coloursFor(S.id));
+          const had = ownColours.has(S.id);
+          markOwnColours();
+          if (had !== ownColours.has(S.id)) {
+            switcher.render();
+            switcher.library.render();
+          }
+          clearTimeout(saveColoursTimer);
+          saveColoursTimer = setTimeout(() => desktop.colours.save(colourStore).catch((err) => toast(err.message)), 300);
+        },
+      },
+    })
+    : null;
   const deepPanel = desktop
     ? new DeepPanel(app, desktop, { song: () => ({ ...parseKey(S.id), key: S.id, title: switcher.find(S.id)?.title ?? '', analysis: S.analysis }), toast, onLocal: () => syncBar() })
     : null;
@@ -622,6 +687,7 @@ async function main() {
     };
     holdCamera(true);
     switcher.setBusy(true);
+    fadeColours(id); // (with the fall)
     return true;
   }
   window.addEventListener('popstate', () => switchTo(songFromUrl()));
@@ -643,6 +709,8 @@ async function main() {
     // the stems load during the rest of the fall); the address changes with the title
     mixer.setPlayer(S.player, { animate: true });
     deepPanel?.refresh();
+    colourPanel?.set(colourStore);
+    if (old === next) fadeColours(S.id); // (the new song could not be opened: back to this one's colours)
     switcher.setCurrent(S.id, {
       animate: true,
       done: () => {
@@ -700,6 +768,7 @@ async function main() {
 
   // --- per frame ---
   function applyFrame(t) {
+    stepColours();
     S.live?.update(); // instant layer before its whole-song analysis is ready
     if (deepSwitch?.song === S && t >= deepSwitch.t0) {
       const { a, t0, t1 } = deepSwitch;
@@ -784,6 +853,14 @@ async function main() {
     get piano() { return S.piano; },
     get ball() { return S.ball; },
     get beamTrack() { return S.beamTrack; },
+    colourPanel,
+    // the colour each element uses now (its uniform or parameter), for the in-app checks
+    colourValues: () => ({
+      mountain: mountain.color.toArray(), ball: ballView.colour.value.toArray(), piano: sim.view.pianoColor.value.toArray(),
+      vocals: vocal.colour.value.toArray(), vocals2: vocal2.colour.value.toArray(), guitar: guitarRing.colour.value.toArray(),
+      ...Object.fromEntries(BEAM_PIECES.map((p) => [p, beams.pieces.find((x) => x.piece === p).colour.value.toArray()])),
+      background: scene.renderer.getClearColor(new THREE.Color()).toArray(), record: record.colour.value.toArray(), lyrics: lyricWall.colour.value.toArray(),
+    }),
     get falling() { return !!fall; },
     get analysis() { return S.analysis; },
     get guitar() { return S.guitar; },

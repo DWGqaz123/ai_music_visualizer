@@ -913,3 +913,17 @@ into the line, or pushing the neighbours aside as the word grows) and recommende
 the student chose it. AI implemented it in the shader (the held word's row read shifted on each side) with a pure
 function for the distance and a test; measured in the app: the gaps beside the word 4 / 3 px -> 9 / 7 px.
 
+### Colours panel (2026-11-14)
+
+**Student decided** against automatic colours (by mood or album cover) and to open every element's colour to the
+user instead, for all songs and per song. **AI (Claude Code)** proposed the panel, the inheritance rule (this song
+-> all songs -> default, only differences stored), the close-colour hint and the glow / background limits (task
+docs/tasks/2026-11-14-colour-panel.md), and implemented them: a pure colour table with tests, every hard-coded
+colour turned into a uniform (no rebuild), storage in the app's settings, the panel with import / export, marks on
+the song card and library rows, and a 1.5 s colour fade with the song change. AI made the record a 15th item (it
+borrowed the bass peaks' colour), raised the background limit to 0.25 (the default itself is 0.21 in OKLab), and
+reported that the default bass peaks and guitar are already "close" and that the app has no way to delete an
+imported file yet (the function that forgets its colours is ready). Checked in the app: each item changes alone,
+reset returns to the same picture within the paused-frame noise, per-song colours survive song changes and a
+restart. Tests: web 133, desktop 43.
+
