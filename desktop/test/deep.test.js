@@ -332,7 +332,9 @@ test('a retry after a failure does not pay again for the jobs that finished', as
   const before = mock.creates.length;
   p.enqueue({ source: 'local', id: 'r', input: '/x.mp3' });
   assert.equal((await finished('local-r')).state, 'done');
-  assert.deepEqual(mock.creates.slice(before).map((c) => c.sepType), [113]);
+  // SW is not paid again; Transkun is (DrumSep too when it was still running as Transkun failed and was stopped)
+  const again = mock.creates.slice(before).map((c) => c.sepType);
+  assert.ok(again.includes(113) && !again.includes(63), String(again));
   const info = await p.cacheInfo();
   assert.equal(info.songs, 1);
   await p.clearCache();
@@ -577,7 +579,7 @@ test('local models, no MVSEP key: lite runs all here (0 credits), a duet split i
   assert.equal(s.state, 'done', s.message);
   assert.equal(s.credits, 0);
   assert.equal(mock.creates.length, 0, 'nothing sent to MVSEP');
-  assert.deepEqual(local.calls.map((c) => [c.job, c.input]), [['sw', 'original.flac'], ['drumsep', 'original._sw_mt_0_drums.flac'], ['transkun', 'original._sw_mt_0_piano.flac']]);
+  assert.deepEqual(local.calls.map((c) => [c.job, c.input]).sort(), [['sw', 'original.flac'], ['drumsep', 'original._sw_mt_0_drums.flac'], ['transkun', 'original._sw_mt_0_piano.flac']].sort()); // (the jobs after SW wait for the one local slot in either order)
   assert.equal(local.maxActive, 1, 'one local job at a time');
   const report = JSON.parse(await readFile(path.join(dir, 'features', 'local-lo', 'features', 'deep.json'), 'utf8')).mvsep;
   assert.deepEqual(report.jobs.map((j) => [j.name, j.runner, j.device]), [['sw', 'local', 'mps'], ['drumsep', 'local', 'mps'], ['transkun', 'local', 'mps']]);
@@ -594,7 +596,7 @@ test('local models with a key: the local jobs here, the duet split on MVSEP, sid
   const s = await finished('local-lk');
   assert.equal(s.state, 'done', s.message);
   assert.deepEqual(mock.creates.map((c) => c.sepType), [57], 'only the gender split on MVSEP');
-  assert.deepEqual(local.calls.map((c) => c.job), ['sw', 'drumsep', 'transkun']);
+  assert.deepEqual(local.calls.map((c) => c.job).sort(), ['drumsep', 'sw', 'transkun']);
 });
 
 test('high quality without a key asks for one even with local models; without them as before', async () => {
@@ -627,7 +629,9 @@ test('a local job fails: not sent to MVSEP by itself; "Use MVSEP for this song" 
   const again = await finished('local-lf');
   assert.equal(again.state, 'done', again.message);
   assert.deepEqual(mock.creates.map((c) => c.sepType), [37], 'only DrumSep on MVSEP');
-  assert.deepEqual(local.calls.slice(before).map((c) => c.job), ['transkun'], 'SW kept from the first try; Transkun still here');
+  // SW kept from the first try; Transkun here (in the first try, or again in the retry when it was still
+  // running as DrumSep failed and was stopped)
+  assert.deepEqual(local.calls.slice(before).map((c) => c.job).filter((j) => j !== 'transkun'), [], 'SW kept from the first try');
   const report = JSON.parse(await readFile(path.join(dir, 'features', 'local-lf', 'features', 'deep.json'), 'utf8')).mvsep;
   assert.deepEqual(report.jobs.map((j) => [j.name, j.runner]), [['sw', 'local'], ['drumsep', 'mvsep'], ['transkun', 'local']]);
 });
