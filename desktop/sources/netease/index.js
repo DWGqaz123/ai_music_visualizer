@@ -313,11 +313,13 @@ export class NeteaseSource {
     return audio;
   }
 
-  // lyrics, parsed (web/src/lyrics/parse.js): word-timed (yrc) when NetEase has them, else line-timed (LRC)
+  // lyrics, parsed (web/src/lyrics/parse.js): word-timed (yrc) when NetEase has them, else line-timed (LRC);
+  // with NetEase's translation when it has one (tlyric, LRC; ytlrc is the same timed to the yrc lines)
   async lyrics(id) {
     id = String(id);
     const r = await this.call('lyric_new', { id });
-    return (r.yrc?.lyric && parseYrc(r.yrc.lyric)) || (r.lrc?.lyric ? parseLrc(r.lrc.lyric) : null);
+    const yrc = r.yrc?.lyric && parseYrc(r.yrc.lyric, { translation: r.ytlrc?.lyric || r.tlyric?.lyric || null });
+    return yrc || (r.lrc?.lyric ? parseLrc(r.lrc.lyric, { translation: r.tlyric?.lyric || null }) : null);
   }
 
   async remember(s) {

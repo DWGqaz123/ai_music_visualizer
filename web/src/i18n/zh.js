@@ -256,6 +256,10 @@ export const ZH = {
   "Remove the local models from this computer? Analyses then run on MVSEP again.": "要从这台电脑移除本机模型吗？之后分析会重新在 MVSEP 上运行。",
   "Local models removed": "本机模型已移除",
   "Separate this song into its stems: every instrument gets its own visuals (bass peaks, drum beams, piano rings, vocal rings, guitar strings) instead of the instant layer's estimate from the mix.": "把这首歌分离成各个分轨：每种乐器都有自己驱动的画面（低音山峰、鼓光柱、钢琴环、人声环、吉他弦），而不是即时层从混音里估计。",
+  "Translation": "翻译",
+  "Duet tint": "对唱颜色",
+  "Lyric vocal glow": "歌词随人声",
+  "Lyric shake": "歌词震动",
 };
 
 export const MESSAGES = [

@@ -25,6 +25,7 @@ import {
 import { SongFall } from './garden/transition.js';
 import { GuitarRing } from './garden/GuitarRing.js';
 import { LyricWall } from './garden/LyricWall.js';
+import { LYRIC_WALL, lineOwners } from './lyrics/wall.js';
 import { STRINGS, guitarFrame } from './garden/guitarState.js';
 import { computePiano, drumSync } from './sim/frameState.js';
 import { buildRingLayout } from './sim/layout.js';
@@ -209,6 +210,8 @@ async function main() {
   const guitarRing = new GuitarRing(STRINGS, STRINGS.radii[new URLSearchParams(location.search).get('strings')] ?? STRINGS.radii.wide);
   const beams = new Beams();
   const lyricWall = new LyricWall(GARDEN.camera);
+  lyricWall.colors = { vocals: GARDEN.vocal.color, vocals2: vocal2Param.color };
+  let lyricOwnersOf = null; // the duet the lines' singers were found for
   const streaks = new FallStreaks();
   const levels = new Float32Array(MOUNTAIN_BANDS);
   // shown while their stem sounds (gardenState.js Presence); the summit ball and the record always
@@ -461,10 +464,17 @@ async function main() {
         layer('vocals', 'Vocal ring', vocal.gain),
         layer('vocals2', 'Vocal ring 2', vocal2.gain),
         layer('guitar', 'Guitar strings', guitarRing.gain),
-        { key: 'lyrics', label: 'Lyrics', min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (lyricWall.gain = v) },
         layer('record', 'Record', record.gain),
         layer('ball', 'Ball', ballView.gain),
         layer('gain', 'Drum beams', beams.gain, GARDEN.drums.beams.gain),
+        { section: 'Lyrics' },
+        { key: 'lyrics', label: 'Lyrics', min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (lyricWall.gain = v) },
+        // (on or off for every song: kept apart from this song's values)
+        { key: 'translation', label: 'Translation', toggle: true, value: true, store: 'soundscape-lyrics-translation', onInput: (v) => (lyricWall.translation = v) },
+        { key: 'lyricVocal', label: 'Lyric vocal glow', min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (lyricWall.vocalGlow = v) },
+        { key: 'duetTint', label: 'Duet tint', min: 0, max: 1, step: 0.01, value: LYRIC_WALL.duet.tint, onInput: (v) => (lyricWall.duetTint = v) },
+        // the drums on the lyrics: the current line's shake and the kick flash
+        { key: 'lyricShake', label: 'Lyric shake', min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (lyricWall.shake = v) },
         { section: 'Drum pieces (auto: by hit density)' },
         ...BEAM_PIECES.map((p) => ({ key: p, label: PIECE_LABEL[p], min: 0, max: 1.5, step: 0.01, value: 1, auto: S.beamTrack.autoDim[p], onInput: (v) => S.beamTrack.setDim(p, v) })),
       ],
@@ -730,10 +740,14 @@ async function main() {
     const gf = g ? guitarFrame(t, { sampler: shown, onsets: heard('guitar') ? g.onsets : noOnsets, lead: g.lead, bounds: g.bounds }, STRINGS, guitarOut) : null;
     presence.guitar.update(gf ? Math.max(...gf.level) : 0, t, dt);
     guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown && presence.guitar.want, dt);
-    // lyrics on the far wall: shaken by the kick and the snare while the drums are heard; faded out while
-    // the island falls to the next song
-    lyricWall.lyrics = S.lyrics;
-    lyricWall.update(t, { camera: scene.camera, target: scene.controls.target, want: !fall, now });
+    // lyrics on the far wall, the word being sung driven by the voice (lineVoice: 0 while muted; a duet: each
+    // line by its singer, found once per song); faded out while the island falls to the next song
+    if (lyricWall.lyrics !== S.lyrics || lyricOwnersOf !== S.duet) {
+      lyricWall.lyrics = S.lyrics;
+      lyricOwnersOf = S.duet;
+      lyricWall.owners = S.lyrics && S.duet ? lineOwners(S.lyrics.lines, (stem, x) => S.sampler.sample(stem, 'level', x)) : null;
+    }
+    lyricWall.update(t, { camera: scene.camera, target: scene.controls.target, want: !fall, now, voice: { sample: (stem, name, x) => S.sampler.sample(stem, name, x), heard, duet: !!S.duet }, drums: { track: S.beamTrack, heard: heard('drums') } });
     lastFrameAt = now;
     return pf;
   }

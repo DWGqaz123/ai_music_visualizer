@@ -632,6 +632,11 @@ body.idle * {
   min-width: 0;
 }
 
+.tune-row .tune-toggle {
+  justify-self: start;
+  margin: 0;
+}
+
 .tune-val {
   color: var(--muted);
   text-align: right;

@@ -53,7 +53,7 @@ function fakeApi() {
         // made-up lyrics: song 1 word-timed, song 5 line-timed only, others none
         case 'lyric_new': return Number(params.id) === 1
           ? { code: 200, yrc: { lyric: '{"t":0,"c":[{"tx":"作词: 某人"}]}\n[1000,1000](1000,400,0)星(1400,600,0)光' }, lrc: { lyric: '[00:01.00]星光' } }
-          : Number(params.id) === 5 ? { code: 200, lrc: { lyric: '[00:02.00]Low and slow\n[00:04.00]second line' } } : { code: 200 };
+          : Number(params.id) === 5 ? { code: 200, lrc: { lyric: '[00:02.00]Low and slow\n[00:04.00]second line' }, tlyric: { lyric: '[00:02.05]低而慢\n[00:07.00]对不上的一行' } } : { code: 200 };
         case 'user_playlist': return params.uid === 9 ? { code: 200, playlist: [
           { id: 11, name: 'Listener喜欢的音乐', trackCount: 2, coverImgUrl: 'https://p.example/11.jpg', specialType: 5, creator: { userId: 9 } },
           { id: 12, name: 'Mine', trackCount: 1, coverImgUrl: null, specialType: 0, creator: { userId: 9 } },
@@ -204,6 +204,7 @@ test('lyrics, parsed: word-timed when NetEase has them, else line-timed, else no
   const line = await src.lyrics('5'); // the last line: 5 s
   assert.equal(line.timing, 'line');
   assert.deepEqual(line.lines.map((l) => [l.start, l.end, l.words.length]), [[2, 4, 3], [4, 9, 2]]);
+  assert.deepEqual(line.lines.map((l) => l.translation), ['低而慢', null]); // its translation by time; the line matching none dropped
   assert.equal(await src.lyrics('3'), null);
   await done();
 });
@@ -223,6 +224,10 @@ test('lyrics are kept on this computer: asked for once per song, "none" too', as
   await assert.rejects(cachedLyrics(dir, 'netease', '3', async () => { throw new Error('offline'); }), /offline/);
   assert.equal(await get('3', null), null);
   assert.equal(asked, 3);
+  // a copy of another structure version is not used: asked for again, kept in the new one
+  assert.deepEqual(await cachedLyrics(dir, 'netease', '1', async () => (asked++, 'new'), 99), 'new');
+  assert.equal(asked, 4);
+  assert.deepEqual(await cachedLyrics(dir, 'netease', '1', async () => (asked++, 'again'), 99), 'new');
   await rm(dir, { recursive: true, force: true });
 });
 

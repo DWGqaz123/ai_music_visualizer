@@ -3,6 +3,7 @@
 
 import * as THREE from 'three/webgpu';
 import { float, mrt, output, pass, uniform } from 'three/tsl';
+import { LYRIC_WALL } from '../lyrics/wall.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
@@ -36,9 +37,11 @@ export class SceneGPU {
 
     this.post = new THREE.RenderPipeline(this.renderer);
     const scenePass = pass(this.scene, this.camera);
-    scenePass.setMRT(mrt({ output, vocalGlow: float(0) })); // (1 where a vocal ring is drawn)
+    scenePass.setMRT(mrt({ output, vocalGlow: float(0), lyricMask: float(0) })); // (1 where a vocal ring / lyric letters are drawn)
     const color = scenePass.getTextureNode('output');
-    this.bloom = bloom(color, BLOOM.strength, BLOOM.radius, BLOOM.threshold); // (live: tuning panel)
+    // the lyrics keep LYRIC_WALL.glow of the bloom (their material marks them in `lyricMask`: garden/LyricWall.js)
+    const lyric = scenePass.getTextureNode('lyricMask').r.clamp(0, 1);
+    this.bloom = bloom(color.mul(float(1).sub(lyric.mul(1 - LYRIC_WALL.glow))), BLOOM.strength, BLOOM.radius, BLOOM.threshold); // (live: tuning panel)
     this.vocalBloom = bloom(color.mul(scenePass.getTextureNode('vocalGlow').r), VOCAL_GLOW.strength, VOCAL_GLOW.radius, VOCAL_GLOW.threshold);
     this.exposure = uniform(0.5); // master brightness of the final image (garden tuning panel; its default)
     this.post.outputNode = color.add(this.bloom).add(this.vocalBloom).mul(this.exposure);

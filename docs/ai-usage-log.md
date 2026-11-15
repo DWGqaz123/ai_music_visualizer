@@ -867,3 +867,49 @@ songs; SW detection levels within 1.1 dB and 11 of 12 verdicts the same; local T
 MVSEP's (high precision, fewer notes; MPS and CPU identical). MVSEP was not called (a mock in the tests; the
 user's key was not used). Tests: web 99, desktop 42, analysis 20 + 2.
 
+### Lyrics: less glow, drifting particles (2026-11-14)
+
+**Student asked** for less glow on the lyrics and particles coming off them. **AI (Claude Code)** marked the letters
+in a new `lyricMask` channel of the scene pass so the global bloom keeps only 35 % on them (the letters' own
+brightness unchanged), and added small particles born at the sung edge while a word is sung (40 a second, rising and
+spreading, fading over 1.6 s), computed from song time so seeking shows the same. Screenshots in the app caught a
+bug in its own first version (a loop variable hiding the particle count: no particles drawn). Tests: web 100.
+
+### Lyrics upgrade, first batch (2026-11-14)
+
+**Student** looked at the open-source player Folia for ideas (its approach only; its code was not read or copied)
+and chose six items for the lyrics: brightness driven by the voice, held words, backing vocals, chorus, duet
+colours and translations; the particles added earlier the same day were removed. **AI (Claude Code)** proposed the
+concrete rules and values (task docs/tasks/2026-11-14-lyrics-upgrade-1.md and DESIGN.md) and implemented them:
+parsing (brackets split per word with their own times, NetEase translations matched by time, the same time tag
+twice in an .lrc, chorus runs, held words, a version on the lyrics cache), the layout under the current line,
+a per-column brightness texture (sung / unsung, the word being sung following the voice, muted voice 0), held
+words swelling in the shader without moving their neighbours, a duet line's glow in its singer's ring colour,
+and the tuning panel's Lyrics section (Translation switch kept for every song). Also fixed: a yrc word holding a
+bracket was cut off. Checked in the app with made-up lyrics (screenshots and a 10 s recording, kept out of the
+repo), which caught a backing line vanishing with its line. While running the tests AI also made three of its
+own earlier desktop tests independent of which local job finishes first (they failed now and then). Tests: web
+115, desktop 42 (12 runs in a row).
+
+### Lyrics: word-by-word lighting removed; second batch (2026-11-14)
+
+**Student found** every word lit a little after it was heard, and after AI's fixes (a faster sweep, lighting a bit
+early) **decided** to remove the word-by-word lighting altogether: whole lines alike, the voice now driving the
+whole current line. **Student then chose** the second batch: hi-hat flashes and crash ripples, nothing during
+interludes, the first shake version back (kick up and down, snare sideways, a kick flash), and long lines in two
+rows. **AI (Claude Code)** proposed the rules and values (task docs/tasks/2026-11-14-lyrics-upgrade-2.md, DESIGN.md)
+and implemented them: a pure drums module over the garden's existing drum hits and their density factor, the
+shake through the kick beams' second-order response (the same code), crash rings and held words in the shader,
+two-row lines with break rules, and two tuning sliders. It adapted the task's "sung part" wording to the removed
+word lighting and said so. In-app checks (made-up lyrics, screenshots and recordings kept out of the repo) caught
+a line breaking before a comma; AI also noted that at the given speed a crash ring crosses a word in under a
+frame, so it reads as a flash, and suggested slower values for the student to decide. Tests: web 128, desktop 42.
+**Student then** removed the hi-hat flashes and crash ripples (AI deleted their code and the "Lyric drums" slider),
+made the shake move the current line only, and changed held words to grow at once when sung, no brighter, and
+shrink back slowly (0.6 s). Checked in the app (a held word 24 -> 27 px at once, brightness unchanged). Tests:
+web 123.
+**Student asked** whether the words beside a held word could make room; AI assessed two ways (a fixed gap drawn
+into the line, or pushing the neighbours aside as the word grows) and recommended the second with an extra push;
+the student chose it. AI implemented it in the shader (the held word's row read shifted on each side) with a pure
+function for the distance and a test; measured in the app: the gaps beside the word 4 / 3 px -> 9 / 7 px.
+
