@@ -18,6 +18,8 @@
 // u is the position inside the sector (0..1): each lit sector vibrates like a string fixed at both ends
 // (its sector edges). E_i,k = onset strength x the string's level just after the onset.
 
+import { perceive, perceiveTo } from './perceive.js';
+
 const SECTOR = (2 * Math.PI) / 12;
 
 export const STRINGS = {
@@ -65,11 +67,14 @@ export function stringOf(midi, bounds) {
 }
 
 // string state at t. src: { sampler (guitar channels; read 0 when muted), onsets (EventTrack of the
-// guitar onsets; empty when muted), lead (bool), bounds (registersMidi) }
-export function guitarFrame(t, { sampler, onsets, lead = false, bounds = [40, 46, 52, 58, 64, 72, 88] }, g = STRINGS, out = null) {
+// guitar onsets; empty when muted), lead (bool), bounds (registersMidi) }. gamma: the brightness curve
+// (perceive.js): in `glow` the level and the excitation go through it (the 0.06 floor does not), and
+// `glowLevel` is the level as the shader's light along the string uses it; the vibration and the tube's
+// thickness use `level` and `modes` as they are
+export function guitarFrame(t, { sampler, onsets, lead = false, bounds = [40, 46, 52, 58, 64, 72, 88] }, g = STRINGS, out = null, gamma = 1) {
   const n = g.count;
   const m = g.modes;
-  out ??= { level: new Float32Array(n), glow: new Float32Array(n), chroma: new Float32Array(n * 12), modes: new Float32Array(n * m), distortion: 0, lead: null };
+  out ??= { level: new Float32Array(n), glow: new Float32Array(n), glowLevel: new Float32Array(n), chroma: new Float32Array(n * 12), modes: new Float32Array(n * m), distortion: 0, lead: null };
   out.modes.fill(0);
   for (let i = 0; i < n; i++) {
     const lv = sampler.sample('guitar', `str_${i}`, t);
@@ -111,7 +116,8 @@ export function guitarFrame(t, { sampler, onsets, lead = false, bounds = [40, 46
     let ex = 0;
     for (let k = 0; k < m; k++) ex += Math.abs(out.modes[i * m + k]);
     const dim = out.lead && out.lead.string !== i ? g.leadDim : 1;
-    out.glow[i] = dim * (0.06 + 0.55 * out.level[i] + 0.35 * Math.min(1.5, ex));
+    out.glowLevel[i] = perceive(out.level[i], gamma);
+    out.glow[i] = dim * (0.06 + 0.55 * out.glowLevel[i] + 0.35 * perceiveTo(Math.min(1.5, ex), 1.5, gamma));
   }
   return out;
 }

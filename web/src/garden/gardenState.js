@@ -7,6 +7,7 @@
 //             with a ripple; thickness / colour / texture per drum piece, runs of hits in a row
 
 import { eventEnvelope } from '../data/EventTrack.js';
+import { perceive } from './perceive.js';
 
 const RECORD_THICKNESS = 0.05;
 export const RECORD_BOTTOM = -RECORD_THICKNESS; // y_r: the record's underside (its top is y = 0)
@@ -157,14 +158,15 @@ export function bandAt(levels, b) {
 // height of one column for a band level s
 export const columnHeight = (c, s, m = GARDEN.mountain) => c.rest + m.specHeight * s * (0.55 + 0.45 * c.shape);
 
-// column heights and brightness for one frame of spectrum levels (0..1 per band)
-export function mountainFrame(cols, levels, m = GARDEN.mountain, out = { height: null, glow: null }) {
+// column heights and brightness for one frame of spectrum levels (0..1 per band). gamma: the brightness curve
+// (perceive.js): the brightness only, the heights follow the levels as they are
+export function mountainFrame(cols, levels, m = GARDEN.mountain, out = { height: null, glow: null }, gamma = 1) {
   out.height ??= new Float32Array(cols.length);
   out.glow ??= new Float32Array(cols.length);
   cols.forEach((c, k) => {
     const s = bandAt(levels, c.band);
     out.height[k] = columnHeight(c, s, m);
-    out.glow[k] = s;
+    out.glow[k] = perceive(s, gamma);
   });
   return out;
 }
@@ -256,15 +258,16 @@ export function vocal2Params(color = GARDEN.vocal2Color, v = GARDEN.vocal) {
 
 // vocal ring inputs at t for one vocal stem ('vocals', or 'vocals2' of a duet). pitchMedian: the pitch the
 // ring's height is measured from (a duet: the two singers' common reference, so a sung interval is the
-// difference of the two rings' heights)
-export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal, stem = 'vocals') {
+// difference of the two rings' heights). glowLevel, glowEnv: the level and the envelope as they drive the ring's
+// brightness (through the brightness curve `gamma`); the tube's thickness and the contour use `level` itself
+export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal, stem = 'vocals', gamma = 1) {
   const level = sampler.sample(stem, 'level', t);
   const env = sampler.sample(stem, 'env_fast', t);
   const pitch = sampler.sample(stem, 'pitch_midi', t);
   const conf = sampler.sample(stem, 'pitch_conf', t);
   const semis = Math.max(-12, Math.min(12, pitch - pitchMedian)) * Math.min(1, conf * 1.5) * level;
   const amps = [1, 2, 3, 4, 5, 6].map((k) => sampler.sample(stem, `as_a${k}`, t) * level);
-  return { level, env, semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin, tumble: t * v.tumble };
+  return { level, env, glowLevel: perceive(level, gamma), glowEnv: perceive(env, gamma), semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin, tumble: t * v.tumble };
 }
 
 // ---------------- drum layers ----------------
@@ -384,10 +387,12 @@ export function densityDim(tracks, d) {
   }));
 }
 
-// all beams of all pieces, sorted by time: { t, s, piece, x, z }
+// all beams of all pieces, sorted by time: { t, s, piece, x, z }. A beam's brightness `a` is its hit's strength
+// through the brightness curve (gamma, perceive.js) × its piece's density factor (not through the curve)
 export class BeamTrack {
-  constructor(tracks, b = GARDEN.drums.beams) {
+  constructor(tracks, b = GARDEN.drums.beams, gamma = 1) {
     this.b = b;
+    this.gamma = gamma;
     this.events = [];
     Object.entries(tracks).forEach(([piece, track], pi) => {
       const spots = beamSpots(track.events.map((e) => e.t), b.pieces[piece], b.runGap, pi * 3.3);
@@ -395,7 +400,7 @@ export class BeamTrack {
     });
     this.autoDim = densityDim(tracks, b.density);
     this.dim = { ...this.autoDim };
-    for (const e of this.events) e.a = Math.min(1, e.s) * this.dim[e.piece]; // brightness of the beam and its impact
+    for (const e of this.events) e.a = perceive(e.s, this.gamma) * this.dim[e.piece]; // brightness of the beam and its impact
     this.events.sort((a, c) => a.t - c.t);
     this.times = Float64Array.from(this.events, (e) => e.t);
     const fall = (b.sky - b.drop) / b.fallSpeed;
@@ -406,7 +411,13 @@ export class BeamTrack {
   // manual brightness factor for one piece (the tuning panel), in place of its density factor
   setDim(piece, v) {
     this.dim[piece] = v;
-    for (const e of this.events) if (e.piece === piece) e.a = Math.min(1, e.s) * v;
+    for (const e of this.events) if (e.piece === piece) e.a = perceive(e.s, this.gamma) * v;
+  }
+
+  // the brightness curve (the tuning panel), live
+  setCurve(gamma) {
+    this.gamma = gamma;
+    for (const e of this.events) e.a = perceive(e.s, gamma) * this.dim[e.piece];
   }
 
   countUpTo(t) {

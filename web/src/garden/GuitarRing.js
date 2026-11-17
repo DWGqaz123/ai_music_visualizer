@@ -4,7 +4,7 @@
 // string never hides what is behind it; bloom does the glow.
 
 import * as THREE from 'three/webgpu';
-import { Fn, abs, atan, cos, float, floor, sin, uniform, uniformArray, varyingProperty, vec3, vec4, positionGeometry } from 'three/tsl';
+import { Fn, abs, atan, cos, float, floor, pow, sin, uniform, uniformArray, varyingProperty, vec3, vec4, positionGeometry } from 'three/tsl';
 import { STRINGS, modeAmps } from './guitarState.js';
 
 const SECTOR = (2 * Math.PI) / 12;
@@ -18,6 +18,8 @@ export class GuitarRing {
     this.modes = uniformArray(new Array(g.count * g.modes).fill(0), 'float');
     this.glow = uniformArray(new Array(g.count).fill(0), 'float');
     this.level = uniformArray(new Array(g.count).fill(0), 'float');
+    this.glowLevel = uniformArray(new Array(g.count).fill(0), 'float'); // the level as brightness (the curve)
+    this.curve = uniform(1); // the brightness curve (perceive.js), for the light that follows the swing
     this.distortion = uniform(0);
     this.sectorOffset = uniform(0);
     this.time = uniform(0);
@@ -73,7 +75,11 @@ export class GuitarRing {
       // distortion: a fine fast shiver along the string, only where it sounds
       const lv = this.level.element(i);
       const shiver = this.distortion.mul(lv).mul(g.shiver).mul(sin(th.mul(61).add(this.time.mul(47))).mul(sin(th.mul(23).sub(this.time.mul(31)))));
-      lit.assign(abs(disp).mul(1 / g.amp).add(lv.mul(0.3)));
+      // the light along the string: where it swings (the excitation: through the brightness curve, as
+      // perceiveTo with the excitation's cap 1.5) and its level (through the curve already)
+      const swing = abs(disp).mul(1 / g.amp);
+      const lightS = this.curve.equal(1).or(swing.greaterThanEqual(1.5)).select(swing, pow(swing.div(1.5), this.curve).mul(1.5));
+      lit.assign(lightS.add(this.glowLevel.element(i).mul(0.3)));
       const tube = float(g.tube).add(lv.mul(g.tubeLevel)).add(this.distortion.mul(lv).mul(g.tubeDist));
       const r = disp.add(shiver).add(R);
       // radial, with part of it up out of the plane (seen from the camera's low angle)
@@ -85,8 +91,9 @@ export class GuitarRing {
   }
 
   // f: guitarFrame(t); off: sector offset (shared with the piano rings); want: whether the song has a
-  // guitar role; dt: real seconds since the last frame (the fade only)
-  update(f, off, t, want, dt) {
+  // guitar role; dt: real seconds since the last frame (the fade only); gamma: the brightness curve (the
+  // one guitarFrame was given)
+  update(f, off, t, want, dt, gamma = 1) {
     const g = this.g;
     this.visible = want ? Math.min(1, this.visible + dt / g.fade) : Math.max(0, this.visible - dt / g.fade);
     this.show.value = this.visible;
@@ -96,6 +103,8 @@ export class GuitarRing {
     this.modes.array.splice(0, f.modes.length, ...f.modes);
     this.glow.array.splice(0, f.glow.length, ...f.glow);
     this.level.array.splice(0, f.level.length, ...f.level);
+    this.glowLevel.array.splice(0, f.glowLevel.length, ...f.glowLevel);
+    this.curve.value = gamma;
     this.distortion.value = f.distortion;
     this.sectorOffset.value = off;
     this.time.value = t;

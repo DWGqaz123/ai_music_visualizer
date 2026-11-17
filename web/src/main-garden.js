@@ -19,6 +19,7 @@ import { FeatureSampler } from './data/FeatureSampler.js';
 import { PianoTrack } from './data/PianoTrack.js';
 import { BEAM_PIECES, Beams } from './garden/Beams.js';
 import { FallStreaks, RecordBase, SpectrumMountain, SummitBallView, VocalRing } from './garden/GardenGPU.js';
+import { CURVE, perceive } from './garden/perceive.js';
 import {
   BeamTrack, GARDEN, Presence, SummitBall, bandAt, barPos, columnHeight, recordFrame, vocal2Params, vocalFrame,
 } from './garden/gardenState.js';
@@ -482,6 +483,7 @@ async function main() {
   // brightness tuning (T): the whole image, each element, each drum piece (default: its density factor);
   // remembered per song, so it is made again for each song
   let tune = null;
+  let curve = CURVE.value; // the brightness curve (garden/perceive.js): one value for every element
   const makeTune = () => {
     const open = tune?.open ?? false;
     tune?.dispose();
@@ -493,6 +495,8 @@ async function main() {
       sliders: [
         { section: 'Overall' },
         layer('exposure', 'Exposure', scene.exposure, 1, 0.5), // (default 0.5 since 2026-11-12: 1 was too bright)
+        // audio -> brightness through x^curve (1: as it was; larger: loud passages stand out, the picture darker)
+        { key: 'curve', label: 'Brightness curve', min: CURVE.min, max: CURVE.max, step: CURVE.step, value: CURVE.value, onInput: (v) => (curve = v) },
         { key: 'bloom', label: 'Bloom', min: 0, max: 4, step: 0.05, value: BLOOM.strength, onInput: (v) => (scene.bloom.strength.value = v) },
         // how far the glow spreads, and how bright a pixel must be to glow (low: a haze over everything)
         { key: 'bloomRadius', label: 'Bloom radius', min: 0, max: 1, step: 0.01, value: BLOOM.radius, onInput: (v) => (scene.bloom.radius.value = v) },
@@ -782,12 +786,16 @@ async function main() {
       hud.sampler = S.sampler;
       S.deepSampler = null;
     }
-    const pf = computePiano(t, { sampler: shown, piano: heard('piano') ? S.piano : silentPiano, params });
+    // the brightness curve: every audio value that drives a brightness goes through it (the state functions)
+    if (S.beamTrack.gamma !== curve) S.beamTrack.setCurve(curve);
+    lyricWall.curve = curve;
+    sim.view.curve.value = curve;
+    const pf = computePiano(t, { sampler: shown, piano: heard('piano') ? S.piano : silentPiano, params, gamma: curve });
     applyPianoUniforms(U, pf);
     sim.view.pianoAct.array.splice(0, 36, ...pf.act);
-    sim.view.pianoLevel.value = pf.level;
+    sim.view.pianoLevel.value = pf.glowLevel;
     for (let k = 0; k < MOUNTAIN_BANDS; k++) levels[k] = shown.sample('bass', `spec_${k}`, t);
-    mountain.update(levels);
+    mountain.update(levels, curve);
     const now = performance.now() / 1000;
     const dt = Math.min(0.1, now - (lastFrameAt ?? now));
     // each element only while its stem sounds (Presence): silent or muted, it is not seen
@@ -796,19 +804,19 @@ async function main() {
     view.material.visible = view.show.value > 0.001;
     // drums: beams falling onto the plane below the record, ripples where they land
     beams.update(S.beamTrack, t, heard('drums'), scene.controls.getAzimuthalAngle());
-    record.update(recordFrame(S.beats.beatPos(t), GARDEN.record, barPos(S.downbeats, t)), shown.sample('bass', 'env_slow', t));
-    const vf = vocalFrame(t, shown, S.vocalPitchMedian);
+    record.update(recordFrame(S.beats.beatPos(t), GARDEN.record, barPos(S.downbeats, t)), perceive(shown.sample('bass', 'env_slow', t), curve));
+    const vf = vocalFrame(t, shown, S.vocalPitchMedian, GARDEN.vocal, 'vocals', curve);
     vocal.update(vf);
     vocal.setShow(presence.vocals.update(vf.level, t, dt));
     // the second singer (a duet): its own stem, the same reference pitch; only in a duet
-    const vf2 = S.duet ? vocalFrame(t, shown, S.vocalPitchMedian, vocal2Param, 'vocals2') : null;
+    const vf2 = S.duet ? vocalFrame(t, shown, S.vocalPitchMedian, vocal2Param, 'vocals2', curve) : null;
     if (vf2) vocal2.update(vf2);
     vocal2.setShow(presence.vocals2.update(vf2 ? vf2.level : 0, t, dt));
     // guitar strings: features read 0 and no plucks while the guitar is not heard
     const g = S.guitar;
-    const gf = g ? guitarFrame(t, { sampler: shown, onsets: heard('guitar') ? g.onsets : noOnsets, lead: g.lead, bounds: g.bounds }, STRINGS, guitarOut) : null;
+    const gf = g ? guitarFrame(t, { sampler: shown, onsets: heard('guitar') ? g.onsets : noOnsets, lead: g.lead, bounds: g.bounds }, STRINGS, guitarOut, curve) : null;
     presence.guitar.update(gf ? Math.max(...gf.level) : 0, t, dt);
-    guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown && presence.guitar.want, dt);
+    guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown && presence.guitar.want, dt, curve);
     // lyrics on the far wall, the word being sung driven by the voice (lineVoice: 0 while muted; a duet: each
     // line by its singer, found once per song); faded out while the island falls to the next song
     if (lyricWall.lyrics !== S.lyrics || lyricOwnersOf !== S.duet) {
@@ -854,6 +862,10 @@ async function main() {
     get ball() { return S.ball; },
     get beamTrack() { return S.beamTrack; },
     colourPanel,
+    // a slider of the Brightness panel, by its key (the in-app checks); the brightness curve
+    setTune: (key, v) => tune.set(tune.sliders.find((s) => s.key === key), v),
+    setCurve: (v) => tune.set(tune.sliders.find((s) => s.key === 'curve'), v),
+    get curve() { return curve; },
     // the colour each element uses now (its uniform or parameter), for the in-app checks
     colourValues: () => ({
       mountain: mountain.color.toArray(), ball: ballView.colour.value.toArray(), piano: sim.view.pianoColor.value.toArray(),

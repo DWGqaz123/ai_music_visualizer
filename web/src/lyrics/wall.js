@@ -20,6 +20,7 @@
 // swell, backing parts and lines, the chorus, a duet's lines tinted by their singer, translations.
 
 import { PerspectiveCamera, Vector3 } from 'three';
+import { perceive } from '../garden/perceive.js';
 
 export const LYRIC_WALL = {
   distance: 75, // world units behind the garden centre, away from the camera (tried 25, 50, 112.5; inside the
@@ -210,9 +211,10 @@ export function lineSize(texW, texH, fontPx, geo, k = 1, g = LYRIC_WALL) {
   return { w: w0 * scale, h: h0 * scale, scale };
 }
 
-// the current line, by the voice: × (base + range × v) at strength 1, unchanged at strength 0
-export function vocalBoost(v, strength = 1, g = LYRIC_WALL) {
-  return 1 + strength * (g.vocal.base - 1 + g.vocal.range * clamp01(v));
+// the current line, by the voice: × (base + range × v) at strength 1, unchanged at strength 0; v through the
+// brightness curve `gamma` (garden/perceive.js)
+export function vocalBoost(v, strength = 1, g = LYRIC_WALL, gamma = 1) {
+  return 1 + strength * (g.vocal.base - 1 + g.vocal.range * perceive(v, gamma));
 }
 
 // the held word being sung or just sung (held: the line's heldWords): full size from its start to its end,

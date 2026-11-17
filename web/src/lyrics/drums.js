@@ -7,6 +7,7 @@
 // are none. (Hi-hat flashes and sparks and crash ripples were tried and removed, 2026-11-14.)
 
 import { GARDEN, kickImpulse, kickPeakTime } from '../garden/gardenState.js';
+import { perceive } from '../garden/perceive.js';
 
 export const LYRIC_DRUMS = {
   // displacement in letter heights at full strength; the kick flash, at most `max`
@@ -17,9 +18,10 @@ export const LYRIC_DRUMS = {
 const HMAX = kickImpulse(kickPeakTime(GARDEN.drums.kick), GARDEN.drums.kick);
 
 // the drums at t. track: the BeamTrack (events { t, s, piece } sorted, autoDim per piece); heard: the drums
-// are heard; shake: the tuning panel's strength (0..2). Returns { flash (the current line's brightness
+// are heard; shake: the tuning panel's strength (0..2); gamma: the brightness curve (garden/perceive.js): the
+// kick's strength goes through it for the flash, not for the shake. Returns { flash (the current line's brightness
 // factor), shake: { x, y } (letter heights) }
-export function lyricDrumsAt(track, t, { heard = true, shake = 1 } = {}, d = LYRIC_DRUMS) {
+export function lyricDrumsAt(track, t, { heard = true, shake = 1, gamma = 1 } = {}, d = LYRIC_DRUMS) {
   const out = { flash: 1, shake: { x: 0, y: 0 } };
   if (!track || !heard || !track.events.length) return out;
   let kick = 0;
@@ -32,7 +34,7 @@ export function lyricDrumsAt(track, t, { heard = true, shake = 1 } = {}, d = LYR
     const h = kickImpulse(age) / HMAX; // (reused: the kick beams' throb)
     if (e.piece === 'kick') {
       out.shake.y += shake * d.shake.kick * s * h;
-      kick += d.shake.flash * s * Math.max(0, h);
+      kick += d.shake.flash * (perceive(e.s, gamma) * (track.autoDim[e.piece] ?? 1)) * Math.max(0, h);
     } else out.shake.x += shake * d.shake.snare * s * h;
   }
   out.flash = Math.min(d.shake.max, 1 + shake * kick);

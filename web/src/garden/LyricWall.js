@@ -125,6 +125,7 @@ export class LyricWall {
     this.fade = 1; // out while the garden changes song
     this.lastAt = null;
     this.shake = 1; // the shake and the kick flash (tuning panel)
+    this.curve = 1; // the brightness curve (garden/perceive.js): the voice and the kick flash as brightness
     this.cache = new Map(); // `${line index}:${'line' | 'tr'}:${rows}` -> drawLine()
     this.rowsOf = new Map(); // line index -> 1 or 2 rows as the current line
     this.cacheOf = null; // the lyrics the cache belongs to
@@ -237,7 +238,7 @@ export class LyricWall {
     const gain = this.gain * this.fade;
     if (!this.lyrics || !this.shown || gain <= 0) return;
     // the drums: the shake moves the current line only (the student, 2026-11-14: not the whole wall)
-    const dr = lyricDrumsAt(drums?.track, t, { heard: drums?.heard, shake: this.shake });
+    const dr = lyricDrumsAt(drums?.track, t, { heard: drums?.heard, shake: this.shake, gamma: this.curve });
     const sx = dr.shake.x * geo.glyph;
     const sy = dr.shake.y * geo.glyph;
     const items = wallLines(this.lyrics, t, g, { translation: this.translation, rows: (k) => this.rows(k, this.lyrics.lines[k]) }).slice(0, PLANES);
@@ -257,7 +258,7 @@ export class LyricWall {
       p.mapS.value = e.tex;
       // the current line follows the voice and flashes with the kick; a held word swollen
       const v = voice && current ? lineVoice(voice.sample, voice.heard, t, { duet: voice.duet, owner: this.owners?.[it.index] }) : 0;
-      p.level.value = it.alpha * gain * g.intensity * it.level * (current ? vocalBoost(v, this.vocalGlow, g) * dr.flash : 1);
+      p.level.value = it.alpha * gain * g.intensity * it.level * (current ? vocalBoost(v, this.vocalGlow, g, this.curve) * dr.flash : 1);
       const held = current ? heldAt(it.line, this.lyrics.heldWords?.[it.index], t, g) : null;
       const [a, b] = held ? e.edges[held.index] : [-1, -1];
       p.hA.value = a;

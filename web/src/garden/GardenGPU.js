@@ -44,9 +44,10 @@ export class SpectrumMountain {
     this.material.visible = v > 0.001;
   }
 
-  update(levels) {
+  // gamma: the brightness curve (perceive.js): the columns' brightness, not their heights
+  update(levels, gamma = 1) {
     const { m4, c, out } = this.tmp;
-    const f = mountainFrame(this.cols, levels, this.m, out);
+    const f = mountainFrame(this.cols, levels, this.m, out, gamma);
     this.cols.forEach((col, k) => {
       m4.makeScale(this.m.width, f.height[k], this.m.width).setPosition(col.x, 0, col.z);
       this.mesh.setMatrixAt(k, m4);
@@ -159,8 +160,9 @@ export class VocalRing {
     this.v = v;
     this.amps = uniformArray([0, 0, 0, 0, 0, 0], 'float');
     this.phase = uniform(0);
-    this.level = uniform(0);
-    this.env = uniform(0);
+    this.level = uniform(0); // (the tube's thickness)
+    this.glowLevel = uniform(0); // the level and the envelope as brightness (through the brightness curve)
+    this.glowEnv = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
     this.show = uniform(1); // fade of the whole ring (the second singer's: only in a duet)
     this.visible = 1;
@@ -187,7 +189,7 @@ export class VocalRing {
     })();
     this.colour = uniform(new THREE.Color(...v.color)); // (the Colours panel)
     const col = this.colour;
-    mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))).mul(this.gain).mul(this.show), 1);
+    mat.colorNode = vec4(col.mul(float(0.04).add(this.glowLevel.mul(0.2)).add(this.glowEnv.mul(0.14))).mul(this.gain).mul(this.show), 1);
     mat.mrtNode = mrt({ vocalGlow: float(1) }); // its own extra glow (SceneGPU.js VOCAL_GLOW)
     // tilted ring inside groups that turn slowly around the vertical garden axis and a horizontal one
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.1, 12, 480), mat);
@@ -211,7 +213,8 @@ export class VocalRing {
     for (let k = 0; k < 6; k++) this.amps.array[k] = f.amps[k];
     this.phase.value = f.phase;
     this.level.value = f.level;
-    this.env.value = f.env;
+    this.glowLevel.value = f.glowLevel;
+    this.glowEnv.value = f.glowEnv;
     const [x, y, z] = this.v.center;
     this.mesh.position.set(x, y + f.lift, z);
     this.mesh.rotation.y = f.spin;

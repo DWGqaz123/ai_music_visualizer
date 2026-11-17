@@ -942,3 +942,21 @@ implemented it with a test and removed the diagnostic. Tests: desktop 44.
 **Student tried it:** `-460` still happens, now and then. AI checked offline that the id is stored and reaches the library, so the
 device id was not the cause (or not the only one), and said so; it did not go on changing request fields.
 **Student decided** to keep the fix, leave the rest as a TODO and commit.
+
+### Brightness curve (2026-11-15)
+
+**Student raised** that hearing is logarithmic, so brightness should follow what is perceived too. **AI (Claude)**
+analysed that the sound side is in dB already and what is missing is the eye's side (seen brightness goes about as
+level^0.45 with no tone mapping and an sRGB output), and proposed one parameter, gamma, on the audio -> brightness
+step; the student decided to add it at 1 (unchanged) and try values (task docs/tasks/2026-11-15-brightness-curve.md).
+**AI (Claude Code)** implemented it: one pure function, every audio -> brightness place found in the code and
+put through it on the brightness path only (bass peaks, both vocal rings, piano rings, guitar strings, drum beams,
+the record's bass glow, the lyrics' voice and kick flash), the slider, and unit tests (gamma 1 equal to before,
+gamma 2 changes brightness and no geometry). AI left out the ball (its glow follows its height in flight, not a
+level) and the piano's tonal highlight, and said so. Checked in the app: gamma 1 equals the picture before within
+the noise of a paused frame; AI reported that the first baseline launch differed from two later ones and compared
+against a second launch of the old code. **AI found and reported** that the loud / quiet brightness ratio hardly
+grows with gamma on the two curated songs (4.68 -> 5.02, 2.08 -> 2.18): the quiet picture is mostly fixed floors,
+and loud values are mostly 0.6-0.9, not 1. It suggested Exposure 0.7 with gamma 2.2 and measured it. AI also found
+the seek-consistency script failing on its pixel threshold, the same before this change, and left it. The default
+value is the student's to decide. Tests: web 144, desktop 44.
