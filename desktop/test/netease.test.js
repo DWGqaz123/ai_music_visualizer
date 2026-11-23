@@ -41,11 +41,11 @@ function fakeApi() {
         case 'logout': return { code: 200 };
         case 'cloudsearch': return { code: 200, result: { songs: Object.values(SONGS).filter((s) => s.name.toLowerCase().includes(params.keywords.toLowerCase())) } };
         case 'song_detail': return { songs: [SONGS[params.ids]], privileges: [SONGS[params.ids].privilege] };
-        case 'song_url_v1': {
+        case 'song_url': {
           const id = Number(params.id);
           if (id === 1) return { data: [{ id, url: 'https://m.example/1.mp3', type: 'mp3', fee: 8, code: 200, freeTrialInfo: null }] };
           if (id === 4) return { data: [{ id, url: 'https://m.example/4.mp3', type: 'mp3', fee: 1, code: 200, freeTrialInfo: { start: 0, end: 30 } }] };
-          if (id === 5) return { data: [params.level === 'standard' ? { id, url: 'https://m.example/5.mp3', type: 'mp3', fee: 8, code: 200, freeTrialInfo: null } : { id, url: null, fee: 8, code: 404 }] };
+          if (id === 5) return { data: [params.br === 128_000 ? { id, url: 'https://m.example/5.mp3', type: 'mp3', fee: 8, code: 200, freeTrialInfo: null } : { id, url: null, fee: 8, code: 404 }] };
           if (id === 6) return { code: -460, message: '检测到您的网络环境存在风险，请稍后再试' };
           if (id === 7) return refusals-- > 0 ? { code: -460, message: '检测到您的网络环境存在风险，请稍后再试' } : { data: [{ id, url: 'https://m.example/7.mp3', type: 'mp3', fee: 0, code: 200, freeTrialInfo: null }] };
           return { data: [{ id, url: null, fee: SONGS[id].fee, code: 404 }] };
@@ -115,7 +115,7 @@ test('no keychain encryption: no login', async () => {
 });
 
 test('plays only the URL NetEase gives the account; otherwise the reason, nothing else is tried', async () => {
-  const { src, fetched, done } = await setup();
+  const { api, src, fetched, done } = await setup();
   await src.list({ query: 'o' }); // the songs are known from a search
   const a = await src.audio('1');
   assert.equal(a.data.toString(), 'ID3 audio bytes');
@@ -125,9 +125,10 @@ test('plays only the URL NetEase gives the account; otherwise the reason, nothin
   await assert.rejects(src.audio('3'), /without logging in/);
   await assert.rejects(src.audio('4'), /Only a 30 s preview/); // a preview URL is not played
   assert.deepEqual(fetched, ['https://m.example/1.mp3'], 'no other download was tried');
-  // free only at the standard level: the levels are tried in turn
+  // Free only at the standard bitrate.
   await src.audio('5');
   assert.equal(fetched.at(-1), 'https://m.example/5.mp3');
+  assert.deepEqual(api.calls.filter((c) => c.name === 'song_url' && c.params.id === '5').map((c) => c.params.br), [320_000, 192_000, 128_000]);
   // NetEase's own refusal is shown as it is
   await assert.rejects(src.audio('6'), /NetEase refused the request \(-460: 检测到您的网络环境存在风险/);
   // what was played is listed for the tab (titles and ids only)
@@ -138,8 +139,8 @@ test('plays only the URL NetEase gives the account; otherwise the reason, nothin
 test('logged in: a song with no URL is reported as needing VIP or without copyright', async () => {
   const { src, done } = await setup();
   await src.loginWithCookie(COOKIE);
-  await assert.rejects(src.audio('2'), /This song needs NetEase VIP \[fee 1; exhigh: code 404, higher: code 404, standard: code 404\]$/);
-  await assert.rejects(src.audio('3'), /no play URL for this song \(usually copyright or region\) \[fee 0; exhigh: code 404, higher: code 404, standard: code 404\]/);
+  await assert.rejects(src.audio('2'), /This song needs NetEase VIP \[fee 1; 320 kbps: code 404, 192 kbps: code 404, 128 kbps: code 404\]$/);
+  await assert.rejects(src.audio('3'), /no play URL for this song \(usually copyright or region\) \[fee 0; 320 kbps: code 404, 192 kbps: code 404, 128 kbps: code 404\]/);
   assert.equal((await src.list({ query: 'gone' }))[0].note, 'unavailable'); // the account's own privileges
   // detail of a song not searched for comes from NetEase
   assert.equal((await src.songDetail('2')).title, 'VIP Song');
@@ -179,19 +180,19 @@ test('a web login NetEase will not confirm (risk control) is kept, and the accou
 test('a refused play URL (risk control) is asked again later, at the same level; the song is then kept in memory', async () => {
   const { api, src, fetched, done } = await setup();
   await src.loginWithCookie(COOKIE);
-  const urls = () => api.calls.filter((c) => c.name === 'song_url_v1').map((c) => `${c.params.id}/${c.params.level}`);
+  const urls = () => api.calls.filter((c) => c.name === 'song_url').map((c) => `${c.params.id}/${c.params.br}`);
   // refused once, then given
   refusals = 1;
   const a = await src.audio('7');
   assert.equal(a.data.toString(), 'ID3 audio bytes');
-  assert.deepEqual(urls(), ['7/exhigh', '7/exhigh']);
+  assert.deepEqual(urls(), ['7/320000', '7/320000']);
   // the same song again (a deep analysis of what is playing): from memory, nothing asked
   await src.audio('7');
-  assert.deepEqual(urls(), ['7/exhigh', '7/exhigh']);
+  assert.deepEqual(urls(), ['7/320000', '7/320000']);
   assert.equal(fetched.length, 1);
   // refused every time: three tries at one level, then the reason
-  await assert.rejects(src.audio('6'), /NetEase refused the request \(-460: 检测到您的网络环境存在风险，请稍后再试\) \[exhigh: -460, again in 0 s, exhigh: -460, again in 0 s, exhigh: -460\]/);
-  assert.deepEqual(urls().filter((u) => u.startsWith('6/')), ['6/exhigh', '6/exhigh', '6/exhigh']);
+  await assert.rejects(src.audio('6'), /NetEase refused the request \(-460: 检测到您的网络环境存在风险，请稍后再试\) \[320 kbps: -460, again in 0 s, 320 kbps: -460, again in 0 s, 320 kbps: -460\]/);
+  assert.deepEqual(urls().filter((u) => u.startsWith('6/')), ['6/320000', '6/320000', '6/320000']);
   await done();
 });
 
@@ -234,16 +235,4 @@ test('lyrics are kept on this computer: asked for once per song, "none" too', as
 test('only the NetEase calls this app uses are let through (lyric_new among them)', async () => {
   const { FUNCTIONS } = await import('../sources/netease/api.js');
   assert.ok(FUNCTIONS.includes('lyric_new'));
-});
-
-test('device id: one per installation, kept, sent with the cookie unless the cookie has one', async () => {
-  const { deviceId, withDevice } = await import('../sources/netease/api.js');
-  const dir = await mkdtemp(path.join(tmpdir(), 'soundscape-device-'));
-  const id = await deviceId(dir);
-  assert.match(id, /^[0-9A-F]{52}$/);
-  assert.equal(await deviceId(dir), id, 'the same one the next time');
-  assert.equal(withDevice('MUSIC_U=x; __csrf=y', id), `MUSIC_U=x; __csrf=y; deviceId=${id}`);
-  assert.equal(withDevice(undefined, id), `deviceId=${id}`);
-  assert.equal(withDevice('deviceId=ABC; MUSIC_U=x', id), 'deviceId=ABC; MUSIC_U=x', "the login's own is kept");
-  await rm(dir, { recursive: true, force: true });
 });

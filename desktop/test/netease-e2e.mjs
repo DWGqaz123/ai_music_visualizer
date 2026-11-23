@@ -40,7 +40,7 @@ const ne = createServer(async (req, res) => {
   }
   const name = url.pathname.slice(1);
   const p = JSON.parse(Buffer.concat(await Array.fromAsync(req)).toString() || '{}');
-  calls.push({ name, cookie: p.cookie ?? null, id: p.id ?? null });
+  calls.push({ name, cookie: p.cookie ?? null, id: p.id ?? null, br: p.br ?? null });
   const json = (b) => (res.writeHead(200, { 'content-type': 'application/json' }), res.end(JSON.stringify(b)));
   const self = `http://127.0.0.1:${ne.address().port}`;
   switch (name) {
@@ -48,7 +48,7 @@ const ne = createServer(async (req, res) => {
     case 'logout': return json({ code: 200 });
     case 'cloudsearch': return json({ code: 200, result: { songs: SONGS.filter((s) => s.name.toLowerCase().includes(String(p.keywords).toLowerCase())) } });
     case 'song_detail': { const s = SONGS.find((x) => String(x.id) === String(p.ids)); return json({ songs: [s], privileges: [s.privilege] }); }
-    case 'song_url_v1': {
+    case 'song_url': {
       const id = Number(p.id);
       if (id === 101) return json({ data: [{ id, url: `${self}/audio/101`, type: 'flac', fee: 8, code: 200, freeTrialInfo: null }] });
       return json({ data: [{ id, url: null, fee: SONGS.find((s) => s.id === id).fee, code: 404 }] });
@@ -137,8 +137,8 @@ await page.click('.sw-pill');
 await page.click('.sw-item[data-key="netease:101"]');
 await page.waitForFunction(() => window.soundscape.song.id === 'netease:101' && window.soundscape.analysis === 'instant', null, { timeout: 60000 });
 await settle();
-const urlCalls = calls.filter((c) => c.name === 'song_url_v1');
-ok(urlCalls.map((c) => c.id).join() === '102,102,102,101' && urlCalls.every((c) => session(c.cookie)), `play URLs asked with the session, the VIP song at each quality level (${urlCalls.map((c) => c.id).join(', ')}), nothing else tried`);
+const urlCalls = calls.filter((c) => c.name === 'song_url');
+ok(urlCalls.map((c) => c.id).join() === '102,102,102,101' && urlCalls.map((c) => c.br).join() === '320000,192000,128000,320000' && urlCalls.every((c) => session(c.cookie)), `play URLs asked with the session, the VIP song at each bitrate (${urlCalls.map((c) => c.id).join(', ')}), nothing else tried`);
 await page.evaluate(async () => { await window.soundscape.player.seek(30); await window.soundscape.player.play(); });
 await page.waitForTimeout(1500);
 ok(await page.evaluate(() => window.soundscape.player.playing && window.soundscape.player.time() > 30), 'the NetEase song plays, instant layer');
@@ -208,14 +208,14 @@ const panelOk = await page.waitForFunction(() => /NetEase stems: [\d.]+ MB · 1 
 ok(panelOk, 'the Deep panel shows the NetEase stems and their switch');
 
 // reopen: from the stored stems (stem mute works), no new play URL needed
-const urlsBefore = calls.filter((c) => c.name === 'song_url_v1').length;
+const urlsBefore = calls.filter((c) => c.name === 'song_url').length;
 await page.evaluate(() => window.soundscape.switchTo('stop-this-flame'));
 await settle();
 await page.evaluate(() => window.soundscape.switchTo('netease:101'));
 await settle();
 const re = await page.evaluate(() => ({ analysis: window.soundscape.analysis, stems: window.soundscape.player.stemIds }));
 ok(re.analysis === 'deep' && re.stems.includes('vocals'), `reopened: ${re.analysis}, stems ${re.stems.join(' ')}`);
-ok(calls.filter((c) => c.name === 'song_url_v1').length === urlsBefore, 'played from the stored stems');
+ok(calls.filter((c) => c.name === 'song_url').length === urlsBefore, 'played from the stored stems');
 await page.click('.mixer-chip[data-id="vocals"]');
 await page.waitForTimeout(1500);
 ok(await page.evaluate(() => !window.soundscape.player.audible('vocals')), 'vocals muted through the stem strip');
@@ -233,7 +233,7 @@ await settle();
 await page.evaluate(() => window.soundscape.switchTo('netease:101'));
 await settle();
 const re2 = await page.evaluate(() => ({ analysis: window.soundscape.analysis, stems: window.soundscape.player.stemIds.length }));
-ok(re2.analysis === 'deep' && re2.stems === 0 && calls.filter((c) => c.name === 'song_url_v1').length === urlsBefore + 1, 'without stems: the deep analysis on the NetEase audio, no stem strip');
+ok(re2.analysis === 'deep' && re2.stems === 0 && calls.filter((c) => c.name === 'song_url').length === urlsBefore + 1, 'without stems: the deep analysis on the NetEase audio, no stem strip');
 
 // log out
 await page.click('.sw-pill');

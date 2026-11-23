@@ -20,9 +20,9 @@ import path from 'node:path';
 import { parseLrc, parseYrc } from '../../../web/src/lyrics/parse.js';
 
 const RECENT_MAX = 50;
-// quality levels tried in turn, the first full URL wins: 320k is plenty for the garden and the analysis.
-// Many songs are free only at the standard level (fee 8): an account without VIP gets no 320k URL for them.
-const LEVELS = ['exhigh', 'higher', 'standard'];
+// The bitrate-based endpoint accepts the web session for playback. Start at 320 kbps
+// and try lower bitrates when the account has access to those instead.
+const BITRATES = [320_000, 192_000, 128_000];
 // attributes that come with a Set-Cookie and are not cookies themselves
 const COOKIE_ATTRS = new Set(['max-age', 'expires', 'path', 'domain', 'httponly', 'secure', 'samesite']);
 
@@ -272,23 +272,24 @@ export class NeteaseSource {
     let last = null;
     let refused = null;
     const tried = [];
-    for (const level of LEVELS) {
-      let r = await this.call('song_url_v1', { id, level });
+    for (const br of BITRATES) {
+      const quality = `${br / 1000} kbps`;
+      let r = await this.call('song_url', { id, br });
       // refused (e.g. -460 risk control): the same again later, a few times; no other level
       for (const wait of this.retryMs) {
         if (r?.data?.[0] || r?.code === 301) break;
-        tried.push(`${level}: ${r?.code ?? 'no answer'}, again in ${wait / 1000} s`);
+        tried.push(`${quality}: ${r?.code ?? 'no answer'}, again in ${wait / 1000} s`);
         await sleep(wait);
-        r = await this.call('song_url_v1', { id, level });
+        r = await this.call('song_url', { id, br });
       }
       const d = r?.data?.[0];
       if (!d) {
         refused = r; // still refused (or 301 not logged in)
-        tried.push(`${level}: ${r?.code ?? 'no answer'}`);
+        tried.push(`${quality}: ${r?.code ?? 'no answer'}`);
         break;
       }
       last = d;
-      tried.push(`${level}: ${d.url ? (d.freeTrialInfo ? 'preview' : 'ok') : `code ${d.code}`}`);
+      tried.push(`${quality}: ${d.url ? (d.freeTrialInfo ? 'preview' : 'ok') : `code ${d.code}`}`);
       if (d.url && !d.freeTrialInfo) {
         u = d;
         break;
