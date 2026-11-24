@@ -3,13 +3,13 @@ results on disk, so the rest of the pipeline (detect, compute, analysis/ingest_m
 The app's Deep panel installs this environment and the weights into its data folder (nothing of it ships
 with the app); see DESIGN.md "本机模型".
 
-  sw        BS-Roformer-SW, six stems          -> <out>/original._sw_mt_0_<stem>.flac
+  sw        BS-Roformer-SW, six stems          -> <out>/original._sw_mt_0_<stem>.wav
   drumsep   MDX23C DrumSep, six pieces, plus `drums` (its input) and `residual` (the input minus the pieces),
-            as MVSEP's DrumSep gives them       -> <out>/original._drumsep_mt_0_<piece>.flac
+            as MVSEP's DrumSep gives them       -> <out>/original._drumsep_mt_0_<piece>.wav
   transkun  Transkun piano transcription        -> <out>/original_Transkun.mid
 
 Separation runs in overlapping parts one after the other (analysis/chunks.py split -> each part -> join), so
-a long song needs the memory of one part only, and the joined stems are 16-bit FLAC like MVSEP's.
+a long song needs the model memory of one part only. Local stages pass unclipped float WAVs.
 Device: CUDA (NVIDIA), else MPS (Apple silicon), else CPU.
 
 Commands (JSON lines of progress on stdout, the last one {"done": ...}, as analysis/deep.py):
@@ -33,8 +33,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # analysis/chunks.py
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import chunks  # noqa: E402
+from separation_io import use_float_output  # noqa: E402
 
 MODELS = {"sw": "BS-Roformer-SW.ckpt", "drumsep": "MDX23C-DrumSep-aufr33-jarredou.ckpt"}
 # the stems that together equal a part's input (join checks lag and gain against them)
@@ -70,6 +71,7 @@ def separator(models: Path, job: str, out: Path):
 
     sep = Separator(output_dir=str(out), output_format="WAV", sample_rate=44100, model_file_dir=str(models), log_level=logging.WARNING)
     sep.load_model(model_filename=MODELS[job])
+    use_float_output(sep)
     return sep
 
 
@@ -103,7 +105,7 @@ def run_separation(job: str, src: Path, outdir: Path, models: Path) -> dict:
     say(stage="load", job=job)
     with tempfile.TemporaryDirectory(prefix=f"soundscape-local-{job}-") as tmp:
         tmp = Path(tmp)
-        plan = chunks.split(src, tmp / "in", PART_SEC, MAX_PARTS, OVERLAP_SEC)
+        plan = chunks.split(src, tmp / "in", PART_SEC, MAX_PARTS, OVERLAP_SEC, float_audio=True)
         sep = separator(models, job, tmp / "parts")
         n = len(plan["parts"])
         part_sec = []
@@ -115,7 +117,7 @@ def run_separation(job: str, src: Path, outdir: Path, models: Path) -> dict:
         say(stage="join", job=job)
         part_out = Path(f"{outdir}.part")
         shutil.rmtree(part_out, ignore_errors=True)
-        joined = chunks.join(tmp / "in" / "plan.json", tmp / "parts", part_out, job, REF[job])
+        joined = chunks.join(tmp / "in" / "plan.json", tmp / "parts", part_out, job, REF[job], float_audio=True)
     shutil.rmtree(outdir, ignore_errors=True)
     part_out.rename(outdir)
     return {"job": job, "device": device(), "seconds": round(time.time() - t0, 1), "parts": n, "partSeconds": part_sec,
@@ -165,8 +167,8 @@ def selftest(models: Path) -> dict:
         tmp = Path(tmp)
         sf.write(tmp / "test.flac", np.stack([y, y], axis=1), sr)
         sw = run("sw", tmp / "test.flac", tmp / "sw", models)
-        ds = run("drumsep", tmp / "sw" / "original._sw_mt_0_drums.flac", tmp / "drumsep", models)
-        tk = run("transkun", tmp / "sw" / "original._sw_mt_0_piano.flac", tmp / "transkun", models)
+        ds = run("drumsep", tmp / "sw" / "original._sw_mt_0_drums.wav", tmp / "drumsep", models)
+        tk = run("transkun", tmp / "sw" / "original._sw_mt_0_piano.wav", tmp / "transkun", models)
     per = {j["job"]: round(j["seconds"] / secs, 2) for j in (sw, ds, tk)}
     return {"device": device(), "secondsPerSecond": per, "peakMB": peak_mb()}
 

@@ -60,7 +60,7 @@ try {
   }
   copy(path.join(out, 'renderer'), path.join(resources, 'renderer'));
   for (const entry of ['chunks.py', 'common.py', 'deep.py', 'events.py', 'export.py', 'features.py', 'finalize.py',
-    'format_version.py', 'ingest_mvsep.py', 'routing.py', 'transcription.py', 'pyproject.toml', 'uv.lock',
+    'format_version.py', 'ingest_mvsep.py', 'routing.py', 'separation_io.py', 'transcription.py', 'pyproject.toml', 'uv.lock',
     'local/local_sep.py', 'local/pyproject.toml', 'local/uv.lock']) {
     copy(path.join(root, 'analysis', entry), path.join(resources, 'analysis', entry));
   }

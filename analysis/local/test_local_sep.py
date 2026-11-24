@@ -1,5 +1,4 @@
-"""The local runner's results look exactly like MVSEP's after the app's download step (names, format), so the
-rest of the pipeline cannot tell them apart. A stand-in separator (no model) writes what audio-separator would.
+"""Local stems use MVSEP's naming convention and keep their gain as float WAVs.
 
   uv run python -m unittest test_local_sep   (in analysis/local)
 """
@@ -9,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import soundfile as sf
@@ -17,6 +17,7 @@ import local_sep
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ingest_mvsep import stem_name  # noqa: E402  (how compute reads MVSEP's files)
+from separation_io import use_float_output  # noqa: E402
 
 SR = 44100
 
@@ -44,7 +45,9 @@ def tone(path, seconds):
 
 class LocalOutputs(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
         self.orig = local_sep.separator
         local_sep.separator = lambda models, job, out: FakeSeparator(job)
 
@@ -59,22 +62,38 @@ class LocalOutputs(unittest.TestCase):
         d = self.run_job("sw")
         self.assertEqual(d["parts"], 3)  # 130 s in parts of about 60 s, one after the other
         files = sorted(f.name for f in (self.tmp / "sw").iterdir())
-        self.assertEqual(files, sorted(f"original._sw_mt_0_{s}.flac" for s in local_sep.REF["sw"]))
+        self.assertEqual(files, sorted(f"original._sw_mt_0_{s}.wav" for s in local_sep.REF["sw"]))
         for f in (self.tmp / "sw").iterdir():
             info = sf.info(f)
-            self.assertEqual((info.format, info.subtype, info.samplerate), ("FLAC", "PCM_16", SR))  # as MVSEP's
+            self.assertEqual((info.format, info.subtype, info.samplerate), ("WAV", "FLOAT", SR))
             self.assertAlmostEqual(info.duration, 130.0, places=2)
         # what compute and the app read from them
         self.assertEqual(sorted(stem_name(f) for f in (self.tmp / "sw").iterdir()), sorted(local_sep.REF["sw"]))
         self.assertTrue(all(re.search(r"_drums\.(flac|wav)$", f) for f in files if "drums" in f))  # pipeline.js stemFile
 
-    def test_drumsep_like_mvsep(self):
-        self.run_job("drumsep", seconds=40.0)
+    def test_drumsep_keeps_input_and_residual(self):
+        src = self.tmp / "in.wav"
+        x = (1.25 * np.sin(np.arange(65 * SR) * (2 * np.pi * 220 / SR))).astype(np.float32)
+        x = np.repeat(x[:, None], 2, axis=1)
+        sf.write(src, x, SR, subtype="FLOAT")
+        d = local_sep.run("drumsep", src, self.tmp / "drumsep", self.tmp)
+        self.assertEqual(d["parts"], 2)
         stems = sorted(stem_name(f) for f in (self.tmp / "drumsep").iterdir())
         self.assertEqual(stems, sorted(local_sep.PIECES + ["drums", "residual"]))  # MVSEP's DrumSep set
-        drums, _ = sf.read(self.tmp / "drumsep" / "original._drumsep_mt_0_drums.flac", dtype="float32")
-        src, _ = sf.read(self.tmp / "in.flac", dtype="float32")
-        self.assertLess(np.max(np.abs(drums - src)), 1e-3)  # its input, the reference ingest calibrates against
+
+        def read(name):
+            return sf.read(self.tmp / "drumsep" / f"original._drumsep_mt_0_{name}.wav", dtype="float32")[0]
+
+        np.testing.assert_allclose(read("drums"), x, rtol=0, atol=3e-7)
+        np.testing.assert_allclose(sum(read(p) for p in local_sep.PIECES + ["residual"]), x, rtol=0, atol=5e-7)
+
+    def test_float_writer_keeps_over_range_and_quiet_samples(self):
+        model = SimpleNamespace(output_dir=self.tmp, sample_rate=SR)
+        use_float_output(SimpleNamespace(model_instance=model))
+        self.assertEqual(model.normalization_threshold, float("inf"))
+        x = np.array([[1.4, -1.1], [0.000003, -0.000009]], dtype=np.float32)
+        model.write_audio("stem.wav", x)
+        np.testing.assert_array_equal(sf.read(self.tmp / "stem.wav", dtype="float32")[0], x)
 
 
 if __name__ == "__main__":

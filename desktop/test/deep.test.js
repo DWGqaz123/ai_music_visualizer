@@ -596,7 +596,7 @@ function fakeLocal({ installed = true, failOn = null } = {}) {
       if (job === failOn) throw new Error('out of memory');
       await mkdir(out, { recursive: true });
       const stems = { sw: ['vocals', 'bass', 'drums', 'guitar', 'piano', 'other'], drumsep: ['kick', 'snare', 'toms', 'hh', 'ride', 'crash', 'drums', 'residual'] }[job];
-      if (stems) for (const s of stems) await writeFile(path.join(out, `original._${job}_mt_0_${s}.flac`), s);
+      if (stems) for (const s of stems) await writeFile(path.join(out, `original._${job}_mt_0_${s}.wav`), s);
       else await writeFile(path.join(out, 'original_Transkun.mid'), 'midi');
       return { job, device: 'mps', seconds: 1.5, parts: 1, partSeconds: [1.5], peakMB: 900 };
     },
@@ -612,7 +612,7 @@ test('local models, no MVSEP key: lite runs all here (0 credits), a duet split i
   assert.equal(s.state, 'done', s.message);
   assert.equal(s.credits, 0);
   assert.equal(mock.creates.length, 0, 'nothing sent to MVSEP');
-  assert.deepEqual(local.calls.map((c) => [c.job, c.input]).sort(), [['sw', 'original.flac'], ['drumsep', 'original._sw_mt_0_drums.flac'], ['transkun', 'original._sw_mt_0_piano.flac']].sort()); // (the jobs after SW wait for the one local slot in either order)
+  assert.deepEqual(local.calls.map((c) => [c.job, c.input]).sort(), [['sw', 'original.flac'], ['drumsep', 'original._sw_mt_0_drums.wav'], ['transkun', 'original._sw_mt_0_piano.wav']].sort()); // (the jobs after SW wait for the one local slot in either order)
   assert.equal(local.maxActive, 1, 'one local job at a time');
   const report = JSON.parse(await readFile(path.join(dir, 'features', 'local-lo', 'features', 'deep.json'), 'utf8')).mvsep;
   assert.deepEqual(report.jobs.map((j) => [j.name, j.runner, j.device]), [['sw', 'local', 'mps'], ['drumsep', 'local', 'mps'], ['transkun', 'local', 'mps']]);

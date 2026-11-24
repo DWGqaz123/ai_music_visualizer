@@ -27,7 +27,8 @@
 // that fails is not sent to MVSEP by itself (it costs credits): the error names it, and "Use MVSEP for this
 // song" (retryWithMvsep) runs the song again with that job on MVSEP, the finished jobs kept.
 
-import { spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { runJsonLines } from './jsonlines.js';
 import { readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -47,17 +48,22 @@ export function runDeepPy(analysisDir, args, opts = {}) {
   return runJsonLines('uv', ['run', 'python', 'deep.py', ...args], { ...opts, cwd: analysisDir, missing: 'The analysis needs `uv` (Python) on this computer' });
 }
 
-// a 16-bit FLAC copy of a WAV (ffmpeg), for an upload: a float WAV of a whole song can be over MVSEP's
-// size limit ("File is too large")
-export function wavToFlac(src, dest, { signal, ffmpeg = 'ffmpeg' } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(ffmpeg, ['-loglevel', 'error', '-y', '-i', src, '-c:a', 'flac', '-sample_fmt', 's16', dest]);
-    signal?.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
-    let err = '';
-    child.stderr.on('data', (c) => (err = (err + c).slice(-500)));
-    child.on('error', (e) => reject(new Error(e.code === 'ENOENT' ? 'The analysis needs `ffmpeg` on this computer' : e.message)));
-    child.on('close', (code) => (code === 0 ? resolve(dest) : reject(new Error(`ffmpeg could not convert ${path.basename(src)}: ${err.trim()}`))));
-  });
+// A float WAV may be too large for MVSEP and contain values above full scale.
+// Measure the sample peak and give the entire upload the same gain before PCM conversion.
+const execute = promisify(execFile);
+export async function wavToFlac(src, dest, { signal, ffmpeg = 'ffmpeg' } = {}) {
+  try {
+    const { stderr } = await execute(ffmpeg, ['-hide_banner', '-nostats', '-loglevel', 'info', '-i', src,
+      '-af', 'astats=measure_perchannel=none:measure_overall=Peak_level', '-f', 'null', '-'], { signal });
+    const peak = Number(/Peak level dB: ([-+.\d]+)/.exec(stderr)?.[1]);
+    const volume = peak > 0 ? ['-af', `volume=${-peak - 0.01}dB`] : [];
+    await execute(ffmpeg, ['-loglevel', 'error', '-y', '-i', src, ...volume, '-c:a', 'flac', '-sample_fmt', 's16', dest], { signal });
+    return dest;
+  } catch (err) {
+    if (err.code === 'ENOENT') throw new Error('The analysis needs `ffmpeg` on this computer');
+    if (err.name === 'AbortError') throw new MvsepError('cancelled', 'Cancelled');
+    throw new Error(`ffmpeg could not convert ${path.basename(src)}: ${(err.stderr || err.message).trim().slice(-500)}`);
+  }
 }
 
 // the account's parallel jobs: take() waits for a free one (or rejects when the signal aborts)

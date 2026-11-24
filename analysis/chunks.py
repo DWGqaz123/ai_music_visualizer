@@ -5,7 +5,7 @@ jobs side by side, so the app sends the parts at once and joins the results:
 
   split  N = min(maxParts, ceil(duration / targetSec)) parts of equal core length L; part i covers
          [i L - overlap, (i+1) L + overlap] (clipped to the song), written as part-<i>.flac (24-bit) with
-         plan.json (sample positions).
+         plan.json (sample positions). Local parts stay in float WAV at their original level.
   join   for every stem: each part's output is put back at its place and the parts are crossfaded
          linearly across each 2 x overlap region round a boundary (weights sum to 1). Before that each
          part is checked against its own input: `ref` (the stems that together should equal the input:
@@ -15,6 +15,7 @@ jobs side by side, so the app sends the parts at once and joins the results:
                  scaled differently does not make a step in level
          The joined stem has the whole song's length, written as 16-bit FLAC like the original (a float
          WAV of a 5-minute song is over 100 MB: too large for MVSEP when a later job uploads it whole).
+         Local joins use float WAV and retain the gain of each part.
          Seams are where a model starts afresh: the overlap keeps each model's first and last seconds
          out of the result.
 """
@@ -43,13 +44,18 @@ def plan_parts(frames: int, sr: int, target_sec: float, max_parts: int, overlap_
     return parts
 
 
-def split(src: Path, out: Path, target_sec: float, max_parts: int, overlap_sec: float) -> dict:
+def split(src: Path, out: Path, target_sec: float, max_parts: int, overlap_sec: float, *, float_audio: bool = False) -> dict:
     y, sr = sf.read(src, dtype="float32", always_2d=True)
     out.mkdir(parents=True, exist_ok=True)
     parts = plan_parts(len(y), sr, target_sec, max_parts, overlap_sec)
+    ext, subtype = ("wav", "FLOAT") if float_audio else ("flac", "PCM_24")
+    if not float_audio:
+        # A cloud fallback may receive hot float samples from the local SW. Set
+        # headroom before cutting parts so all uploads share one gain.
+        y /= max(1.0, float(np.abs(y).max(initial=0)))
     for p in parts:
-        p["file"] = f"part-{p['index']:02d}.flac"
-        sf.write(out / p["file"], y[p["start"]:p["end"]], sr, subtype="PCM_24")
+        p["file"] = f"part-{p['index']:02d}.{ext}"
+        sf.write(out / p["file"], y[p["start"]:p["end"]], sr, subtype=subtype)
     plan = {"source": src.name, "sr": sr, "frames": len(y), "channels": y.shape[1], "overlap": int(round(overlap_sec * sr)), "parts": parts}
     (out / "plan.json").write_text(json.dumps(plan, indent=1))
     return plan
@@ -99,8 +105,8 @@ def weights(p: dict, n_parts: int, ov: int) -> np.ndarray:
     return w
 
 
-def join(plan_file: Path, parts_root: Path, out: Path, tag: str, ref_stems: list[str]) -> dict:
-    """parts_root/<i>/: the downloaded outputs of part i. Writes out/original._<tag>_mt_0_<stem>.flac"""
+def join(plan_file: Path, parts_root: Path, out: Path, tag: str, ref_stems: list[str], *, float_audio: bool = False) -> dict:
+    """Join part outputs from parts_root/<i>/ using the cloud or local audio format."""
     plan = json.loads(plan_file.read_text())
     sr, frames, ov = plan["sr"], plan["frames"], plan["overlap"]
     parts = plan["parts"]
@@ -127,7 +133,7 @@ def join(plan_file: Path, parts_root: Path, out: Path, tag: str, ref_stems: list
         checks.append({"index": p["index"], "lag": lag, "gain": g})
     med = float(np.median([c["gain"] for c in checks])) or 1.0
     for c in checks:
-        c["gainRel"] = round(c["gain"] / med, 4)
+        c["gainRel"] = 1.0 if float_audio else round(c["gain"] / med, 4)
     out.mkdir(parents=True, exist_ok=True)
     channels = None
     written = []
@@ -146,8 +152,12 @@ def join(plan_file: Path, parts_root: Path, out: Path, tag: str, ref_stems: list
             acc[p["start"]:p["end"]] += y * w[:, None]
             wsum[p["start"]:p["end"]] += w
         acc /= np.maximum(wsum, 1e-6)[:, None]
-        f = out / f"original._{tag}_mt_0_{s}.flac"
-        sf.write(f, np.clip(acc, -1.0, 1.0), sr, subtype="PCM_16")
+        if float_audio:
+            f = out / f"original._{tag}_mt_0_{s}.wav"
+            sf.write(f, acc, sr, subtype="FLOAT")
+        else:
+            f = out / f"original._{tag}_mt_0_{s}.flac"
+            sf.write(f, np.clip(acc, -1.0, 1.0), sr, subtype="PCM_16")
         written.append(f.name)
     for c in checks:
         c["gain"] = round(c["gain"], 4)
