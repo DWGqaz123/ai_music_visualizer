@@ -157,6 +157,26 @@ describe('volume', () => {
     return { currentTime: 0, destination: node('destination'), createGain: () => node('gain') };
   }
 
+  it('refreshes the mixer after a new analysis while old stem loads are pending', async () => {
+    const ctx = fakeCtx();
+    ctx.decodeAudioData = async (b) => ({ duration: 10, label: b });
+    let release;
+    const first = new Promise((resolve) => { release = resolve; });
+    const mix = { duration: 10 };
+    const p = new SongPlayer(ctx, { mix, stems: { other: 'old' }, bytes: () => first });
+    const oldSolo = p.setStem('other', { solo: true });
+
+    p.enableStems({ stems: { other: 'residual', saxophone: 'sax' }, bytes: async (file) => file }, { replace: true });
+    await p.setStem('saxophone', { solo: true });
+    release('old');
+    await oldSolo;
+    expect(p.stemIds).toEqual(['other', 'saxophone']);
+    expect(p.isLoaded('other')).toBe(false);
+    expect(p.audible('saxophone')).toBe(true);
+    expect(p.audible('other')).toBe(false);
+    expect(p.tracks.get('mix').buffer).toBe(mix);
+  });
+
   it('after everything the garden listens to: at 0 the song still plays into master as at full volume', () => {
     const ctx = fakeCtx();
     const player = new SongPlayer(ctx, { mix: { duration: 10 }, stems: {} });

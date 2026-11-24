@@ -82,6 +82,7 @@ const pyCalls = [];
 const pyArgs = []; // every call's arguments
 const splits = []; // the files split into parts
 let plan = null; // what fake detect finds: the further jobs to run
+let otherPresent = false;
 let nParts = 1; // parts per split job
 let joinExt = 'flac'; // what the fake join writes (an older run: wav)
 async function writeAnalysis(features, version = ANALYSIS_SCHEMA_VERSION) {
@@ -125,7 +126,7 @@ const fakePy = async (args) => {
   if (cmd === 'detect') {
     const artist = args[args.indexOf('--artist') + 1] ?? '';
     const duet = artist.includes(' / ');
-    return { done: true, jobs: [...(plan ?? ['drumsep', 'transkun']), ...(duet ? ['gender'] : [])], duetHint: duet ? 'two artists in the song info' : null, summary: plan ? 'vocals · drums · bass · guitar (for piano)' : 'vocals · drums · bass · piano' };
+    return { done: true, otherPresent, jobs: [...(plan ?? ['drumsep', 'transkun']), ...(duet ? ['gender'] : [])], duetHint: duet ? 'two artists in the song info' : null, summary: plan ? 'vocals · drums · bass · guitar (for piano)' : 'vocals · drums · bass · piano' };
   }
   if (cmd === 'duet-prep') {
     const given = path.join(work, 'songs', id, 'stems', 'mvsep', 'given');
@@ -167,6 +168,7 @@ beforeEach(async () => {
   pyArgs.length = 0;
   splits.length = 0;
   plan = null;
+  otherPresent = false;
   nParts = 1;
   joinExt = 'flac';
 });
@@ -618,6 +620,75 @@ test('local models, no MVSEP key: lite runs all here (0 credits), a duet split i
   assert.deepEqual(report.jobs.map((j) => [j.name, j.runner, j.device]), [['sw', 'local', 'mps'], ['drumsep', 'local', 'mps'], ['transkun', 'local', 'mps']]);
   assert.deepEqual(report.needsKey, ['gender']);
   assert.equal(report.creditsUsed, 0);
+});
+
+test('Mega is opt-in, needs weights and a present Other, and falls back to the standard analysis', async () => {
+  const local = fakeLocal();
+  let installed = true;
+  local.orchestral = { installed: async () => installed };
+  let fail = false;
+  let calls = 0;
+  local.runOrchestral = async (mix, other) => {
+    calls++;
+    assert.equal(path.basename(mix), 'original.flac');
+    assert.match(other, /sw[/\\]other\.wav$/);
+    if (fail) throw new Error('the model ran out of memory');
+    return { families: ['saxophone'] };
+  };
+  const { p, finished } = makePipeline({}, { local });
+  const run = async (id) => {
+    p.enqueue({ source: 'local', id, input: '/x.mp3', keepSetting: 'keepStems' });
+    const result = await finished(`local-${id}`);
+    assert.equal(result.state, 'done', result.message);
+    return result;
+  };
+
+  otherPresent = true;
+  await run('off');
+  await settings.setDeep({ orchestral: true });
+  installed = false;
+  await run('uninstalled');
+  installed = true;
+  otherPresent = false;
+  await run('quiet');
+  assert.equal(calls, 0);
+  assert.equal(pyArgs.filter((a) => a.includes('--orchestral')).length, 0);
+
+  otherPresent = true;
+  fail = true;
+  const fallback = await run('retry');
+  assert.match(fallback.orchestralWarning, /out of memory/);
+  assert.ok(await p.cache.ready('local', 'retry'));
+  assert.equal(pyArgs.filter((a) => a.includes('--orchestral')).length, 0);
+  fail = false;
+  const retried = await run('retry');
+  assert.equal(retried.orchestralWarning, undefined);
+  assert.equal(calls, 2);
+  assert.equal(pyArgs.filter((a) => a.includes('--orchestral')).length, 1);
+  assert.equal(mock.creates.length, 0);
+});
+
+test('cancelling an experimental reanalysis keeps the earlier cache', async () => {
+  const local = fakeLocal();
+  const { p, finished } = makePipeline({}, { local });
+  const job = { source: 'local', id: 'cancel-mega', input: '/x.mp3', keepSetting: 'keepStems' };
+  p.enqueue({ ...job });
+  await finished('local-cancel-mega');
+  const baseline = await p.cache.file(job.source, job.id, 'features/deep.json');
+  await settings.setDeep({ orchestral: true });
+  otherPresent = true;
+  local.orchestral = { installed: async () => true };
+  let start;
+  const started = new Promise((resolve) => { start = resolve; });
+  local.runOrchestral = async (_mix, _other, _out, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+    start();
+  });
+  p.enqueue({ ...job });
+  await started;
+  p.cancel(job.source, job.id);
+  assert.equal((await finished('local-cancel-mega')).state, 'cancelled');
+  assert.deepEqual(await p.cache.file(job.source, job.id, 'features/deep.json'), baseline);
 });
 
 test('local models with a key: the local jobs here, the duet split on MVSEP, side by side', async () => {

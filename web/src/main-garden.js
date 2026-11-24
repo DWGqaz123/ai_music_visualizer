@@ -28,7 +28,7 @@ import { StemMixer } from './ui/StemMixer.js';
 import { toast } from './ui/Toast.js';
 
 const DEFAULT_SONG = 'stop-this-flame';
-const LAYERS = ['mountain', 'drums', 'piano', 'vocals', 'record', 'ball', 'guitar']; // keys 1..7
+const LAYERS = ['mountain', 'drums', 'piano', 'vocals', 'record', 'ball', 'guitar', 'saxophone']; // keys 1..8
 const SEEK_JUMP = 0.1;
 // stem chips of the mute strip: name and the colour of the element that shows the stem
 const STEM_UI = {
@@ -40,6 +40,7 @@ const STEM_UI = {
   guitar: { label: 'Guitar → string ring', color: '#ff700f' }, // (deep layer only: its element is new)
   strings: { label: 'Strings', color: '#7fe0b0' },
   brass: { label: 'Brass', color: '#ffd25e' },
+  saxophone: { label: 'Saxophone → horn', color: '#ffdd95' },
   other: { label: 'Other', color: '#9999e6' },
 };
 
@@ -432,7 +433,7 @@ async function main() {
 
   // exposed for automated checks (the song parts follow the current song)
   window.soundscape = {
-    backend: 'webgpu-garden', scene, sim, view, mountain, record, vocal, vocal2, beams, guitarRing, lyricWall, strings: STRINGS, world, streaks, switchTo,
+    backend: 'webgpu-garden', scene, sim, view, mountain, record, vocal, vocal2, beams, guitarRing, saxHorn: garden.saxHorn, lyricWall, strings: STRINGS, world, streaks, switchTo,
     get song() { return session.current; },
     get player() { return session.current.player; },
     get sampler() { return session.current.sampler; },
@@ -450,6 +451,7 @@ async function main() {
     get renderedFrame() { return { song: renderedSong, time: renderedAt, number: renderedNumber }; },
     get analysis() { return session.current.analysis; },
     get guitar() { return session.current.guitar; },
+    get saxophone() { return session.current.saxophone; },
     get playback() { return playback; },
     bar,
     queueDrawer,

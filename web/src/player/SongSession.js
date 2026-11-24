@@ -114,10 +114,12 @@ export class SongSession {
   }
 
   applyDeep(song, data, sampler = data.sampler) {
+    const replace = song.analysis === 'deep';
     song.setAnalysis({ ...data, sampler });
     song.analysis = 'deep';
     song.stopLive();
-    if (data.audio) song.player.enableStems(data.audio);
+    if (replace) song.player.enableStems(data.audio, { replace: true });
+    else if (data.audio) song.player.enableStems(data.audio);
     this.onAnalysis('deep', data);
   }
 

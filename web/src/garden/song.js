@@ -47,6 +47,13 @@ export async function loadGardenSong(key, ctx, columns) {
       beamTrack: new BeamTrack(Object.fromEntries(BEAM_PIECES.map((p) => [p, p === 'kick' ? kicks : pieceTrack(p)]))),
       // the string ring: only in the deep layer of a song with a guitar
       guitar: a.guitar ? { ...a.guitar, onsets: new EventTrack(a.events.onsets.guitar ?? []) } : null,
+      // the horn: only in the deep layer of a song with a saxophone
+      saxophone: a.saxophone ? {
+        median: a.saxophone.median,
+        pitch: (t) => a.sampler.sample('saxophone', 'wind_pitch', t),
+        level: (t) => a.sampler.sample('saxophone', 'env_fast', t),
+        bright: (t) => a.sampler.sample('saxophone', 'wind_bright', t),
+      } : null,
     });
     if (song.ball) song.ball.kicks = kicks;
   };

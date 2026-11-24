@@ -13,6 +13,7 @@
 import { cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { runJsonLines } from './jsonlines.js';
+import { MEGA53, OrchestralWeights } from './orchestral.js';
 
 async function dirSize(dir) {
   let total = 0;
@@ -31,6 +32,8 @@ export class LocalModels {
     this.env = path.join(dir, 'env');
     this.models = path.join(dir, 'models');
     this.script = path.join(analysisDir, 'local', 'local_sep.py');
+    this.orchestral = new OrchestralWeights(path.join(dir, '..', 'orchestral-model'),
+      path.join(analysisDir, '..', 'songs', '.mega53-v1', MEGA53.name), onProgress);
     this.installing = null; // { stage, abort } while installing
   }
 
@@ -105,6 +108,10 @@ export class LocalModels {
   // one job (local_sep.py run): resolves with its done record
   async run(job, input, out, { signal, onLine } = {}) {
     return (await this.py(['run', job, input, out, '--models', this.models], { signal, onLine })).done;
+  }
+
+  async runOrchestral(input, other, out, opts) {
+    return (await this.py(['orchestral', input, other, out, '--ckpt', this.orchestral.file], opts)).done;
   }
 }
 

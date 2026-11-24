@@ -115,7 +115,8 @@ def detect(work: Path, song_id: str, tier: str, title: str = "", artist: str = "
            **p, "skipped": [j for j in conditional if j not in p["jobs"]], "summary": routing.summary(p["roles"]),
            "seconds": round(time.time() - t0, 1)}
     (song / "routing.json").write_text(json.dumps(out, indent=1))
-    say(done=True, jobs=p["jobs"], roles=p["roles"], summary=out["summary"], duetHint=p["duetHint"], seconds=out["seconds"])
+    say(done=True, jobs=p["jobs"], roles=p["roles"], summary=out["summary"], duetHint=p["duetHint"], seconds=out["seconds"],
+        otherPresent=measured.get("other", {}).get("verdict") == "present")
 
 
 GENDERS = {"male vocals": "male", "female vocals": "female"}
@@ -150,15 +151,22 @@ def decide_duet(work: Path, song_id: str, mix=None, sr=None) -> dict:
     return route
 
 
-def build_config(work: Path, song_id: str, tier: str, title: str, artist: str) -> tuple[dict, list[str], dict]:
+def build_config(work: Path, song_id: str, tier: str, title: str, artist: str, orchestral: bool = False) -> tuple[dict, list[str], dict]:
     """the song's config from the generic one and routing.json (deep.py detect): each role from its own
     instrument's stem (the tier's source), a role without one left out (listed as missing: the app's
     instant layer there, or the object stays still); returns it, the missing roles and the routing"""
     base = load_base()
-    t = base.pop("deep")["tiers"][tier]
+    deep = base.pop("deep")
+    t = deep["tiers"][tier]
     base.pop("_comment", None)
     conf = {**base, "id": song_id, "title": title, "artist": artist, "deep": {"tier": tier}}
     route = json.loads((work / "songs" / song_id / "routing.json").read_text())
+    families = []
+    if orchestral:
+        result = work / "songs" / song_id / "stems/orchestral/result.json"
+        route["orchestral"] = json.loads(result.read_text())
+        allowed = deep["local"]["orchestral"]["families"]
+        families = [name for name in allowed if name in route["orchestral"]["families"]]
     missing = []
     stems = []
     for stem in conf["stems"]:
@@ -188,6 +196,12 @@ def build_config(work: Path, song_id: str, tier: str, title: str, artist: str) -
             # the piano rings from the remainder's pitch classes
             piano = next(s for s in base["stems"] if s["id"] == "piano")
             stem["chroma"] = {**piano["chroma"], "rings": True}
+        if sid == "other" and families:
+            # Keep the existing visual features of Other on its full signal.
+            stem["featureSource"] = ["final/other", *[f"final/{name}" for name in families]]
+            # a family with an element in the garden has its own features (config: deep.local.orchestral.features)
+            extra = deep["local"]["orchestral"].get("features", {})
+            stems.extend({"id": name, "source": f"orchestral/{name}", "role": "audio", "env": stem["env"], **extra.get(name, {})} for name in families)
         stems.append(stem)
         if after:
             stems.append(after)
@@ -197,7 +211,7 @@ def build_config(work: Path, song_id: str, tier: str, title: str, artist: str) -
     return conf, missing, route
 
 
-def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artist: str) -> None:
+def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artist: str, orchestral: bool = False) -> None:
     env_for(work)
     t0 = time.time()
     times = {}
@@ -211,7 +225,7 @@ def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artis
     song = work / "songs" / song_id
     if (song / "stems" / "mvsep" / "gender").is_dir():
         step("duet", lambda: decide_duet(work, song_id))
-    conf, missing, route = build_config(work, song_id, tier, title, artist)
+    conf, missing, route = build_config(work, song_id, tier, title, artist, orchestral)
     import events
     import export as export_mod
     import features
@@ -247,6 +261,8 @@ def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artis
     # standard MVSEP models: about 1 credit per minute of audio per job (the local ones: none)
     summary["routing"] = {**{k: route.get(k) for k in ("stems", "roles", "present", "skipped", "summary", "thresholds", "hidden", "duetHint", "duet")},
                           "detectSeconds": route["seconds"], "jobsRun": ran, "jobsLocal": local, "creditsEstimate": round(minutes * len(ran), 1)}
+    if orchestral:
+        summary["routing"]["orchestral"] = route["orchestral"]
     # the stem strip's names of a duet: "Female vocals → vocal ring", "Male vocals → vocal ring 2"
     summary["instruments"] = {s["id"]: s["instrument"] for s in conf["stems"] if s.get("instrument")}
     (song / "features" / "deep.json").write_text(json.dumps(summary, indent=1))
@@ -398,6 +414,7 @@ if __name__ == "__main__":
     d.add_argument("--title", default="")
     d.add_argument("--artist", default="")
     c = sub.add_parser("compute")
+    c.add_argument("--orchestral", action="store_true")
     c.add_argument("work", type=Path)
     c.add_argument("id")
     c.add_argument("--tier", choices=["lite", "hq"], default="lite")
@@ -419,7 +436,7 @@ if __name__ == "__main__":
         elif args.cmd == "detect":
             detect(args.work, args.id, args.tier, args.title, args.artist)
         else:
-            compute(args.work, args.id, args.tier, args.export, args.title, args.artist)
+            compute(args.work, args.id, args.tier, args.export, args.title, args.artist, args.orchestral)
     except Exception as err:  # the app shows this message
         say(error=f"{type(err).__name__}: {err}")
         sys.exit(1)

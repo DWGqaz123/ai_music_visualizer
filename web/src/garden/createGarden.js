@@ -11,8 +11,10 @@ import { applyPianoUniforms, createUniforms } from '../webgpu/tslCommon.js';
 import { Beams } from './Beams.js';
 import { FallStreaks, RecordBase, SpectrumMountain, SummitBallView, VocalRing } from './GardenGPU.js';
 import { GuitarRing } from './GuitarRing.js';
+import { SaxHorn } from './SaxHorn.js';
 import { LyricWall } from './LyricWall.js';
-import { BEAM_PIECES, GARDEN, Presence, barPos, recordFrame, vocal2Params, vocalFrame } from './gardenState.js';
+import { BEAM_PIECES, GARDEN, PRESENCE, Presence, barPos, recordFrame, vocal2Params, vocalFrame } from './gardenState.js';
+import { SAX } from './saxState.js';
 import { STRINGS, guitarFrame } from './guitarState.js';
 import { gardenParams } from './params.js';
 import { perceive } from './perceive.js';
@@ -31,6 +33,7 @@ export async function createGarden(app, strings) {
   const vocal2 = new VocalRing(vocal2Param);
   vocal2.setShow(0);
   const guitarRing = new GuitarRing(STRINGS, STRINGS.radii[strings] ?? STRINGS.radii.wide);
+  const saxHorn = new SaxHorn();
   const beams = new Beams();
   const lyricWall = new LyricWall(GARDEN.camera);
   lyricWall.colors = { vocals: GARDEN.vocal.color, vocals2: vocal2Param.color };
@@ -38,7 +41,9 @@ export async function createGarden(app, strings) {
   const streaks = new FallStreaks();
   const levels = new Float32Array(BASS_SPECTRUM.bands);
   // shown while their stem sounds (gardenState.js Presence); the summit ball and the record always
-  const presence = { bass: new Presence(), piano: new Presence(), vocals: new Presence(), vocals2: new Presence(), guitar: new Presence() };
+  const presence = { bass: new Presence(), piano: new Presence(), vocals: new Presence(), vocals2: new Presence(), guitar: new Presence(),
+    // (the horn stays until its last notes have trailed away)
+    saxophone: new Presence({ ...PRESENCE, hold: PRESENCE.hold + SAX.memory }) };
 
   // the piano rings are the only particles; the simulation is the same for every song (no rebuild, no
   // shader compile on a song change)
@@ -50,7 +55,7 @@ export async function createGarden(app, strings) {
 
   // the pitch world above the record and the drum beams round and below it; streaks outside it
   const world = new THREE.Group();
-  world.add(mountain.mesh, record.mesh, vocal.mesh, vocal2.mesh, ballView.mesh, view.sprites, beams.root, guitarRing.mesh);
+  world.add(mountain.mesh, record.mesh, vocal.mesh, vocal2.mesh, ballView.mesh, view.sprites, beams.root, guitarRing.mesh, saxHorn.mesh);
   scene.scene.add(world, streaks.mesh, lyricWall.mesh);
 
   function setColours(c) {
@@ -60,6 +65,7 @@ export async function createGarden(app, strings) {
     vocal.colour.value.fromArray(c.vocals);
     vocal2.colour.value.fromArray(c.vocals2);
     guitarRing.colour.value.fromArray(c.guitar);
+    saxHorn.colour.value.fromArray(c.saxophone);
     for (const p of BEAM_PIECES) beams.setColour(p, c[p]);
     scene.setBackground(c.background);
     record.colour.value.fromArray(c.record);
@@ -69,13 +75,14 @@ export async function createGarden(app, strings) {
 
   const colourValues = () => ({
     mountain: mountain.color.toArray(), ball: ballView.colour.value.toArray(), piano: sim.view.pianoColor.value.toArray(),
-    vocals: vocal.colour.value.toArray(), vocals2: vocal2.colour.value.toArray(), guitar: guitarRing.colour.value.toArray(),
+    vocals: vocal.colour.value.toArray(), vocals2: vocal2.colour.value.toArray(), guitar: guitarRing.colour.value.toArray(), saxophone: saxHorn.colour.value.toArray(),
     ...Object.fromEntries(BEAM_PIECES.map((p) => [p, beams.pieces.find((x) => x.piece === p).colour.value.toArray()])),
     background: scene.renderer.getClearColor(new THREE.Color()).toArray(), record: record.colour.value.toArray(), lyrics: lyricWall.colour.value.toArray(),
   });
 
   let drumsShown = true;
   let guitarShown = true;
+  let saxShown = true;
   const objects = { mountain: mountain.mesh, piano: view.sprites, vocals: vocal.mesh, record: record.mesh, ball: ballView.mesh };
 
   function syncDrums(song) {
@@ -89,6 +96,8 @@ export async function createGarden(app, strings) {
       syncDrums(song);
     } else if (layer === 'guitar') {
       guitarShown = !guitarShown;
+    } else if (layer === 'saxophone') {
+      saxShown = !saxShown;
     } else if (objects[layer]) {
       const object = objects[layer];
       object.visible = !object.visible;
@@ -140,6 +149,10 @@ export async function createGarden(app, strings) {
     const gf = g ? guitarFrame(t, { sampler: shown, onsets: heard('guitar') ? g.onsets : noOnsets, lead: g.lead, bounds: g.bounds }, STRINGS, guitarOut, curve) : null;
     presence.guitar.update(gf ? Math.max(...gf.level) : 0, t, dt);
     guitarRing.update(gf, pf.sectorOffset, t, !!g && guitarShown && presence.guitar.want, dt, curve);
+    // the saxophone's horn: muted, the whole horn fades (its past notes were heard, so they are not read as 0)
+    const sax = song.saxophone;
+    presence.saxophone.update(sax ? sax.level(t) : 0, t, dt);
+    saxHorn.update(sax, t, !!sax && saxShown && heard('saxophone') && presence.saxophone.want, dt, curve);
     // lyrics on the far wall, the word being sung driven by the voice (lineVoice: 0 while muted; a duet: each
     // line by its singer, found once per song); faded out while the island falls to the next song
     if (lyricWall.lyrics !== song.lyrics || lyricOwnersOf !== song.duet) {
@@ -158,5 +171,5 @@ export async function createGarden(app, strings) {
     scene.render();
   }
 
-  return { scene, sim, view, mountain, record, ballView, vocal, vocal2, beams, guitarRing, lyricWall, world, streaks, setColours, colourValues, syncDrums, toggleLayer, update, render };
+  return { scene, sim, view, mountain, record, ballView, vocal, vocal2, beams, guitarRing, saxHorn, lyricWall, world, streaks, setColours, colourValues, syncDrums, toggleLayer, update, render };
 }

@@ -47,7 +47,7 @@ The stem strip above the player mutes a stem (click) or solos it (double-click);
 
 Keys: space = play/pause, ←/→ = seek ±5 s, ⌘/Ctrl + ←/→ = previous / next song, ⌘/Ctrl + ↑/↓ = volume,
 H = HUD, T = brightness panel, R = reset camera, L = lyrics,
-1–7 = toggle mountain / drums / piano / vocals / record / ball / guitar strings.
+1–8 = toggle mountain / drums / piano / vocals / record / ball / guitar strings / saxophone horn.
 
 Earlier directions (WebGL2 particle "onion": tag `webgl2-baseline`; its WebGPU port and the MLS-MPM
 sandbox) were removed from the tree; they are in the git history.

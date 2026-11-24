@@ -8,7 +8,7 @@ import { CURVE } from './perceive.js';
 const PIECE_LABEL = { kick: 'Kick', snare: 'Snare', toms: 'Toms', hh: 'Hi-hat', ride: 'Ride', crash: 'Crash' };
 
 export function createGardenTuning(app, garden, song, { open, setCurve }) {
-  const { scene, mountain, view, vocal, vocal2, guitarRing, record, ballView, beams, lyricWall } = garden;
+  const { scene, mountain, view, vocal, vocal2, guitarRing, saxHorn, record, ballView, beams, lyricWall } = garden;
   const layer = (key, label, u, base = 1, value = 1) => ({ key, label, min: 0, max: 2, step: 0.01, value, onInput: (v) => (u.value = base * v) });
   return new TunePanel(app, {
     title: 'Brightness',
@@ -32,6 +32,7 @@ export function createGardenTuning(app, garden, song, { open, setCurve }) {
       layer('vocals', 'Vocal ring', vocal.gain),
       layer('vocals2', 'Vocal ring 2', vocal2.gain),
       layer('guitar', 'Guitar strings', guitarRing.gain),
+      layer('saxophone', 'Saxophone horn', saxHorn.gain),
       layer('record', 'Record', record.gain),
       layer('ball', 'Ball', ballView.gain),
       layer('gain', 'Drum beams', beams.gain, GARDEN.drums.beams.gain),

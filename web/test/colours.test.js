@@ -12,9 +12,9 @@ import { DEFAULT_PARAMS } from '../src/sim/params.js';
 const byId = Object.fromEntries(COLOURS.map((c) => [c.id, c]));
 
 describe('the colour table', () => {
-  it('15 items in three groups; the defaults are the constants the garden uses, untouched', () => {
-    expect(COLOURS).toHaveLength(15);
-    expect(COLOURS.filter((c) => c.group === 'Instruments')).toHaveLength(6);
+  it('16 items in three groups; the defaults are the constants the garden uses, untouched', () => {
+    expect(COLOURS).toHaveLength(16);
+    expect(COLOURS.filter((c) => c.group === 'Instruments')).toHaveLength(7);
     expect(COLOURS.filter((c) => c.group === 'Drums')).toHaveLength(6);
     expect(COLOURS.filter((c) => c.group === 'Scene').map((c) => c.id)).toEqual(['background', 'record', 'lyrics']);
     const r = resolve();
@@ -113,7 +113,7 @@ describe('import and export', () => {
   it('export: every colour in use; imported again, the same colours', () => {
     const used = resolve({ kick: '#00ff00' }, { piano: '#ff8800' });
     const file = JSON.parse(exportFile(used));
-    expect(Object.keys(file.colours)).toHaveLength(15);
+    expect(Object.keys(file.colours)).toHaveLength(16);
     const back = resolve(parseImport(JSON.stringify(file)).colours);
     for (const c of COLOURS) expect(rgbToHex(back[c.id])).toBe(rgbToHex(used[c.id]));
   });

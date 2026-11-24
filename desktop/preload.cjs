@@ -32,6 +32,9 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     localInstall: () => ipcRenderer.invoke('deep:localInstall'),
     localCancel: () => ipcRenderer.invoke('deep:localCancel'),
     localUninstall: () => ipcRenderer.invoke('deep:localUninstall'),
+    orchestralInstall: () => ipcRenderer.invoke('deep:orchestralInstall'),
+    orchestralCancel: () => ipcRenderer.invoke('deep:orchestralCancel'),
+    orchestralUninstall: () => ipcRenderer.invoke('deep:orchestralUninstall'),
     onLocalProgress: (fn) => {
       const listener = (_e, p) => fn(p);
       ipcRenderer.on('deep:localProgress', listener);

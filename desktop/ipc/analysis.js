@@ -14,7 +14,8 @@ export function registerAnalysis(handle, { deep, settings, local, sources, clien
   handle('deep:clearKey', () => settings.clearKey());
   // local models: status, install (progress as deep:localProgress), cancel, uninstall; the plan with them
   // (with what the panel shows before installing: sources and licences, the download for this platform)
-  handle('deep:local', async () => ({ ...(await local.status()), sources: deep.localConfig.sources ?? [], downloadMB: deep.localConfig.downloadMB?.[process.platform] ?? null }));
+  handle('deep:local', async () => ({ ...(await local.status()), orchestral: await local.orchestral.status(),
+    sources: deep.localConfig.sources ?? [], downloadMB: deep.localConfig.downloadMB?.[process.platform] ?? null }));
   handle('deep:localInstall', () => {
     local.install(); // (runs on: its progress is sent)
     return local.status();
@@ -24,6 +25,16 @@ export function registerAnalysis(handle, { deep, settings, local, sources, clien
     if (deep.current) throw new Error('An analysis is running: wait for it or cancel it first');
     await local.uninstall();
     return local.status();
+  });
+  handle('deep:orchestralInstall', async () => {
+    if (!(await local.installed())) throw new Error('Install the local models first');
+    local.orchestral.install();
+  });
+  handle('deep:orchestralCancel', () => local.orchestral.cancel());
+  handle('deep:orchestralUninstall', async () => {
+    if (deep.current) throw new Error('An analysis is running: wait for it or cancel it first');
+    await local.orchestral.uninstall();
+    await settings.setDeep({ orchestral: false });
   });
   handle('deep:preview', (opts) => deep.preview(opts ?? {}));
   // a local job failed: the song again with that job on MVSEP (the user's choice: it costs credits)

@@ -12,6 +12,7 @@
 
 import { GARDEN } from './garden/gardenState.js';
 import { STRINGS } from './garden/guitarState.js';
+import { SAX } from './garden/saxState.js';
 import { DEFAULT_PARAMS } from './sim/params.js';
 
 // the scene's background (SceneGPU.js setClearColor: 2/255, 2/255, 6/255 as linear)
@@ -25,6 +26,7 @@ export const COLOURS = [
   { id: 'vocals', label: 'Vocal ring', group: 'Instruments', value: GARDEN.vocal.color },
   { id: 'vocals2', label: 'Vocal ring 2', group: 'Instruments', value: GARDEN.vocal2Color },
   { id: 'guitar', label: 'Guitar strings', group: 'Instruments', value: STRINGS.color },
+  { id: 'saxophone', label: 'Saxophone horn', group: 'Instruments', value: SAX.color },
   ...['kick', 'snare', 'toms', 'hh', 'ride', 'crash'].map((p) => ({ id: p, label: { kick: 'Kick', snare: 'Snare', toms: 'Toms', hh: 'Hi-hat', ride: 'Ride', crash: 'Crash' }[p], group: 'Drums', value: DEFAULT_PARAMS.drums[p].color })),
   { id: 'background', label: 'Background', group: 'Scene', value: BACKGROUND },
   { id: 'record', label: 'Record', group: 'Scene', value: GARDEN.mountain.color }, // (its label and ticks)

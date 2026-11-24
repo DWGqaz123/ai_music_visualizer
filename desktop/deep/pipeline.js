@@ -127,7 +127,9 @@ export class DeepPipeline {
   async preview({ minutes = 4, duet = false } = {}) {
     const s = await this.settings.public();
     const installed = !!(await this.local?.installed());
-    return { tier: s.tier, installed, ...preview(this.tiers[s.tier].jobs, { localJobs: this.localJobs, installed, hasKey: s.hasKey && s.consented }, { minutes, duet }) };
+    const route = preview(this.tiers[s.tier].jobs, { localJobs: this.localJobs, installed, hasKey: s.hasKey && s.consented }, { minutes, duet });
+    if (s.orchestral === true && installed && await this.local.orchestral?.installed()) route.local.push('orchestral');
+    return { tier: s.tier, installed, ...route };
   }
 
   progress(job, p) {
@@ -234,6 +236,17 @@ export class DeepPipeline {
     //    drums, Transkun only with piano, the gender split only with vocals and two singers in the song info
     this.progress(job, { state: 'running', stage: 'detect', parts: [...parts.values()].map((q) => ({ ...q })) });
     const plan = await this.runPy(['detect', work, job.id, '--tier', settings.tier, '--title', job.title ?? '', '--artist', job.artist ?? ''], { signal });
+    let orchestral = null;
+    let orchestralWarning = null;
+    if (settings.orchestral === true && installed && plan.otherPresent && await this.local.orchestral?.installed()) {
+      try {
+        orchestral = await this.runOrchestral(job, song, signal);
+      } catch (err) {
+        if (signal.aborted) throw new MvsepError('cancelled', 'Cancelled');
+        if (err.kind === 'cancelled') throw err;
+        orchestralWarning = err.message;
+      }
+    }
     const asked = tier.jobs.filter((j) => j.when && plan.jobs?.includes(j.name));
     const later = asked.filter((j) => runners[j.name] !== 'skip');
     for (const j of tier.jobs) if (j.when && !later.includes(j)) parts.get(j.name).stage = asked.includes(j) ? 'needsKey' : 'skipped';
@@ -242,7 +255,8 @@ export class DeepPipeline {
 
     this.progress(job, { state: 'running', stage: 'features' });
     const keep = !!settings[job.keepSetting];
-    const done = await this.runPy(['compute', work, job.id, '--tier', settings.tier, '--title', job.title ?? '', '--artist', job.artist ?? '', ...(keep ? ['--export'] : [])], {
+    const done = await this.runPy(['compute', work, job.id, '--tier', settings.tier, '--title', job.title ?? '', '--artist', job.artist ?? '', ...(keep ? ['--export'] : []),
+      ...(orchestral ? ['--orchestral'] : [])], {
       signal,
       onLine: (m) => this.progress(job, { state: 'running', stage: 'features', step: m.stage }),
     });
@@ -255,7 +269,24 @@ export class DeepPipeline {
     const used = !client ? 0 : account.credits != null && after?.credits != null ? Math.round((account.credits - after.credits) * 100) / 100 : null;
     const report = { premium: account?.premium ?? null, parallel: MAX_PARALLEL, totalSec: sec(Date.now() - t0), computeSec: done.totalSeconds ?? null, creditsUsed: used, jobs: mv, skipped: tier.jobs.filter((j) => j.when && !later.includes(j)).map((j) => j.name), ...(asked.some((j) => runners[j.name] === 'skip') ? { needsKey: asked.filter((j) => runners[j.name] === 'skip').map((j) => j.name) } : {}) };
     await this.cache.updateSummary(job.source, job.id, { mvsep: report }, summary);
-    this.progress(job, { state: 'done', missing: done.missing, seconds: report.totalSec, credits: used, routing: plan.summary ?? null });
+    this.progress(job, { state: 'done', missing: done.missing, seconds: report.totalSec, credits: used, routing: plan.summary ?? null,
+      ...(orchestralWarning ? { orchestralWarning } : {}) });
+  }
+
+  async runOrchestral(job, song, signal) {
+    const stems = path.join(song, 'stems');
+    const out = path.join(stems, 'orchestral');
+    await rm(out, { recursive: true, force: true });
+    const show = (m) => this.progress(job, { state: 'running', stage: 'orchestral',
+      ...(m?.parts ? { parts: [{ job: 'orchestral', stage: 'local', partsDone: m.part, partsTotal: m.parts }] } : {}) });
+    show();
+    await this.localSlot.take(signal);
+    try {
+      return await this.local.runOrchestral(path.join(song, 'original.flac'), path.join(stems, 'mvsep', 'sw', 'other.wav'), out,
+        { signal, onLine: show });
+    } finally {
+      this.localSlot.give();
+    }
   }
 
   // "Split two singers" on an analysed song: the gender split of its kept vocals stem, applied to the cache

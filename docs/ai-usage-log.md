@@ -960,3 +960,9 @@ grows with gamma on the two curated songs (4.68 -> 5.02, 2.08 -> 2.18): the quie
 and loud values are mostly 0.6-0.9, not 1. It suggested Exposure 0.7 with gamma 2.2 and measured it. AI also found
 the seek-consistency script failing on its pixel threshold, the same before this change, and left it. The default
 value is the student's to decide. Tests: web 144, desktop 44.
+
+### Mega 53-stem manual trial (2026-11-23)
+
+**Student set the scope** to add an optional Mega 53-stem model to the current app for manual testing. The preceding experiment kept the five core SW tracks and split its remainder. **AI (Codex)** integrated the v1 weights with independent installation and an off-by-default setting. The mixer shows saxophone, brass and bowed strings when they pass detection. The student will listen and decide whether to advance the feature after testing.
+
+**AI tested** installation in an isolated Electron profile and two local 24-second excerpts from the NetEase trial files. Reanalysis of Careless Whisper added the saxophone to the same player, with working solo and mute. Just the Two of Us also produced a saxophone stem. Removing the weights preserved the base local models and the analysis cache.

@@ -4,6 +4,8 @@
 //   loadDeep(source, id)     -> { sampler, events, piano, missing, audio (the optional stem files),
 //                                 routing (what the song has, which instrument drives each role),
 //                                 guitar ({ lead, bounds } when the string ring has a guitar, else null),
+//                                 saxophone ({ median } when the song has a saxophone stem with its horn's
+//                                 features, else null: also an analysis older than the horn),
 //                                 duet ({ refPitch } with a second singer, else null) }
 //   withFallback(deep, inst) -> the mountain and the beams of a role without its instrument from the
 //                               instant layer
@@ -74,6 +76,8 @@ export async function loadDeep(source, id) {
     sampler = pianoFromStem(sampler, 'other');
   }
   const guitar = g ? { lead: !!g.lead, bounds: manifest.stems.guitar.strings.registersMidi } : null;
+  const wind = manifest.stems?.saxophone?.wind;
+  const saxophone = wind ? { median: wind.median } : null;
   const duet = routing.roles.vocals2 && manifest.duet ? { refPitch: manifest.duet.refPitch } : null;
   const audio = files && {
     ...files,
@@ -84,7 +88,7 @@ export async function loadDeep(source, id) {
     },
   };
   const missing = summary.missing.filter((m) => !(m === 'piano' && piano));
-  return { sampler, events, piano, missing, audio, routing, guitar, duet };
+  return { sampler, events, piano, missing, audio, routing, guitar, saxophone, duet };
 }
 
 // deep analysis with the instant layer for a role without its instrument: the mountain (no bass) and the

@@ -209,6 +209,17 @@
       "duetAuto": true
     },
     "local": {
+      "orchestral": {
+        "_comment": "Experimental manual testing only. Separate saxophone from the overlapping woodwind prediction.",
+        "families": ["saxophone", "brass", "strings"],
+        "showDb": { "saxophone": -30, "brass": -30, "strings": -30 },
+        "features": {
+          "saxophone": {
+            "env": { "fast": { "attack": 0.012, "release": 0.12 }, "slow": { "attack": 0.2, "release": 0.8 } },
+            "wind": { "fmin": 100, "fmax": 1100, "clearLevel": 0.4, "clearProb": 0.3, "rangeSemis": 17, "brightHz": [512, 4096], "env": { "attack": 0.03, "release": 0.1 } }
+          }
+        }
+      },
       "_comment": "Optional local models (DESIGN.md 本机模型): the jobs they can run (tier job name -> analysis/local/local_sep.py job), each run here instead of MVSEP once they are installed. Sizes in MB, measured (see DESIGN.md). Sources and licences shown in the Deep panel before installing.",
       "jobs": {
         "sw": "sw",

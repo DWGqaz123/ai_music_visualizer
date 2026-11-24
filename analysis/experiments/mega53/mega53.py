@@ -1,7 +1,7 @@
 """Experiment: MVSep Mega 53-stem (BS Roformer) for orchestral stems, without hurting the SW stems. See README.md.
 
   bench                       speed / memory of the architecture on this computer (random weights, no download)
-  run --ckpt C IN OUT         separate IN with local weights -> OUT/<stem>.flac (only the stems we may use)
+  run --ckpt C IN OUT         separate IN with local weights -> OUT/<stem>.wav (unclipped float32)
   inject MIX SOLO OUT         make a mix with a known solo: OUT/mix.flac, OUT/ref-solo.flac (SOLO at --db vs the mix)
   eval SONG [--mega DIR]      compare with SW and the dedicated MVSEP stems (pseudo-references), print + JSON
   score REF EST [EST...]      SI-SDR of stems against a true reference (inject)
@@ -11,7 +11,7 @@ Run in analysis/separation's environment (bench / run) : uv run python ../experi
 
 import argparse
 import json
-import resource
+import sys
 import time
 from pathlib import Path
 
@@ -19,62 +19,14 @@ import numpy as np
 import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[3]
-STEMS = ("accordion,acoustic-guitar,back-vocal,banjo,bass,bassoon,bells,bowed_strings,brass,cello,clarinet,congas,"
-         "digital-piano,dobro,double-bass,drums,electric-guitar,flute,french-horn,glockenspiel,guitar,harmonica,harp,"
-         "harpsichord,hh,keys,kick,lead-vocal,mandolin,marimba,oboe,organ,percussion,piano,saxophone,sitar,snare,strings,"
-         "synth,tambourine,timpani,toms,triangle,trombone,trumpet,tuba,ukulele,viola,violin,vocal,wind,wind-chimes,"
-         "woodwind").split(",")
+sys.path.insert(0, str(ROOT / "analysis"))
+from local.mega53_model import CHUNK, SR, STEMS, build, carve, device, separate, usage  # noqa: E402
+
 KEEP = ["bowed_strings", "brass", "woodwind", "saxophone", "wind", "vocal", "bass", "drums", "guitar", "piano"]
-BANDS = (2,) * 24 + (4,) * 12 + (12,) * 8 + (24,) * 8 + (48,) * 8 + (128, 129)
-SR, CHUNK = 44100, 882000  # 20 s, 50 % overlap (the published inference settings)
 SW = ["vocals", "bass", "drums", "guitar", "piano", "other"]
 
 
 # ---------- separation ----------
-def device():
-    import torch
-
-    return "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-
-
-def build(ckpt=None):
-    import torch
-    from audio_separator.separator.uvr_lib_v5.roformer.bs_roformer import BSRoformer
-
-    m = BSRoformer(dim=256, depth=12, stereo=True, num_stems=53, time_transformer_depth=1, freq_transformer_depth=1,
-                   freqs_per_bands=BANDS, mlp_expansion_factor=2, mask_estimator_depth=2, multi_stft_hop_size=147)
-    if ckpt:
-        state = torch.load(ckpt, map_location="cpu", weights_only=True)
-        m.load_state_dict(state.get("state_dict", state))  # strict: a mismatch must fail here, not sound wrong
-    return m.eval().to(device())
-
-
-def usage():
-    import torch
-
-    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e9
-    mps = torch.mps.driver_allocated_memory() / 1e9 if device() == "mps" else 0
-    return {"rssPeakGB": round(r, 1), "mpsGB": round(mps, 1)}
-
-
-def separate(m, x, keep):
-    """x: (2, n). Overlap-add with a Hann-like window, keeping only `keep`."""
-    import torch
-
-    idx = [STEMS.index(k) for k in keep]
-    step, n = CHUNK // 2, x.shape[1]
-    win = np.hanning(CHUNK + 2)[1:-1].astype(np.float32)
-    pad = np.pad(x, ((0, 0), (step, CHUNK)))
-    out = np.zeros((len(keep), 2, pad.shape[1]), np.float32)
-    weight = np.zeros(pad.shape[1], np.float32)
-    with torch.inference_mode():
-        for a in range(0, n + step, step):
-            y = m(torch.from_numpy(pad[None, :, a:a + CHUNK]).to(device()))[0, idx].float().cpu().numpy()
-            out[:, :, a:a + CHUNK] += y * win
-            weight[a:a + CHUNK] += win
-    return (out / np.maximum(weight, 1e-6))[:, :, step:step + n]
-
-
 def cmd_bench(a):
     import torch
 
@@ -88,19 +40,37 @@ def cmd_bench(a):
             secs.append(round(time.time() - t, 1))
     # 50 % overlap: each second of audio is computed twice
     print(json.dumps({"device": device(), "params(M)": round(sum(p.numel() for p in m.parameters()) / 1e6),
-                      "sec per 20 s chunk": secs, "est. sec for a 4 min song": round(secs[-1] * 240 / 10), **usage()}))
+                      "sec per 20 s chunk": secs, "est. sec for a 4 min song": round(secs[-1] * 240 / 10), **usage(device())}))
 
 
 def cmd_run(a):
+    started = time.monotonic()
+    dev = a.device or device()
     x, sr = sf.read(a.input, dtype="float32", always_2d=True)
-    assert sr == SR and x.shape[1] == 2, "44.1 kHz stereo input"
-    m = build(a.ckpt)
-    t = time.time()
-    y = separate(m, x.T, KEEP)
+    if sr != SR or x.shape[1] != 2 or not len(x):
+        raise ValueError("run needs a non-empty 44.1 kHz stereo input")
+    m = build(a.ckpt, dev, None if a.all_heads else KEEP)
+    indices = [STEMS.index(k) for k in KEEP] if a.all_heads else list(range(len(KEEP)))
+    print(json.dumps({"stage": "loaded", "device": dev, "loadSeconds": round(time.monotonic() - started, 2)}), flush=True)
+    alloc = []
+
+    def progress(part):
+        alloc.append(usage(dev)["mpsGB"])
+        print(json.dumps({"stage": "separate", "part": part, "mpsGB": alloc[-1]}), flush=True)
+
+    t = time.monotonic()
+    y = separate(m, x.T, indices, dev, progress)
+    elapsed = time.monotonic() - t
     a.out.mkdir(parents=True, exist_ok=True)
+    peaks = {}
     for k, s in zip(KEEP, y):
-        sf.write(a.out / f"{k}.flac", s.T, SR, subtype="PCM_24")
-    info = {"device": device(), "seconds": round(time.time() - t, 1), "audioSeconds": round(len(x) / SR, 1), **usage()}
+        if not np.isfinite(s).all():
+            raise ValueError(f"{k}: non-finite output")
+        peaks[k] = {"peak": float(np.abs(s).max()), "samplesOverOne": int(np.count_nonzero(np.abs(s) > 1))}
+        sf.write(a.out / f"{k}.wav", s.T, SR, subtype="FLOAT")
+    info = {"device": dev, "seconds": round(elapsed, 1), "wallSeconds": round(time.monotonic() - started, 1),
+            "audioSeconds": round(len(x) / SR, 1), "decodedStems": m.num_stems,
+            **usage(dev), "mpsObservedMaxGB": max(alloc), "stems": peaks}
     (a.out / "run.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info))
 
@@ -126,6 +96,9 @@ def lag(ref, est, limit=2048):
     from scipy.signal import correlate
 
     n = min(len(ref), len(est))
+    limit = min(limit, n - 1)
+    if limit <= 0:
+        return 0
     w = min(n, 30 * SR)
     e = np.add.reduceat((ref[:n].mean(1)) ** 2, np.arange(0, n, SR))
     s = min(int(np.argmax(np.convolve(e, np.ones(30), "same")) * SR), n - w)
@@ -148,23 +121,6 @@ def rel_db(y, mix):
     return float(10 * np.log10(np.mean(y ** 2) / np.mean(mix ** 2) + 1e-12))
 
 
-def carve(other, targets):
-    """split SW's `other` between the targets and a remainder with soft masks, so nothing outside `other` is
-    touched and the pieces add up to it. targets: name -> (n, 2) on the same time line and scale."""
-    from scipy.signal import istft, stft
-
-    kw = dict(fs=SR, nperseg=4096, noverlap=3072)
-    O = stft(other.T, **kw)[2]
-    T = {k: np.abs(stft(v.T, **kw)[2]) ** 2 for k, v in targets.items()}
-    rest = np.maximum(np.abs(O) - np.sqrt(sum(T.values())), 0) ** 2
-    total = sum(T.values()) + rest + 1e-12
-    n = len(other)
-    fix = lambda Z: istft(Z, **kw)[1][:, :n].T.astype(np.float32)
-    out = {k: fix(O * v / total) for k, v in T.items()}
-    out["other"] = other - sum(out.values())
-    return out
-
-
 def find(d, *names):
     for nm in names:
         for p in sorted(Path(d).glob("*")):
@@ -175,15 +131,18 @@ def find(d, *names):
 
 def cmd_eval(a):
     base = ROOT / "songs" / a.song
-    mix = load(base / "original.flac")
+    mix = load(a.input or base / "original.flac")
     mega_dir = a.mega or base / "diagnostics" / "mega53"
-    sw = {s: load(base / "stems/sw" / f"{s}.wav") for s in SW}
+    sw_dir = a.sw or base / "stems/sw"
+    sw = {s: load(find(sw_dir, s)) for s in SW}
     n = min(len(mix), *(len(v) for v in sw.values()))
     mix, sw = mix[:n], {k: v[:n] for k, v in sw.items()}
     # SW files are peak-normalised per stem (audio-separator): per-stem least-squares gains against the mix
-    G = np.array([[dot(sw[i], sw[j]) for j in SW] for i in SW])
-    g = np.linalg.solve(G, np.array([dot(sw[i], mix) for i in SW]))
-    sw = {k: (v * f).astype(np.float32) for (k, v), f in zip(sw.items(), g)}
+    g = np.ones(len(SW))
+    if not a.sw:
+        gram = np.array([[dot(sw[i], sw[j]) for j in SW] for i in SW])
+        g = np.linalg.lstsq(gram, np.array([dot(sw[i], mix) for i in SW]), rcond=None)[0]
+        sw = {k: (v * f).astype(np.float32) for (k, v), f in zip(sw.items(), g)}
     mega = {}
     for nm, alts in {"vocals": ["vocals", "vocal"], "bass": ["bass"], "drums": ["drums"], "guitar": ["guitar"], "piano": ["piano"],
                      "strings": ["bowed_strings"], "brass": ["brass"], "woodwind": ["woodwind"], "saxophone": ["saxophone"], "wind": ["wind"]}.items():
@@ -191,17 +150,20 @@ def cmd_eval(a):
         if p:
             mega[nm] = load(p)
     # one lag for all stems (all come from one pass), measured on the loud drums against SW's drums
-    k = lag(sw["drums"], mega["drums"])
+    k = 0 if a.native else lag(sw["drums"], mega["drums"])
     mega = {s: shift(v, k, n) for s, v in mega.items()}
     # MVSEP scales its outputs: one gain for all, least squares of the core stems' sum against the mix
     core = [k for k in ["vocals", "bass", "drums", "guitar", "piano", "strings", "brass", "woodwind"] if k in mega]
     total = sum(mega[k] for k in core)
-    gain = dot(total, mix) / dot(total, total)
-    mega = {k: v * gain for k, v in mega.items()}
+    gain = 1.0 if a.native else dot(total, mix) / max(dot(total, total), 1e-12)
+    if not a.native:
+        mega = {k: v * gain for k, v in mega.items()}
     out = {"song": a.song, "mega": str(mega_dir), "gain": round(gain, 3), "lag": k, "swGain": dict(zip(SW, np.round(g, 3).tolist()))}
 
     ref = {k: load(base / "final" / f"{k}.wav")[:n] for k in ["vocals", "bass", "drums", "strings", "brass"] if (base / "final" / f"{k}.wav").exists()}
-    carved = carve(sw["other"], {k: mega[k] for k in ["strings", "brass", "woodwind"] if k in mega})
+    # In the real-song pilot use the specific saxophone prediction. Woodwind may overlap it.
+    families = ["strings", "brass", "saxophone" if a.native else "woodwind"]
+    carved = carve(sw["other"], {k: mega[k] for k in families if k in mega})
     out["regression: SI-SDR vs dedicated"] = {
         k: {"A sw": round(si_sdr(ref[k], sw[k]), 2), "B mega replaces": round(si_sdr(ref[k], mega[k]), 2),
             "C carve (= sw)": round(si_sdr(ref[k], sw[k]), 2)} for k in ["vocals", "bass", "drums"] if k in ref and k in mega}
@@ -214,6 +176,9 @@ def cmd_eval(a):
     out["sum error dB / mix"] = {"A sw": round(rel_db(sum(sw.values()) - mix, mix), 1),
                                  "B mega (core stems)": round(rel_db(sum(mega[k] for k in core) - mix, mix), 1),
                                  "C carve": round(rel_db(sum(sw[k] for k in SW[:5]) + sum(carved.values()) - mix, mix), 1)}
+    out["other reconstruction"] = {"maxAbsError": float(np.max(np.abs(sum(carved.values()) - sw["other"]))),
+                                   "relativeDb": round(rel_db(sum(carved.values()) - sw["other"], sw["other"]), 2),
+                                   "unchangedStems": SW[:5]}
     # how much of each Mega target lies in stems we must not touch (least-squares share of the target's energy)
     out["target energy explained by SW stem (%)"] = {
 t: {k: round(100 * dot(mega[t], sw[k]) ** 2 / (dot(mega[t], mega[t]) * dot(sw[k], sw[k]) + 1e-12), 1)
@@ -222,21 +187,27 @@ t: {k: round(100 * dot(mega[t], sw[k]) ** 2 / (dot(mega[t], mega[t]) * dot(sw[k]
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{a.tag}.json").write_text(json.dumps(out, indent=1))
     for k, v in carved.items():
-        sf.write(d / f"{a.tag}-carved-{k}.flac", np.clip(v, -1, 1), SR, subtype="PCM_16")
+        sf.write(d / f"{a.tag}-carved-{k}.wav", v, SR, subtype="FLOAT")
     print(json.dumps(out, indent=1))
 
 
 def cmd_inject(a):
-    mix, solo = load(a.mix), load(a.solo)
+    mix, mix_sr = sf.read(a.mix, dtype="float32", always_2d=True)
+    solo, solo_sr = sf.read(a.solo, dtype="float32", always_2d=True)
+    if mix_sr != SR or solo_sr != SR or mix.shape[1] != 2 or solo.shape[1] not in (1, 2):
+        raise ValueError("inject needs a stereo mix and mono or stereo solo at 44.1 kHz")
     solo = np.repeat(solo, 2, 1) if solo.shape[1] == 1 else solo
     n = min(len(mix), len(solo))
     mix, solo = mix[:n], solo[:n]
     on = np.abs(solo).max(1) > 10 ** (-50 / 20)
+    if not on.any() or not np.any(mix):
+        raise ValueError("inject needs audible background and solo audio")
     solo = solo * np.sqrt(np.mean(mix ** 2) / np.mean(solo[on] ** 2)) * 10 ** (a.db / 20)
     s = 0.98 / max(0.98, np.abs(mix + solo).max())
     a.out.mkdir(parents=True, exist_ok=True)
     sf.write(a.out / "mix.flac", (mix + solo) * s, SR, subtype="PCM_24")
     sf.write(a.out / "ref-solo.flac", solo * s, SR, subtype="PCM_24")
+    sf.write(a.out / "ref-base.flac", mix * s, SR, subtype="PCM_24")
 
 
 def cmd_score(a):
@@ -261,8 +232,19 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("bench"); sub.add_parser("selfcheck")
-    p = sub.add_parser("run"); p.add_argument("--ckpt", type=Path, required=True); p.add_argument("input", type=Path); p.add_argument("out", type=Path)
-    p = sub.add_parser("eval"); p.add_argument("song"); p.add_argument("--mega", type=Path); p.add_argument("--tag", default="hosted")
+    p = sub.add_parser("run")
+    p.add_argument("--ckpt", type=Path, required=True)
+    p.add_argument("--device", choices=["mps", "cuda", "cpu"])
+    p.add_argument("--all-heads", action="store_true", help="decode all 53 stems for the performance control")
+    p.add_argument("input", type=Path)
+    p.add_argument("out", type=Path)
+    p = sub.add_parser("eval")
+    p.add_argument("song")
+    p.add_argument("--mega", type=Path)
+    p.add_argument("--sw", type=Path, help="unscaled float SW outputs")
+    p.add_argument("--input", type=Path, help="override songs/<song>/original.flac")
+    p.add_argument("--native", action="store_true", help="unscaled local Mega outputs at zero lag")
+    p.add_argument("--tag", default="hosted")
     p = sub.add_parser("inject"); p.add_argument("mix", type=Path); p.add_argument("solo", type=Path); p.add_argument("out", type=Path); p.add_argument("--db", type=float, default=-6)
     p = sub.add_parser("score"); p.add_argument("ref", type=Path); p.add_argument("est", type=Path, nargs="+")
     a = ap.parse_args()

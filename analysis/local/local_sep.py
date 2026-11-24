@@ -181,6 +181,11 @@ def main() -> None:
     r.add_argument("input", type=Path)
     r.add_argument("outdir", type=Path)
     r.add_argument("--models", type=Path, required=True)
+    o = sub.add_parser("orchestral")
+    o.add_argument("input", type=Path)
+    o.add_argument("other", type=Path)
+    o.add_argument("outdir", type=Path)
+    o.add_argument("--ckpt", type=Path, required=True)
     for name in ("download", "selftest"):
         sub.add_parser(name).add_argument("--models", type=Path, required=True)
     sub.add_parser("device")
@@ -188,6 +193,10 @@ def main() -> None:
     try:
         if a.cmd == "run":
             say(done=run(a.job, a.input, a.outdir, a.models))
+        elif a.cmd == "orchestral":
+            from local.orchestral import run as run_orchestral
+
+            say(done=run_orchestral(a.input, a.other, a.outdir, a.ckpt, say))
         elif a.cmd == "download":
             say(done=download(a.models))
         elif a.cmd == "selftest":

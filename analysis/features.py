@@ -79,6 +79,32 @@ def pitch_features(ch, sid, y, sr, cfg):
     ch.add(sid, "pitch_conf", prob, unit="0-1 (pyin voiced prob)")
 
 
+def wind_features(ch, sid, y, sr, hop, cfg, level, resolved):
+    """The horn of a solo wind stem (saxophone).
+    wind_pitch   pYIN f0 in MIDI, frames far from the solo's median (sub-harmonics, leakage) dropped, straight
+                 lines over the gaps, so a step is a short slope and a rest never falls to zero
+    wind_bright  spectral centroid on a log axis (brightHz -> 0..1) while it sounds, fast one-pole envelope
+    manifest: `wind.median`, the pitch its height is measured from (frames that sound clearly)"""
+    y2 = librosa.resample(y, orig_sr=sr, target_sr=sr // 2)
+    f0, _, prob = librosa.pyin(y2, fmin=cfg["fmin"], fmax=cfg["fmax"], sr=sr // 2, frame_length=2048, hop_length=hop // 2)
+    f0 = fit_length(np.nan_to_num(f0), ch.frames)
+    prob = fit_length(np.nan_to_num(prob), ch.frames)
+    ok = (f0 > 0) & (level > 0)
+    midi = librosa.hz_to_midi(np.maximum(f0, 1.0))
+    clear = ok & (level > cfg["clearLevel"]) & (prob > cfg["clearProb"])
+    sure = clear if clear.any() else ok
+    median = float(np.median(midi[sure])) if sure.any() else 60.0
+    ok &= np.abs(midi - median) <= cfg["rangeSemis"]
+    pitch = np.interp(np.arange(ch.frames), np.where(ok)[0], midi[ok]) if ok.any() else np.full(ch.frames, median)
+    ch.add(sid, "wind_pitch", pitch, unit="MIDI (gaps interpolated)", fminHz=cfg["fmin"], fmaxHz=cfg["fmax"])
+    lo, hi = np.log2(cfg["brightHz"])
+    cent = fit_length(librosa.feature.spectral_centroid(y=y, sr=sr, n_fft=2048, hop_length=hop)[0], ch.frames)
+    bright = np.clip((np.log2(np.maximum(cent, 1.0)) - lo) / (hi - lo), 0, 1) * (level > 0)
+    e = cfg["env"]
+    ch.add(sid, "wind_bright", one_pole(bright, hop / sr, e["attack"], e["release"]), unit="0-1", brightHz=cfg["brightHz"])
+    resolved["wind"] = {**cfg, "median": round(median, 2)}
+
+
 def vocal_as_bands(ch, sid, S, freqs, gate_db):
     """Six log-spaced band levels -> AS contour amplitudes a_k."""
     for k, (lo, hi) in enumerate(zip(VOCAL_BANDS_HZ[:-1], VOCAL_BANDS_HZ[1:]), start=1):
@@ -266,7 +292,7 @@ def main(song_id: str) -> None:
     stems_meta = {}
     for stem in conf["stems"]:
         sid = stem["id"]
-        y, sr = load_stem(song_id, stem)
+        y, sr = load_stem(song_id, {"source": stem.get("featureSource", stem["source"])})
         if ch is None:
             ch = Channels(1 + len(y) // hop)
             duration = len(y) / sr
@@ -278,6 +304,9 @@ def main(song_id: str) -> None:
             print(f"[{sid}] pyin")
             pitch_features(ch, sid, y, sr, stem["pitch"])
             resolved["pitch"] = stem["pitch"]
+        if "wind" in stem:
+            print(f"[{sid}] wind")
+            wind_features(ch, sid, y, sr, hop, stem["wind"], level, resolved)
         if stem["role"] == "ribbon":
             vocal_as_bands(ch, sid, S, freqs, gate_db)
         if "chroma" in stem:

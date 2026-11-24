@@ -9,7 +9,7 @@ import { COLOURS, forgetSong } from '../../web/src/colours.js';
 
 // keepNeteaseStems: course-project phase only (2026-11-11, student): NetEase stems kept in their own store
 const PLAYER_MAX = 5_000_000; // (a long NetEase playlist as the queue: a few hundred bytes a song)
-const DEFAULTS = { deep: { tier: 'lite', keepStems: true, keepNeteaseStems: true, consented: false }, secrets: {} };
+const DEFAULTS = { deep: { tier: 'lite', keepStems: true, keepNeteaseStems: true, consented: false, orchestral: false }, secrets: {} };
 
 // only known items with a #rrggbb colour (web/src/colours.js), per layer
 function cleanColours(store) {
@@ -53,11 +53,12 @@ export class Settings {
     return { ...d.deep, hasKey: !!d.secrets.mvsep, encryption: this.safe.isEncryptionAvailable() };
   }
 
-  async setDeep({ tier, keepStems, keepNeteaseStems, consented }) {
+  async setDeep({ tier, keepStems, keepNeteaseStems, consented, orchestral }) {
     const d = await this.load();
     if (tier === 'lite' || tier === 'hq') d.deep.tier = tier;
     if (typeof keepStems === 'boolean') d.deep.keepStems = keepStems;
     if (typeof keepNeteaseStems === 'boolean') d.deep.keepNeteaseStems = keepNeteaseStems;
+    if (typeof orchestral === 'boolean') d.deep.orchestral = orchestral;
     if (consented === true) d.deep.consented = true;
     await this.save();
     return this.public();

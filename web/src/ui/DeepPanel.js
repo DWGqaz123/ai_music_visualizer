@@ -17,6 +17,7 @@ const STAGES = {
   prepare: 'Preparing the audio',
   mvsep: 'Separating',
   detect: 'Finding the instruments',
+  orchestral: 'Separating orchestral stems on this computer',
   features: 'Computing the features',
 };
 // one MVSEP job (several can run at once with a premium account; SW and DrumSep in parts)
@@ -48,7 +49,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const mb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 
 // a job's name as the panel shows it
-const jobName = (n) => ({ sw: 'SW', drumsep: 'DrumSep', transkun: 'Transkun', gender: t('male / female split') })[n] ?? n;
+const jobName = (n) => ({ sw: 'SW', drumsep: 'DrumSep', transkun: 'Transkun', orchestral: 'Mega 53-stem', gender: t('male / female split') })[n] ?? n;
 
 // where an analysis would run its jobs (DeepPipeline.preview()): "On this computer: SW, DrumSep, Transkun ·
 // MVSEP: none · no MVSEP credits"; without local models, the MVSEP part only
@@ -85,6 +86,8 @@ export function routingHtml(r) {
     .map(([k, m]) => `<tr class="${r.hidden?.[k] ? 'hidden' : m.verdict}"><td>${esc(k)}</td><td>${m.levelDb} dB</td><td>${Math.round(m.activeFrac * 100)}%</td><td>${esc(m.reason)}</td></tr>`)
     .join('');
   const skipped = r.skipped?.length ? `<div class="deep-note">${t('Not run')}: ${esc(r.skipped.join(', '))}</div>` : '';
+  const extra = r.orchestral && Object.entries(r.orchestral.measured ?? {}).map(([k, m]) =>
+    `<div class="deep-note">${t({ saxophone: 'Saxophone', brass: 'Brass', strings: 'Strings' }[k] ?? k)} · ${m.levelDb} dB · ${r.orchestral.families.includes(k) ? t('Kept as a separate stem') : t('Kept in Other')}</div>`).join('');
   // two singers: why the gender split ran, and what it found
   const d = r.duet;
   const duet = d
@@ -92,7 +95,7 @@ export function routingHtml(r) {
     : '';
   return `<div class="tune-section">${t('Instruments')}</div>
     <details class="deep-routing"><summary>${esc(r.summary ?? '')}</summary>
-      <table><tr><th>${t('SW stem')}</th><th>${t('level')}</th><th>${t('heard')}</th><th></th></tr>${rows}</table>${skipped}${duet}
+      <table><tr><th>${t('SW stem')}</th><th>${t('level')}</th><th>${t('heard')}</th><th></th></tr>${rows}</table>${skipped}${duet}${extra ?? ''}
       ${r.jobsRun ? `<div class="deep-note">${esc(planText({ installed: !!r.jobsLocal?.length, local: r.jobsLocal ?? [], mvsep: r.jobsRun, credits: r.creditsEstimate }))}</div>` : ''}
     </details>`;
 }
@@ -130,6 +133,31 @@ export function localHtml(L, msg) {
     <button class="deep-btn" data-act="localInstall">${t('Install local models')}</button>`;
 }
 
+function orchestralHtml(local, enabled, msg) {
+  const o = local.orchestral;
+  if (!o) return '';
+  const heading = `<div class="tune-section">${t('Orchestral stems')} · Mega 53-stem v1</div>`;
+  if (o.installing) {
+    const stages = { copy: 'Copying local weights', download: 'Downloading Mega 53-stem', verify: 'Verifying the weights' };
+    return `${heading}<div class="deep-note">${t(stages[o.installing] ?? 'Installing')}…</div>
+      <button class="deep-btn" data-act="orchestralCancel">${t('Cancel')}</button>`;
+  }
+  const dependency = !local.installed ? `<div class="deep-note">${t('Install the local models first')}</div>` : '';
+  if (o.installed) {
+    return `${heading}<div class="deep-note ok">${t('Installed')} · ${mb(o.bytes)}</div>
+      ${dependency}<label class="deep-row"><input type="checkbox" class="deep-orchestral" ${enabled ? 'checked' : ''} ${local.installed ? '' : 'disabled'}>
+      ${t('Use experimental saxophone, brass and strings')}</label>
+      <button class="deep-btn" data-act="orchestralUninstall">${t('Uninstall')}</button>`;
+  }
+  return `${heading}<div class="deep-note">${t('Download about {size}.', { size: mb(o.bytes) })}
+    <a href="${esc(o.release)}" target="_blank" rel="noreferrer">ZFTurbo GitHub</a> · ${t('Weight licence unconfirmed')}</div>
+    <div class="deep-note">${t('On an M5 Pro, Mega alone took about 2 min 18 s and 8.2 GB for a 4-minute song.')}</div>
+    ${o.memoryGB < 32 ? `<div class="deep-note warn">${t('Less than 32 GB of system memory. Separation may run out of memory.')}</div>` : ''}
+    ${local.device === 'cpu' ? `<div class="deep-note warn">${t('Local separation will be slow on this computer')}</div>` : ''}
+    ${dependency}${msg?.stage === 'error' ? `<div class="deep-note warn">${t('Install failed')}: ${esc(tMessage(msg.message))}</div>` : ''}
+    <button class="deep-btn" data-act="orchestralInstall" ${local.installed ? '' : 'disabled'}>${t('Install Mega 53-stem')}</button>`;
+}
+
 export class DeepPanel {
   // song(): { key, source, id, title, analysis } of the current song
   // onLocal(): the local models were installed or removed (what "Analyse now" can do changed)
@@ -150,8 +178,10 @@ export class DeepPanel {
       if (!this.box.hidden) this.render();
     });
     desktop.deep.onLocalProgress((m) => {
-      this.localMsg = m;
-      if (m.stage === 'done') this.toast(t('Local models installed'));
+      const orchestral = m.kind === 'orchestral';
+      if (orchestral) this.orchestralMsg = m;
+      else this.localMsg = m;
+      if (m.stage === 'done') this.toast(t(orchestral ? 'Mega 53-stem installed' : 'Local models installed'));
       onLocal();
       if (!this.box.hidden) this.render();
     });
@@ -189,6 +219,8 @@ export class DeepPanel {
     const cur = this.song();
     const p = this.progress;
     const running = p && (p.state === 'running' || p.state === 'queued');
+    const canRedo = s.orchestral && L.installed && L.orchestral?.installed && !plan.needsKey && !running;
+    const warning = p?.orchestralWarning ? `<div class="deep-note warn">${esc(t('Mega 53-stem failed. Standard analysis is available.'))} ${esc(p.orchestralWarning)}</div>` : '';
     let songPart;
     if (!cur || cur.source === 'curated') songPart = `<div class="deep-note">${t('Curated songs are already fully analysed.')}</div>`;
     else if (cur.analysis === 'deep') {
@@ -198,9 +230,11 @@ export class DeepPanel {
       songPart = `<div class="deep-note ok">${t('Deep analysis in use')}${costText(p) ? ` · ${costText(p)}` : ''}.</div>
         ${running ? `<div class="deep-note">${esc(stageText(p))}</div><button class="deep-btn" data-act="cancel">${t('Cancel')}</button>` : ''}
         ${canSplit ? `<button class="deep-btn" data-act="splitSingers" ${s.hasKey ? '' : 'disabled'} title="${s.hasKey ? t('A duet of a man and a woman: one vocal ring each (MVSEP male / female split, about 1 credit per minute)') : t('Splitting two singers runs on MVSEP: add your MVSEP key below')}">${t('Split two singers')}</button>` : ''}
-        ${p?.state === 'error' ? `<div class="deep-note">${esc(stageText(p))}</div>` : ''}`;
+        ${p?.state === 'error' ? `<div class="deep-note">${esc(stageText(p))}</div>` : ''}
+        ${warning}${canRedo ? `<button class="deep-btn" data-act="analyse">${t(p?.orchestralWarning ? 'Retry' : 'Analyse again with Mega 53-stem')}</button>` : ''}`;
     }
-    else if (p?.state === 'done') songPart = `<div class="deep-note ok">${t('Deep analysis ready')}${costText(p) ? ` · ${costText(p)}` : ''}: ${t('“Switch now” in the note brings it in.')}</div>`;
+    else if (p?.state === 'done') songPart = `<div class="deep-note ok">${t('Deep analysis ready')}${costText(p) ? ` · ${costText(p)}` : ''}: ${t('“Switch now” in the note brings it in.')}</div>
+      ${warning}${p.orchestralWarning && canRedo ? `<button class="deep-btn" data-act="analyse">${t('Retry')}</button>` : ''}`;
     else {
       // a local job that failed: again here, or that job on MVSEP (the user's choice: it costs credits)
       const localFail = p?.state === 'error' && p.kind === 'local' && p.failedJob;
@@ -230,6 +264,7 @@ export class DeepPanel {
       ${cache.stores?.netease ? `<label class="deep-row"><input type="checkbox" class="deep-ne-stems" ${s.keepNeteaseStems ? 'checked' : ''}> ${t('Keep stems of NetEase songs (course project; kept in their own folder)')}</label>` : ''}
       <div class="tune-section">${t('Local models')}</div>
       ${localHtml(L, this.localMsg)}
+      ${orchestralHtml(L, s.orchestral, this.orchestralMsg)}
       <div class="tune-section">${t('Cache')}</div>
       <div class="deep-row"><span class="deep-note">${mb(cache.bytes)} · ${t('{n} songs', { n: cache.songs })}</span><button class="deep-btn" data-act="clearCache" ${cache.bytes ? '' : 'disabled'}>${t('Clear cache')}</button></div>
       ${cache.stores?.netease ? `<div class="deep-row"><span class="deep-note">${t('NetEase stems')}: ${mb(cache.stores.netease.bytes)} · ${t('{n} songs', { n: cache.stores.netease.songs })}</span><button class="deep-btn" data-act="clearStore" ${cache.stores.netease.bytes ? '' : 'disabled'}>${t('Delete')}</button></div>` : ''}
@@ -242,6 +277,15 @@ export class DeepPanel {
     this.box.querySelectorAll('[name="tier"]').forEach((r) => r.addEventListener('change', () => this.desktop.deep.setSettings({ tier: r.value })));
     this.box.querySelector('.deep-stems').addEventListener('change', (e) => this.desktop.deep.setSettings({ keepStems: e.target.checked }));
     this.box.querySelector('.deep-ne-stems')?.addEventListener('change', (e) => this.desktop.deep.setSettings({ keepNeteaseStems: e.target.checked }));
+    this.box.querySelector('.deep-orchestral')?.addEventListener('change', async (e) => {
+      try {
+        await this.desktop.deep.setSettings({ orchestral: e.target.checked });
+        this.onLocal();
+      } catch (err) {
+        this.toast(tMessage(err.message));
+      }
+      this.render();
+    });
     this.box.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => this.act(b.dataset.act, s)));
   }
 
@@ -276,6 +320,12 @@ export class DeepPanel {
         this.localMsg = null;
         await this.desktop.deep.localInstall();
       } else if (what === 'localCancel') await this.desktop.deep.localCancel();
+      else if (what === 'orchestralInstall') await this.desktop.deep.orchestralInstall();
+      else if (what === 'orchestralCancel') await this.desktop.deep.orchestralCancel();
+      else if (what === 'orchestralUninstall') {
+        await this.desktop.deep.orchestralUninstall();
+        this.onLocal();
+      }
       else if (what === 'localUninstall') {
         if (!window.confirm(t('Remove the local models from this computer? Analyses then run on MVSEP again.'))) return;
         await this.desktop.deep.localUninstall();

@@ -132,9 +132,23 @@ export class SongPlayer {
   }
 
   // The current mix keeps playing. Load the new stems only when the listener uses the mixer.
-  enableStems(files) {
-    if (this.disposed || this.stemIds.length || !Object.keys(files.stems).length) return;
-    this.setStemFiles(files);
+  enableStems(files, { replace = false } = {}) {
+    if (this.disposed || (!replace && (this.stemIds.length || !Object.keys(files?.stems ?? {}).length))) return;
+    if (replace) {
+      const old = [...this.tracks].filter(([name]) => name !== 'mix')
+        .map(([name, track]) => ({ name, gain: track.gain, source: track.src }));
+      this.abort.abort();
+      this.abort = new AbortController();
+      this.loading.clear();
+      this.wanted = { mix: 1 };
+      this.apply();
+      for (const { name, gain, source } of old) {
+        this.tracks.delete(name);
+        if (source) source.onended = () => gain.disconnect();
+        else gain.disconnect();
+      }
+    }
+    this.setStemFiles(files ?? { stems: {} });
     this.emit('stem-list');
   }
 
@@ -155,10 +169,11 @@ export class SongPlayer {
   loadStem(id) {
     if (this.tracks.has(id)) return Promise.resolve();
     if (!this.loading.has(id)) {
-      const p = decode(this.ctx, this.stemUrls[id], this.abort.signal, this.bytes).then((b) => {
-        if (!this.disposed && !this.tracks.has(id)) this.addTrack(id, b);
+      const { signal } = this.abort;
+      const p = decode(this.ctx, this.stemUrls[id], signal, this.bytes).then((b) => {
+        if (!signal.aborted && !this.tracks.has(id)) this.addTrack(id, b);
       });
-      p.catch(() => this.loading.delete(id)); // a failed load is tried again next time (not kept failing)
+      p.catch(() => { if (this.loading.get(id) === p) this.loading.delete(id); });
       this.loading.set(id, p);
     }
     return this.loading.get(id);
@@ -172,6 +187,7 @@ export class SongPlayer {
   // change several stems at once: { id: { mute?, solo? } } (one load, one crossfade). A stem that cannot be
   // loaded: the change is taken back (what is heard stays as it was) and the error is thrown.
   async setStems(changes) {
+    const { signal } = this.abort;
     const before = {};
     for (const [id, change] of Object.entries(changes)) {
       if (!this.state[id]) continue;
@@ -182,10 +198,11 @@ export class SongPlayer {
     try {
       await Promise.all(Object.entries(wanted).filter(([, g]) => g > 0).map(([name]) => (name === 'mix' ? null : this.loadStem(name))));
     } catch (err) {
+      if (signal.aborted) return;
       for (const [id, s] of Object.entries(before)) Object.assign(this.state[id], s);
       throw err;
     }
-    if (this.disposed) return;
+    if (signal.aborted) return;
     this.wanted = this.wantedGains(); // the state may have changed again while loading
     this.apply();
     this.emit('stems');
