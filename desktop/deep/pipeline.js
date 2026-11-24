@@ -644,7 +644,7 @@ export class DeepPipeline {
 
   // one of a song's cached files, for the page (only these names)
   async file(source, id, rel) {
-    if (!/^(features\/(manifest\.json|features\.f32|events\.json|piano_notes\.json|deep\.json)|web\/(audio\.json|[a-z]+\.m4a))$/.test(rel)) throw new Error(`not a deep-layer file: ${rel}`);
+    if (!/^(features\/(manifest\.json|features\.f32|events\.json|piano_notes\.json|deep\.json)|web\/(audio\.json|(?:[a-z]+|vocals2)\.m4a))$/.test(rel)) throw new Error(`not a deep-layer file: ${rel}`);
     if (rel.startsWith('web/')) return readFile(path.join(this.webDir(source, id), rel.slice(4)));
     return readFile(path.join(this.dir(source, id), rel));
   }

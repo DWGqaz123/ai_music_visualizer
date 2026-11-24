@@ -120,9 +120,11 @@ const fakePy = async (args) => {
   }
   if (cmd === 'duet-apply') {
     const cache = args[args.indexOf('--cache') + 1];
+    const web = args[args.indexOf('--web') + 1];
     const f = path.join(cache, 'features', 'deep.json');
     const d = JSON.parse(await readFile(f, 'utf8'));
     await writeFile(f, JSON.stringify({ ...d, routing: { ...d.routing, duet: { duet: true }, roles: { ...d.routing.roles, vocals2: { instrument: 'male vocals' } } } }));
+    await writeFile(path.join(web, 'vocals2.m4a'), 'second vocal');
     return { done: true, duet: true, reason: 'both heard', summary: 'female vocals · male vocals' };
   }
   if (cmd === 'prepare') {
@@ -527,6 +529,7 @@ test('"Split two singers" later: only the gender split, from the kept stems, app
   const summary = JSON.parse(await readFile(path.join(dir, 'features', 'local-later', 'features', 'deep.json'), 'utf8'));
   assert.equal(summary.routing.roles.vocals2.instrument, 'male vocals');
   assert.equal(summary.gender.duet, true);
+  assert.equal((await p.file('local', 'later', 'web/vocals2.m4a')).toString(), 'second vocal');
   assert.ok(!existsSync(path.join(dir, 'work', 'local-later')), 'work folder gone');
   // again: split already
   p.enqueue({ source: 'local', id: 'later', kind: 'gender' });
