@@ -1,15 +1,22 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
-// public/songs and public/config are symlinks to ../songs and ../config
-export default defineConfig({
+const garden = resolve(import.meta.dirname, 'garden.html');
+
+// The browser and local development can load the curated songs under public/.
+export default defineConfig(({ mode }) => ({
+  publicDir: mode === 'desktop' ? false : 'public',
   server: { port: 5322 },
-  build: {
+  build: mode === 'desktop' ? {
+    outDir: resolve(import.meta.dirname, '../desktop/out/renderer'),
+    emptyOutDir: true,
+    rollupOptions: { input: garden },
+  } : {
     rollupOptions: {
       input: {
         index: resolve(import.meta.dirname, 'index.html'),
-        garden: resolve(import.meta.dirname, 'garden.html'),
+        garden,
       },
     },
   },
-});
+}));

@@ -4,6 +4,7 @@
 // onsets or beats (beams fall before the hit, which needs the future), so the garden shows the mountain,
 // the summit ball and the vocal ring moving, and no beams yet. sample() ignores t: it is the present.
 
+import { BASS_SPECTRUM } from '../data/bassSpectrum.js';
 import { onePoleStep } from './step.js';
 
 const FFT_SIZE = 8192; // 5.4 Hz bins at 44.1 kHz
@@ -24,7 +25,12 @@ export class LiveSampler {
     // bins per bass band (MIDI 24 + 2b, 2 semitones) and per octave band (150 Hz .. 9.6 kHz)
     const bin = (f) => Math.round(f / this.df);
     const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
-    this.specBins = Array.from({ length: 24 }, (_, b) => [bin(hz(24 + 2 * b - 0.5)), Math.max(bin(hz(24 + 2 * b - 0.5)), bin(hz(24 + 2 * b + 1.5)) - 1)]);
+    const { bands, midiLo, bandSemis } = BASS_SPECTRUM;
+    this.specBins = Array.from({ length: bands }, (_, b) => {
+      const midi = midiLo + bandSemis * b - 0.5;
+      const lo = bin(hz(midi));
+      return [lo, Math.max(lo, bin(hz(midi + bandSemis)) - 1)];
+    });
     const oct = [150, 300, 600, 1200, 2400, 4800, 9600];
     this.octBins = oct.slice(0, -1).map((f, i) => [bin(f), bin(oct[i + 1])]);
     this.bassBins = [bin(30), bin(250)];

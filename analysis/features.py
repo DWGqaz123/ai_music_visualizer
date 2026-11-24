@@ -16,6 +16,7 @@ import numpy as np
 
 from common import (EPS, auto_db_range, db_map, fit_length, load_config, load_stem,
                     one_pole, power_to_db, song_dir, to_db, zero_phase_one_pole)
+from format_version import ANALYSIS_SCHEMA_VERSION
 
 FIFTHS = np.array([(7 * p) % 12 for p in range(12)])  # pitch class -> position on circle of fifths
 VOCAL_BANDS_HZ = [150, 300, 600, 1200, 2400, 4800, 9600]  # 6 log-spaced bands for the AS contour
@@ -296,6 +297,7 @@ def main(song_id: str) -> None:
     duet = duet_reference(ch) if "vocals2" in stems_meta else None
     np.stack(ch.data).astype("<f4").tofile(out / "features.f32")
     manifest = {
+        "schemaVersion": ANALYSIS_SCHEMA_VERSION,
         "song": song_id,
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sampleRate": sr,

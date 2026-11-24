@@ -2,8 +2,7 @@
 // their phone, or their password) in a separate window showing music.163.com; that window has its own
 // persistent storage partition, a sandbox, and may only go to NetEase pages. Once the page has set the
 // session cookie (MUSIC_U), all its NetEase cookies are read and handed to the NetEase source, which checks
-// and stores them encrypted. A cookie set from a real web login is what NetEase's risk control accepts; a
-// session made through the API's QR login was refused ("-460 检测到您的网络环境存在风险") on some networks.
+// and stores them encrypted. NetEase controls whether the session can make playback requests.
 // Tests point the window at a mock page (SOUNDSCAPE_NETEASE_LOGIN_URL).
 
 import { BrowserWindow, session } from 'electron';
@@ -56,36 +55,51 @@ export async function webLogin(parent) {
       webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     let done = false;
-    const finish = (c) => {
+    const complete = (error, cookie) => {
+      if (done) return;
       done = true;
       clearInterval(timer);
-      console.log('[netease] web login: session found'); // (never the cookie itself)
-      resolve(c);
+      if (error) reject(error);
+      else {
+        console.log('[netease] web login: session found'); // (never the cookie itself)
+        resolve(cookie);
+      }
+      if (!win.isDestroyed()) win.close();
     };
     const timer = setInterval(async () => {
       const c = await cookies().catch(() => '');
-      if (!loggedIn(c) || done) return;
-      finish(c);
-      win.close();
+      if (loggedIn(c)) complete(null, c);
     }, POLL_MS);
     // closed by the user: logged in all the same if the page got that far
     win.on('closed', async () => {
       clearInterval(timer);
       if (done) return;
       const c = await cookies().catch(() => '');
-      if (loggedIn(c)) finish(c);
+      if (loggedIn(c)) complete(null, c);
       else {
         console.log(`[netease] web login: window closed without a session (${describe(c)})`);
-        reject(new Error('The NetEase login window was closed before logging in'));
+        complete(new Error('The NetEase login window was closed before logging in'));
       }
     });
+    // Electron can display an HTTP error document as a completed navigation.
+    win.webContents.on('did-navigate', (_event, _url, status) => {
+      if (status > 0) console.info(`[netease] web login: page HTTP ${status}`);
+      if (status >= 400) complete(new Error(`The NetEase login page returned HTTP ${status}.`));
+    });
+    const load = (url) => {
+      win.loadURL(url).catch((err) => {
+        if (done || win.isDestroyed() || err.code === 'ERR_ABORTED') return;
+        const code = /^ERR_[A-Z0-9_]+$/.test(err.code) ? ` (${err.code})` : '';
+        complete(new Error(`Could not load the NetEase login page${code}.`));
+      });
+    };
     // only NetEase pages, in this window
     win.webContents.on('will-navigate', (e, url) => !allowed(url) && e.preventDefault());
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (allowed(url)) win.loadURL(url);
+      if (allowed(url)) load(url);
       return { action: 'deny' };
     });
-    win.loadURL(URL_);
+    load(URL_);
   });
 }
 

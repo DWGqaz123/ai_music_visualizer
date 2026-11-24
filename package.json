@@ -1,0 +1,8 @@
+{
+  "name": "soundscape",
+  "private": true,
+  "scripts": {
+    "check": "npm --prefix web test && npm --prefix desktop test && uv --directory analysis run --locked python -m unittest discover && npm --prefix web run build && npm --prefix desktop run build",
+    "test:e2e": "node web/test/run-e2e.mjs"
+  }
+}

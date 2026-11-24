@@ -6,11 +6,13 @@
 //   drums  -> beams of light falling from the sky round the record, landing on a plane just below it
 //             with a ripple; thickness / colour / texture per drum piece, runs of hits in a row
 
+import { BASS_SPECTRUM } from '../data/bassSpectrum.js';
 import { eventEnvelope } from '../data/EventTrack.js';
 import { perceive } from './perceive.js';
 
 const RECORD_THICKNESS = 0.05;
 export const RECORD_BOTTOM = -RECORD_THICKNESS; // y_r: the record's underside (its top is y = 0)
+export const BEAM_PIECES = ['kick', 'snare', 'toms', 'hh', 'ride', 'crash'];
 
 export const GARDEN = {
   mountain: {
@@ -129,7 +131,7 @@ function hash01(a, b) {
 
 // static column layout: hex-ish square grid clipped to the footprint circle.
 // Each column: x, z, r (0..1 of the radius), band (continuous, 0 = centre), static height
-export function mountainColumns(m = GARDEN.mountain, bands = 24) {
+export function mountainColumns(m = GARDEN.mountain, bands = BASS_SPECTRUM.bands) {
   const cols = [];
   const n = Math.ceil(m.radius / m.pitch);
   for (let i = -n; i <= n; i++) {

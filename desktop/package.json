@@ -6,6 +6,8 @@
   "type": "module",
   "main": "main.js",
   "scripts": {
+    "build": "npm --prefix ../web run build -- --mode desktop",
+    "package:mac": "node scripts/package-mac.mjs",
     "dev": "node scripts/run.mjs --dev",
     "start": "node scripts/run.mjs",
     "test": "node --test test/*.test.js"
@@ -15,6 +17,7 @@
     "NeteaseCloudMusicApi": "4.32.0"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.0",
     "electron": "45.2.3",
     "playwright-core": "^1.64.1"
   }

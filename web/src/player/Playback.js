@@ -7,7 +7,7 @@
 //   volume                             the shared output after every song (SongPlayer.js setVolume)
 //   remembered                         queue, current song, position, volume, mode (persist.js), saved when
 //                                      they change and every few seconds while playing
-// The garden does the song changes: change(key, { play, done(ok) }) returns false while one is running.
+// The garden does the song changes: change(key, { play, done(ok, error) }) returns false while one is running.
 
 import { setVolume } from '../audio/SongPlayer.js';
 import { t } from '../i18n.js';
@@ -122,11 +122,16 @@ export class Playback {
       cur.player.seek(0).then(() => (play ? cur.player.play() : null));
       return;
     }
+    const previousQueue = this.queue;
     const taken = this.garden.change(key, {
       play,
-      done: (ok) => {
+      done: (ok, error) => {
         if (ok) {
           this.set(Q.ok(this.queue));
+          return;
+        }
+        if (error?.kind === 'risk' || error?.kind === 'login' || error?.kind === 'network') {
+          if (this.queue === state) this.set(previousQueue);
           return;
         }
         const f = Q.failed(this.queue);
@@ -166,18 +171,21 @@ export class Playback {
 
   save() {
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => {
-      const cur = this.garden.song();
-      if (!cur) return;
-      const data = toSaved({ queue: this.queue, current: cur.id, position: cur.player.position(), volume: this.volume, muted: this.muted });
-      if (this.desktop) this.desktop.player.save(data).catch((err) => console.warn('player state:', err.message));
-      else {
-        try {
-          localStorage.setItem(STORE, JSON.stringify(data));
-        } catch {
-          // storage blocked: not remembered
-        }
+    this.saveTimer = setTimeout(() => this.saveNow(), 300);
+  }
+
+  async saveNow() {
+    clearTimeout(this.saveTimer);
+    const cur = this.garden.song();
+    if (!cur) return;
+    const data = toSaved({ queue: this.queue, current: cur.id, position: cur.player.position(), volume: this.volume, muted: this.muted });
+    if (this.desktop) await this.desktop.player.save(data).catch((err) => console.warn('player state:', err.message));
+    else {
+      try {
+        localStorage.setItem(STORE, JSON.stringify(data));
+      } catch {
+        // storage blocked: not remembered
       }
-    }, 300);
+    }
   }
 }

@@ -48,14 +48,25 @@ async function decode(ctx, url, signal, bytes = httpBytes) {
   return ctx.decodeAudioData(await bytes(url, signal));
 }
 
+export function parseAudioManifest(base, data) {
+  const { mix, stems } = JSON.parse(new TextDecoder().decode(data)).compressed;
+  return {
+    mix: `${base}/${mix}`,
+    stems: Object.fromEntries(Object.entries(stems).map(([id, file]) => [id, `${base}/${file}`])),
+  };
+}
+
 export class SongPlayer {
   // base: songs/<id>/web/ (with audio.json from analysis/export.py)
   // bytes(path, signal) -> ArrayBuffer reads the files (default: fetch)
   static async load(ctx, base, { excerptStart = 0, signal, bytes = httpBytes } = {}) {
-    const c = JSON.parse(new TextDecoder().decode(await bytes(`${base}/audio.json`, signal))).compressed;
-    const mix = await decode(ctx, `${base}/${c.mix}`, signal, bytes);
-    const stems = Object.fromEntries(Object.entries(c.stems).map(([id, f]) => [id, `${base}/${f}`]));
-    return new SongPlayer(ctx, { mix, stems, excerptStart, bytes });
+    const files = parseAudioManifest(base, await bytes(`${base}/audio.json`, signal));
+    return SongPlayer.fromFiles(ctx, { ...files, bytes }, { excerptStart, signal });
+  }
+
+  static async fromFiles(ctx, files, { excerptStart = 0, signal } = {}) {
+    const mix = await decode(ctx, files.mix, signal, files.bytes);
+    return new SongPlayer(ctx, { ...files, mix, excerptStart });
   }
 
   // a whole song from its encoded bytes (an imported file): the mix only, no stems
@@ -69,15 +80,12 @@ export class SongPlayer {
     return new SongPlayer(ctx, { mix, stems: {} });
   }
 
-  constructor(ctx, { mix, stems, excerptStart = 0, bytes = httpBytes }) {
+  constructor(ctx, { mix, stems, excerptStart = 0, bytes = httpBytes, labels }) {
     this.ctx = ctx;
-    this.bytes = bytes;
     this.excerptStart = excerptStart;
     this.master = ctx.createGain();
     this.master.connect(outputOf(ctx));
-    this.stemIds = Object.keys(stems);
-    this.stemUrls = stems;
-    this.state = Object.fromEntries(this.stemIds.map((id) => [id, { mute: false, solo: false }]));
+    this.setStemFiles({ stems, bytes, labels });
     this.tracks = new Map(); // name -> { buffer, gain, src, on }
     this.addTrack('mix', mix);
     this.duration = mix.duration;
@@ -115,6 +123,21 @@ export class SongPlayer {
 
   // ---- stems ----
 
+  setStemFiles({ stems, bytes, labels }) {
+    this.stemIds = Object.keys(stems);
+    this.stemUrls = stems;
+    this.bytes = bytes;
+    this.stemLabels = labels;
+    this.state = Object.fromEntries(this.stemIds.map((id) => [id, { mute: false, solo: false }]));
+  }
+
+  // The current mix keeps playing. Load the new stems only when the listener uses the mixer.
+  enableStems(files) {
+    if (this.disposed || this.stemIds.length || !Object.keys(files.stems).length) return;
+    this.setStemFiles(files);
+    this.emit('stem-list');
+  }
+
   // which tracks should be heard: the mix while nothing is changed, else the chosen stems
   wantedGains() {
     const ids = this.stemIds;
@@ -133,7 +156,7 @@ export class SongPlayer {
     if (this.tracks.has(id)) return Promise.resolve();
     if (!this.loading.has(id)) {
       const p = decode(this.ctx, this.stemUrls[id], this.abort.signal, this.bytes).then((b) => {
-        if (!this.tracks.has(id)) this.addTrack(id, b);
+        if (!this.disposed && !this.tracks.has(id)) this.addTrack(id, b);
       });
       p.catch(() => this.loading.delete(id)); // a failed load is tried again next time (not kept failing)
       this.loading.set(id, p);
@@ -227,7 +250,10 @@ export class SongPlayer {
 
   async play() {
     if (this.playing || this.disposed) return;
-    if (this.ctx.state !== 'running') await this.ctx.resume();
+    if (this.ctx.state !== 'running') {
+      await this.ctx.resume();
+      if (this.playing || this.disposed) return;
+    }
     if (this.offset >= this.duration - 0.01) this.offset = 0;
     const when = this.ctx.currentTime + START_LEAD;
     for (const [name, tr] of this.tracks) {

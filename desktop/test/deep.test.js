@@ -11,6 +11,7 @@ import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { MvsepClient } from '../deep/mvsep.js';
 import { DeepPipeline } from '../deep/pipeline.js';
 import { Settings } from '../deep/settings.js';
+import { ANALYSIS_SCHEMA_VERSION } from '../../web/src/data/analysisFormat.js';
 
 const analysisDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'analysis');
 
@@ -83,6 +84,20 @@ const splits = []; // the files split into parts
 let plan = null; // what fake detect finds: the further jobs to run
 let nParts = 1; // parts per split job
 let joinExt = 'flac'; // what the fake join writes (an older run: wav)
+async function writeAnalysis(features, version = ANALYSIS_SCHEMA_VERSION) {
+  const stamp = version ? { schemaVersion: version } : {};
+  await mkdir(features, { recursive: true });
+  await writeFile(path.join(features, 'manifest.json'), JSON.stringify({
+    ...stamp, sampleRate: 44100, hop: 512, frames: 1, channels: [{ stem: 'vocals', name: 'level', index: 0 }],
+  }));
+  await writeFile(path.join(features, 'deep.json'), JSON.stringify({
+    ...stamp, missing: [], routing: { roles: { vocals: { instrument: 'vocals' } } },
+  }));
+  await writeFile(path.join(features, 'events.json'), JSON.stringify({ onsets: {}, beats: { beats: [], downbeats: [] } }));
+  await writeFile(path.join(features, 'piano_notes.json'), '{"notes":[]}');
+  await writeFile(path.join(features, 'features.f32'), Buffer.alloc(4));
+}
+
 const fakePy = async (args) => {
   pyCalls.push(args[0]);
   pyArgs.push(args);
@@ -132,10 +147,7 @@ const fakePy = async (args) => {
     await writeFile(path.join(song, 'original.flac'), 'pcm');
     return { done: true };
   }
-  await mkdir(path.join(song, 'features'), { recursive: true });
-  for (const f of ['manifest.json', 'events.json', 'piano_notes.json']) await writeFile(path.join(song, 'features', f), '{}');
-  await writeFile(path.join(song, 'features', 'deep.json'), JSON.stringify({ missing: [], routing: { roles: { vocals: { instrument: 'vocals' } } } }));
-  await writeFile(path.join(song, 'features', 'features.f32'), 'f32');
+  await writeAnalysis(path.join(song, 'features'));
   if (args.includes('--export')) {
     await mkdir(path.join(song, 'web'), { recursive: true });
     await writeFile(path.join(song, 'web', 'mix.m4a'), 'aac');
@@ -228,9 +240,9 @@ test('lite tier end to end: jobs in order on the right inputs, stems kept for a 
   assert.deepEqual((await readdir(path.join(cached, 'features'))).sort(), ['deep.json', 'events.json', 'features.f32', 'manifest.json', 'piano_notes.json']);
   assert.ok(existsSync(path.join(cached, 'web', 'mix.m4a')));
   assert.ok(!existsSync(path.join(dir, 'work', 'local-abc')), 'no audio left in the work folder');
-  assert.ok(await p.ready('local', 'abc'));
-  assert.equal((await p.file('local', 'abc', 'features/features.f32')).toString(), 'f32');
-  await assert.rejects(p.file('local', 'abc', '../settings.json'), /not a deep-layer file/);
+  assert.ok(await p.cache.ready('local', 'abc'));
+  assert.deepEqual(await p.cache.file('local', 'abc', 'features/features.f32'), Buffer.alloc(4));
+  await assert.rejects(p.cache.file('local', 'abc', '../settings.json'), /not a deep-layer file/);
 });
 
 test('a NetEase song: its audio fetched into the work folder, its stems kept in their own store', async () => {
@@ -252,9 +264,9 @@ test('a NetEase song: its audio fetched into the work folder, its stems kept in 
   // the features in the cache, the stems apart
   assert.deepEqual(await readdir(path.join(dir, 'features', 'netease-42')), ['features']);
   assert.ok(existsSync(path.join(store, '42', 'web', 'mix.m4a')));
-  assert.equal((await p.file('netease', '42', 'web/mix.m4a')).toString(), 'aac');
+  assert.equal((await p.cache.file('netease', '42', 'web/mix.m4a')).toString(), 'aac');
   assert.ok(!existsSync(path.join(dir, 'work', 'netease-42')), 'the fetched audio went with the work folder');
-  const info = await p.cacheInfo();
+  const info = await p.cache.info();
   assert.equal(info.stores.netease.songs, 1);
   assert.ok(info.stores.netease.bytes > 0);
   // clearing the cache keeps the store; clearing the store keeps the features
@@ -337,10 +349,10 @@ test('a retry after a failure does not pay again for the jobs that finished', as
   // SW is not paid again; Transkun is (DrumSep too when it was still running as Transkun failed and was stopped)
   const again = mock.creates.slice(before).map((c) => c.sepType);
   assert.ok(again.includes(113) && !again.includes(63), String(again));
-  const info = await p.cacheInfo();
+  const info = await p.cache.info();
   assert.equal(info.songs, 1);
   await p.clearCache();
-  assert.equal((await p.cacheInfo()).bytes, 0);
+  assert.equal((await p.cache.info()).bytes, 0);
 });
 
 test('jobs run side by side once their input is there; time and credits are recorded', async () => {
@@ -430,6 +442,24 @@ test('SW and DrumSep go in parts side by side, within the account limit; a retry
   assert.equal(typeof sw.wallSec, 'number');
 });
 
+test('cache reads legacy and current formats and skips incomplete, mismatched and newer data', async () => {
+  const { p } = makePipeline();
+  const featureDir = (id) => path.join(dir, 'features', `local-${id}`, 'features');
+  await writeAnalysis(featureDir('legacy'), 0);
+  await writeAnalysis(featureDir('current'));
+  await writeAnalysis(featureDir('future'), ANALYSIS_SCHEMA_VERSION + 1);
+  await writeAnalysis(featureDir('mixed'), 0);
+  await writeAnalysis(featureDir('partial'));
+  await writeFile(path.join(featureDir('partial'), 'features.f32'), Buffer.alloc(1));
+  const manifestFile = path.join(featureDir('mixed'), 'manifest.json');
+  const manifest = JSON.parse(await readFile(manifestFile, 'utf8'));
+  await writeFile(manifestFile, JSON.stringify({ ...manifest, schemaVersion: ANALYSIS_SCHEMA_VERSION }));
+  assert.equal((await p.cache.ready('local', 'current')).schemaVersion, ANALYSIS_SCHEMA_VERSION);
+  assert.ok(await p.cache.ready('local', 'legacy'));
+  for (const id of ['future', 'mixed', 'partial']) assert.equal(await p.cache.ready('local', id), null);
+  assert.deepEqual((await p.cache.list()).map((song) => song.id).sort(), ['current', 'legacy']);
+});
+
 test('slots: never more separations at once than the account allows', async () => {
   const { Slots } = await import('../deep/pipeline.js');
   const slots = new Slots(2);
@@ -451,7 +481,7 @@ test('slots: never more separations at once than the account allows', async () =
   await assert.rejects(waiting, (e) => e.kind === 'cancelled');
 });
 
-test('the analysed songs: current-format analyses only, newest first, with their kept stems', async () => {
+test('the analysed songs: readable caches, newest first, with their kept stems', async () => {
   await settings.setKey('good');
   await settings.setDeep({ consented: true });
   const store = path.join(dir, 'restricted', 'netease');
@@ -464,7 +494,7 @@ test('the analysed songs: current-format analyses only, newest first, with their
   // an analysis in an older format (no routing) is not listed
   await mkdir(path.join(dir, 'features', 'local-old', 'features'), { recursive: true });
   await writeFile(path.join(dir, 'features', 'local-old', 'features', 'deep.json'), '{}');
-  const list = await p.list();
+  const list = await p.cache.list();
   assert.deepEqual(list.map((x) => [x.source, x.id, x.stems]), [['netease', '77', true], ['local', 'aaa', true]]);
   assert.ok(list[0].at >= list[1].at);
 });
@@ -529,7 +559,7 @@ test('"Split two singers" later: only the gender split, from the kept stems, app
   const summary = JSON.parse(await readFile(path.join(dir, 'features', 'local-later', 'features', 'deep.json'), 'utf8'));
   assert.equal(summary.routing.roles.vocals2.instrument, 'male vocals');
   assert.equal(summary.gender.duet, true);
-  assert.equal((await p.file('local', 'later', 'web/vocals2.m4a')).toString(), 'second vocal');
+  assert.equal((await p.cache.file('local', 'later', 'web/vocals2.m4a')).toString(), 'second vocal');
   assert.ok(!existsSync(path.join(dir, 'work', 'local-later')), 'work folder gone');
   // again: split already
   p.enqueue({ source: 'local', id: 'later', kind: 'gender' });
@@ -641,8 +671,7 @@ test('a local job fails: not sent to MVSEP by itself; "Use MVSEP for this song" 
 
 test('"Split two singers" without a key: a clear message', async () => {
   const cache = path.join(dir, 'features', 'local-g2', 'features');
-  await mkdir(cache, { recursive: true });
-  await writeFile(path.join(cache, 'deep.json'), JSON.stringify({ missing: [], routing: { roles: { vocals: { instrument: 'vocals' } } } }));
+  await writeAnalysis(cache, 0);
   const web = path.join(dir, 'features', 'local-g2', 'web');
   await mkdir(web, { recursive: true });
   for (const f of ['vocals.m4a', 'mix.m4a']) await writeFile(path.join(web, f), 'aac');

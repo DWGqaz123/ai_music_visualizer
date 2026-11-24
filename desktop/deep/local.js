@@ -7,7 +7,7 @@
 //   <dir>/installed.json   { device, selftest, bytes, at }: written last, so an interrupted install is not
 //                    taken for an installed one
 // install(): env -> weights -> a test run on a few seconds of synthetic audio (does it work, how fast);
-// progress to onProgress({ stage: 'env' | 'weights' | 'test' | 'done' | 'error' | 'cancelled', message }).
+// progress to onProgress({ stage: 'runtime' | 'env' | 'weights' | 'test' | 'done' | 'error' | 'cancelled', message }).
 // run(): one job (the pipeline runs one at a time).
 
 import { cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -26,8 +26,8 @@ async function dirSize(dir) {
 
 export class LocalModels {
   // dir: <userData>/local-models; analysisDir: analysis/; spawn: the JSON-lines runner (tests replace it)
-  constructor({ dir, analysisDir, weightsFrom = null, spawn = runJsonLines, onProgress = () => {} }) {
-    Object.assign(this, { dir, analysisDir, weightsFrom, spawn, onProgress });
+  constructor({ dir, analysisDir, runtime = null, weightsFrom = null, spawn = runJsonLines, onProgress = () => {} }) {
+    Object.assign(this, { dir, analysisDir, runtime, weightsFrom, spawn, onProgress });
     this.env = path.join(dir, 'env');
     this.models = path.join(dir, 'models');
     this.script = path.join(analysisDir, 'local', 'local_sep.py');
@@ -46,7 +46,10 @@ export class LocalModels {
   }
 
   py(args, opts) {
-    return this.spawn('uv', ['run', '--project', this.env, 'python', this.script, ...args], { ...opts, missing: 'The local models need `uv` (Python) on this computer' });
+    const offline = this.runtime ? ['--offline', '--no-sync', '--managed-python'] : [];
+    return this.spawn(this.runtime?.uv ?? 'uv', ['run', ...offline, '--project', this.env, 'python', this.script, ...args], {
+      ...opts, env: this.runtime?.env, missing: 'The local models need `uv` (Python) on this computer',
+    });
   }
 
   async install() {
@@ -60,10 +63,17 @@ export class LocalModels {
     const { signal } = abort;
     try {
       await rm(path.join(this.dir, 'installed.json'), { force: true });
+      if (this.runtime) {
+        say('runtime', 'Installing the analysis runtime and beat model');
+        await this.runtime.prepare(signal);
+      }
       say('env', 'Installing PyTorch, audio-separator and Transkun');
       await mkdir(this.env, { recursive: true });
       for (const f of ['pyproject.toml', 'uv.lock']) await cp(path.join(this.analysisDir, 'local', f), path.join(this.env, f));
-      await this.spawn('uv', ['sync', '--project', this.env, '--frozen'], { signal, plain: true, missing: 'The local models need `uv` (Python) on this computer' });
+      const interpreter = this.runtime ? ['--managed-python', '--python', '3.12'] : [];
+      await this.spawn(this.runtime?.uv ?? 'uv', ['sync', '--project', this.env, '--frozen', ...interpreter], {
+        signal, plain: true, env: this.runtime?.env, missing: 'The local models need `uv` (Python) on this computer',
+      });
       say('weights', 'Downloading the SW and DrumSep weights');
       await mkdir(this.models, { recursive: true });
       if (this.weightsFrom) {

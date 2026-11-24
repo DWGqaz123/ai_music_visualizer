@@ -1,57 +1,108 @@
-// Garden after seeks: the same song time must give the same picture whatever the
-// previous position was (all drum effects are pure functions of t; the ball re-simulates).
-// Usage: node test/garden-seek.mjs [outDir]
+// Compare the song-driven render state after forward and backward seeks.
+// Usage: node test/garden-seek.mjs [outDir] (with Vite running)
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { chromium } from 'playwright-core';
 
 const out = process.argv[2] ?? 'garden-seek-out';
+const url = process.env.SOUNDSCAPE_URL ?? 'http://localhost:5322/garden.html';
+const fixture = process.env.SOUNDSCAPE_E2E_FIXTURE === '1';
+const first = 'stop-this-flame';
+const second = 'love-never-felt-so-good';
 mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist'] });
-const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
-await page.goto('http://localhost:5322/garden.html');
-await page.waitForFunction(() => window.soundscape, null, { timeout: 60000 });
-await page.keyboard.press('KeyH');
-// fixed camera: no auto-rotation, no damping drift
-await page.evaluate(() => {
-  const c = window.soundscape.scene.controls;
-  c.autoRotate = false;
-  c.enableDamping = false;
-  window.soundscape.scene.resetView();
-});
 
-async function shotAt(target, from, path) {
-  await page.evaluate((t) => window.soundscape.player.seek(t), from);
-  await page.waitForTimeout(250);
-  await page.evaluate((t) => window.soundscape.player.seek(t), target);
-  await page.waitForTimeout(400);
-  const state = await page.evaluate(() => {
+async function seekRendered(page, time) {
+  const number = await page.evaluate(async (t) => {
     const s = window.soundscape;
-    return { y: s.ball.y, beams: s.beams.pieces.map((p) => Array.from(p.info.array.slice(0, p.mesh.count * 3))), ripples: s.beams.ripples.count };
+    const before = s.renderedFrame.number;
+    await s.player.seek(t);
+    return before;
+  }, time);
+  await page.waitForFunction(({ time, number }) => {
+    const s = window.soundscape;
+    const frame = s.renderedFrame;
+    return frame.number > number && frame.time === time && frame.song === s.song.id;
+  }, { time, number });
+}
+
+async function capture(page, target, from, file) {
+  await seekRendered(page, from);
+  await seekRendered(page, target);
+  if (fixture) await page.waitForFunction(() => {
+    const { mountain, vocal, view } = window.soundscape;
+    return mountain.show.value === 1 && vocal.show.value === 1 && view.show.value === 1;
   });
-  await page.screenshot({ path });
-  return { state };
+  const state = await page.evaluate(() => {
+    const { ball, beams, mountain, sim } = window.soundscape;
+    return {
+      y: ball.y,
+      beams: beams.pieces.map((p) => Array.from(p.info.array.slice(0, p.mesh.count * 3))),
+      ripples: beams.ripples.count,
+      columns: Array.from(mountain.mesh.instanceMatrix.array),
+      piano: Array.from(sim.view.pianoAct.array),
+    };
+  });
+  await page.screenshot({ path: file, style: '#app > :not(:first-child), body > :not(#app) { visibility: hidden !important }' });
+  return state;
 }
 
-// mean pixel difference between two screenshots (0 = identical), via ffmpeg's PSNR filter
-function psnr(a, b) {
+function compareScreenshots(a, b) {
   const r = spawnSync('ffmpeg', ['-i', a, '-i', b, '-lavfi', 'psnr', '-f', 'null', '-'], { encoding: 'utf8' });
-  const m = /average:(inf|[0-9.]+)/.exec(r.stderr);
-  return m[1] === 'inf' ? Infinity : Number(m[1]);
+  return /average:(inf|[0-9.]+)/.exec(r.stderr ?? '')?.[1] ?? 'unavailable';
 }
 
-let ok = true;
-for (const [target, froms] of [[10.32, [3, 120]], [47.0, [20, 150]], [52.3, [51, 200]]]) {
-  const pa = `${out}/t${target}-from${froms[0]}.png`;
-  const pb = `${out}/t${target}-from${froms[1]}.png`;
-  const a = await shotAt(target, froms[0], pa);
-  const b = await shotAt(target, froms[1], pb);
-  const same = JSON.stringify(a.state) === JSON.stringify(b.state);
-  const p = psnr(pa, pb);
-  const pass = same && p >= 50;
-  ok &&= pass;
-  console.log(`${pass ? 'PASS' : 'FAIL'}  t=${target} from ${froms.join(' / ')}: state ${same ? 'equal' : 'differs'}, PSNR ${p === Infinity ? 'inf (identical)' : p.toFixed(1) + ' dB'}`);
-  if (!same) console.log(a.state, b.state);
+const browser = await chromium.launch({
+  channel: 'chrome', headless: true,
+  args: ['--autoplay-policy=no-user-gesture-required', '--enable-gpu', '--ignore-gpu-blocklist'],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  const scenes = fixture
+    ? [[first, [[2.03, [1, 9]], [7.04, [5, 11]]]], [second, [[3.03, [1, 9]], [8.04, [5, 11]]]]]
+    : [[first, [[10.32, [3, 120]], [47, [20, 150]], [52.3, [51, 200]]]],
+      [second, [[12, [4, 145]], [47, [20, 160]]]]];
+
+  for (const [song, moments] of scenes) {
+    const address = new URL(url);
+    address.searchParams.set('song', song);
+    await page.goto(address.href);
+    await page.waitForFunction(() => window.soundscape?.renderedFrame.number > 0, null, { timeout: 60000 });
+    await page.evaluate(() => {
+      const { scene } = window.soundscape;
+      scene.controls.autoRotate = false;
+      scene.controls.enableDamping = false;
+      scene.resetView();
+    });
+    for (const [target, froms] of moments) {
+      const pngs = froms.map((from) => path.join(out, `${song}-t${target}-from${from}.png`));
+      const a = await capture(page, target, froms[0], pngs[0]);
+      const b = await capture(page, target, froms[1], pngs[1]);
+      assert.deepEqual(a, b, `${song} at ${target}s: song-driven frame after either seek`);
+      assert.ok(Number.isFinite(a.y) && a.columns.every(Number.isFinite), 'finite summit and mountain');
+      if (fixture) assert.ok(a.beams[0].length > 0, 'known synthetic kick rendered');
+      // Easing based on wall-clock time and GPU rasterization can vary between captures.
+      console.log(`PASS  ${song} at ${target}s: state equal (screenshot PSNR ${compareScreenshots(...pngs)})`);
+    }
+  }
+
+  if (fixture) {
+    const recovered = page.evaluate(async () => {
+      const s = window.soundscape;
+      const original = s.player;
+      await original.play();
+      const opened = await new Promise((resolve) => {
+        if (!s.switchTo('unavailable:fixture', { done: resolve })) throw new Error('song switch refused');
+      });
+      if (opened || s.player !== original || !s.player.playing || s.falling) throw new Error('original song did not resume');
+    });
+    await Promise.all([recovered, page.getByText(/Could not play that song/).waitFor()]);
+    console.log('PASS  failed open returns to the original playing song');
+  }
+  assert.deepEqual(errors, [], 'no browser errors');
+} finally {
+  await browser.close();
 }
-await browser.close();
-process.exit(ok ? 0 : 1);

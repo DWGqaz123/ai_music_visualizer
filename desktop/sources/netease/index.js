@@ -10,9 +10,8 @@
 // The audio is held in memory for playing; nothing of it is written here (the deep layer writes it to its
 // own work folder while analysing). The last song fetched stays in memory for KEEP_MS, so a deep analysis
 // of the song being played does not ask NetEase for it again.
-// NetEase's risk control sometimes refuses a request ("-460 … 请稍后再试", try again later): then no other
-// quality level is asked (the refusal is not about the level) and the same request is tried again after
-// RETRY_MS. <data>/netease/recent.json lists the songs opened here (titles and
+// NetEase's -460 response puts play requests on a brief cooldown across songs. A later play request
+// may try again after the cooldown. <data>/netease/recent.json lists the songs opened here (titles and
 // ids only), for the tab before anything is searched.
 
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -39,14 +38,15 @@ export function cleanCookie(raw) {
   return [...out].map(([k, v]) => `${k}=${v}`).join('; ');
 }
 const MIME = { mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac' };
-const RETRY_MS = [1500, 4000]; // waits before asking again after a refusal
+const RISK_COOLDOWN_MS = 60_000;
+const AUDIO_TIMEOUT_MS = 120_000;
 const KEEP_MS = 10 * 60 * 1000;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hasSession = (cookie) => /(?:^|;\s*)MUSIC_U=[^;]+/.test(cookie);
 
 export class NeteaseError extends Error {
   constructor(kind, message) {
     super(message);
-    this.kind = kind; // login | unavailable | network | failed
+    this.kind = kind; // login | risk | unavailable | network | failed
   }
 }
 
@@ -87,18 +87,20 @@ function reason(u, loggedIn) {
 export class NeteaseSource {
   // api: { call(name, params) -> body } (api.js); safe: Electron safeStorage (or a test stand-in);
   // fetchAudio(url) -> Buffer (the CDN download; replaced in tests)
-  // retryMs: the waits after a refusal (tests pass zeros)
-  constructor(dataDir, { api, safe, fetchAudio = defaultFetch, retryMs = RETRY_MS }) {
+  constructor(dataDir, { api, safe, fetchAudio = defaultFetch, now = Date.now }) {
     this.id = 'netease';
     this.label = 'NetEase';
     this.dir = path.join(dataDir, 'netease');
     this.api = api;
     this.safe = safe;
     this.fetchAudio = fetchAudio;
+    this.now = now;
     this.account = null; // { cookie (encrypted, base64), nickname, userId }
+    this.sessionExpired = false;
     this.recent = null;
     this.known = new Map(); // id -> song, from searches (for songDetail without another call)
-    this.retryMs = retryMs;
+    this.playbackBlockedUntil = 0;
+    this.pendingAudio = new Map();
     this.lastAudio = null; // { id, at, audio } the last song fetched
   }
 
@@ -128,9 +130,10 @@ export class NeteaseSource {
 
   async cookie() {
     const a = await this.loadAccount();
-    if (!a.cookie) return null;
+    if (!a.cookie || this.sessionExpired) return null;
     try {
-      return cleanCookie(this.safe.decryptString(Buffer.from(a.cookie, 'base64'))) || null; // (a login stored before the clean-up)
+      const cookie = cleanCookie(this.safe.decryptString(Buffer.from(a.cookie, 'base64')));
+      return hasSession(cookie) ? cookie : null;
     } catch {
       return null; // another machine's keychain: log in again
     }
@@ -145,7 +148,11 @@ export class NeteaseSource {
 
   async status() {
     const a = await this.loadAccount();
-    return { loggedIn: !!a.cookie, nickname: a.nickname ?? null, encryption: this.safe.isEncryptionAvailable() };
+    const loggedIn = !!(await this.cookie());
+    return {
+      loggedIn, nickname: loggedIn ? (a.nickname ?? null) : null, encryption: this.safe.isEncryptionAvailable(),
+      ...(a.cookie && !loggedIn ? { expired: true } : {}),
+    };
   }
 
   // the account behind a cookie: { profile } when NetEase confirms it, { loggedOut } when NetEase says
@@ -156,9 +163,10 @@ export class NeteaseSource {
       const r = await this.api.call(name, { cookie });
       const profile = r?.data?.profile ?? r?.profile ?? null;
       if (profile) return { profile };
-      const c = r?.data?.code ?? r?.code;
-      if (c === 200) return { loggedOut: true };
+      const c = Number(r?.data?.code ?? r?.code) || null;
+      if (c === 200 || c === 301) return { loggedOut: true };
       code ??= `${c ?? 'no answer'}${r?.message ? ` ${r.message}` : ''}`;
+      if (c === -460) break;
     }
     return { code };
   }
@@ -169,18 +177,32 @@ export class NeteaseSource {
   async loginWithCookie(raw) {
     if (!this.safe.isEncryptionAvailable()) throw new NeteaseError('login', 'This system has no keychain encryption, so the login cannot be stored safely');
     const cookie = cleanCookie(raw);
+    if (!hasSession(cookie)) throw new NeteaseError('login', 'NetEase says this session is not logged in: log in again');
     const who = await this.whoIs(cookie);
     if (who.loggedOut) throw new NeteaseError('login', 'NetEase says this session is not logged in: log in again');
-    this.account = { cookie: this.safe.encryptString(cookie).toString('base64'), nickname: who.profile?.nickname ?? null, userId: who.profile?.userId ?? null };
-    await this.writeJson('account.json', this.account);
+    const account = { cookie: this.safe.encryptString(cookie).toString('base64'), nickname: who.profile?.nickname ?? null, userId: who.profile?.userId ?? null };
+    await this.writeJson('account.json', account);
+    this.setAccount(account);
     return { ...(await this.status()), warning: who.profile ? null : `NetEase did not confirm the account (${who.code})` };
   }
 
   async logout() {
     if (await this.cookie()) await this.call('logout').catch(() => {});
-    this.account = {};
     await rm(this.file('account.json'), { force: true });
+    this.setAccount({});
     return this.status();
+  }
+
+  setAccount(account) {
+    this.account = account;
+    this.sessionExpired = false;
+    this.lastAudio = null;
+    this.pendingAudio.clear();
+  }
+
+  expiredLogin(cookie, account = this.account) {
+    if (cookie && this.account === account) this.sessionExpired = true;
+    return new NeteaseError('login', cookie ? 'The NetEase login has expired: log in again' : 'Log in to NetEase first');
   }
 
   // ---- source interface ----
@@ -201,10 +223,11 @@ export class NeteaseSource {
   // ---- the account's music (logged in) ----
 
   async loggedInCall(name, params) {
-    const a = await this.loadAccount();
-    if (!a.cookie) throw new NeteaseError('login', 'Log in to NetEase first');
-    const r = await this.call(name, params);
-    if (r?.code === 301) throw new NeteaseError('login', 'The NetEase login has expired: log in again');
+    const cookie = await this.cookie();
+    if (!cookie) throw new NeteaseError('login', 'Log in to NetEase first');
+    const account = this.account;
+    const r = await this.api.call(name, { ...params, cookie });
+    if (Number(r?.code) === 301) throw this.expiredLogin(cookie, account);
     if (r?.code && r.code !== 200) throw new NeteaseError('failed', `NetEase: ${r.message ?? r.code}`);
     return r;
   }
@@ -218,9 +241,11 @@ export class NeteaseSource {
   // the collected ones (NetEase's order)
   async playlists() {
     const a = await this.loadAccount();
-    if (a.cookie && !a.userId) {
+    const cookie = await this.cookie();
+    if (cookie && !a.userId) {
       // logged in while NetEase would not say who: ask again
-      const who = await this.whoIs(await this.cookie());
+      const who = await this.whoIs(cookie);
+      if (who.loggedOut) throw this.expiredLogin(cookie, a);
       if (!who.profile) throw new NeteaseError('login', `NetEase did not confirm the account (${who.code ?? 'logged out'}): try again later, or log out and in`);
       Object.assign(a, { nickname: who.profile.nickname ?? null, userId: who.profile.userId ?? null });
       await this.writeJson('account.json', a);
@@ -266,25 +291,47 @@ export class NeteaseSource {
   // URL); no URL: the reason, with what NetEase answered
   async audio(id) {
     id = String(id);
-    if (this.lastAudio?.id === id && Date.now() - this.lastAudio.at < KEEP_MS) return this.lastAudio.audio;
+    if (this.lastAudio?.id === id && this.now() - this.lastAudio.at < KEEP_MS) return this.lastAudio.audio;
+    this.checkPlaybackCooldown();
+    const pending = this.pendingAudio.get(id);
+    if (pending) return pending;
+    const download = this.download(id).finally(() => {
+      if (this.pendingAudio.get(id) === download) this.pendingAudio.delete(id);
+    });
+    this.pendingAudio.set(id, download);
+    return download;
+  }
+
+  checkPlaybackCooldown() {
+    const seconds = Math.ceil((this.playbackBlockedUntil - this.now()) / 1000);
+    if (seconds > 0) throw new NeteaseError('risk', `NetEase temporarily blocked playback (-460). Try again in ${seconds} s, or check playback in NetEase.`);
+  }
+
+  async download(id) {
     const cookie = await this.cookie();
+    const account = this.account;
+    if (account?.cookie && !cookie) throw this.expiredLogin(true);
     let u = null;
     let last = null;
     let refused = null;
     const tried = [];
     for (const br of BITRATES) {
+      this.checkPlaybackCooldown();
       const quality = `${br / 1000} kbps`;
-      let r = await this.call('song_url', { id, br });
-      // refused (e.g. -460 risk control): the same again later, a few times; no other level
-      for (const wait of this.retryMs) {
-        if (r?.data?.[0] || r?.code === 301) break;
-        tried.push(`${quality}: ${r?.code ?? 'no answer'}, again in ${wait / 1000} s`);
-        await sleep(wait);
-        r = await this.call('song_url', { id, br });
+      let r;
+      try {
+        r = await this.api.call('song_url', { id, br, ...(cookie ? { cookie } : {}) });
+      } catch (err) {
+        throw new NeteaseError('network', err.message);
       }
       const d = r?.data?.[0];
+      if (Number(r?.code) === -460 || Number(d?.code) === -460) {
+        this.playbackBlockedUntil = this.now() + RISK_COOLDOWN_MS;
+        this.checkPlaybackCooldown();
+      }
+      if (Number(r?.code) === 301 || Number(d?.code) === 301) throw this.expiredLogin(cookie, account);
       if (!d) {
-        refused = r; // still refused (or 301 not logged in)
+        refused = r;
         tried.push(`${quality}: ${r?.code ?? 'no answer'}`);
         break;
       }
@@ -302,15 +349,19 @@ export class NeteaseSource {
       throw new NeteaseError('unavailable', `${why} [${last?.fee != null ? `fee ${last.fee}; ` : ''}${tried.join(', ')}]`);
     }
     let data;
+    console.info(`[netease] audio ${id}: downloading`);
     try {
       data = await this.fetchAudio(u.url);
     } catch (err) {
-      throw new NeteaseError('network', `Could not download the song from NetEase (${err.message})`);
+      const reason = err.name === 'TimeoutError' ? 'The NetEase audio download timed out.' : `Could not download the song from NetEase (${err.message})`;
+      console.warn(`[netease] audio ${id}: ${reason}`);
+      throw new NeteaseError('network', reason);
     }
+    console.info(`[netease] audio ${id}: received ${data.byteLength} bytes`);
     const type = String(u.type ?? 'mp3').toLowerCase();
     await this.remember(await this.songDetail(id).catch(() => ({ source: 'netease', id, title: id, artist: '', album: '', duration: null, note: null })));
     const audio = { data, mime: MIME[type] ?? 'audio/mpeg', ext: `.${type}` };
-    this.lastAudio = { id, at: Date.now(), audio };
+    if (this.account === account) this.lastAudio = { id, at: this.now(), audio };
     return audio;
   }
 
@@ -331,7 +382,13 @@ export class NeteaseSource {
 }
 
 async function defaultFetch(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return Buffer.from(await r.arrayBuffer());
+  const signal = AbortSignal.timeout(AUDIO_TIMEOUT_MS);
+  try {
+    const r = await fetch(url, { signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return Buffer.from(await r.arrayBuffer());
+  } catch (err) {
+    signal.throwIfAborted();
+    throw err;
+  }
 }

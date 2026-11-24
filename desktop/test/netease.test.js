@@ -28,7 +28,7 @@ const SONGS = {
 
 let expired = false;
 let risky = false;
-let refusals = 0; // song 7: refused this many times, then given // NetEase's risk control refuses to say who the account is
+let refusals = 0; // song 7: refused this many times, then given
 function fakeApi() {
   const calls = [];
   return {
@@ -42,6 +42,7 @@ function fakeApi() {
         case 'cloudsearch': return { code: 200, result: { songs: Object.values(SONGS).filter((s) => s.name.toLowerCase().includes(params.keywords.toLowerCase())) } };
         case 'song_detail': return { songs: [SONGS[params.ids]], privileges: [SONGS[params.ids].privilege] };
         case 'song_url': {
+          if (expired) return { code: 301, message: 'need login' };
           const id = Number(params.id);
           if (id === 1) return { data: [{ id, url: 'https://m.example/1.mp3', type: 'mp3', fee: 8, code: 200, freeTrialInfo: null }] };
           if (id === 4) return { data: [{ id, url: 'https://m.example/4.mp3', type: 'mp3', fee: 1, code: 200, freeTrialInfo: { start: 0, end: 30 } }] };
@@ -71,8 +72,9 @@ async function setup(opts = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'soundscape-netease-test-'));
   const api = fakeApi();
   const fetched = [];
-  const src = new NeteaseSource(dir, { api, safe: safe(opts.encryption ?? true), fetchAudio: async (url) => (fetched.push(url), Buffer.from('ID3 audio bytes')), retryMs: [0, 0] });
-  return { dir, api, src, fetched, done: () => rm(dir, { recursive: true, force: true }) };
+  let time = 0;
+  const src = new NeteaseSource(dir, { api, safe: safe(opts.encryption ?? true), fetchAudio: async (url) => (fetched.push(url), Buffer.from('ID3 audio bytes')), now: () => time });
+  return { dir, api, src, fetched, advance: (ms) => { time += ms; }, done: () => rm(dir, { recursive: true, force: true }) };
 }
 
 test('search without logging in: songs with their artists, album, length and a hint', async () => {
@@ -130,7 +132,7 @@ test('plays only the URL NetEase gives the account; otherwise the reason, nothin
   assert.equal(fetched.at(-1), 'https://m.example/5.mp3');
   assert.deepEqual(api.calls.filter((c) => c.name === 'song_url' && c.params.id === '5').map((c) => c.params.br), [320_000, 192_000, 128_000]);
   // NetEase's own refusal is shown as it is
-  await assert.rejects(src.audio('6'), /NetEase refused the request \(-460: 检测到您的网络环境存在风险/);
+  await assert.rejects(src.audio('6'), { kind: 'risk', message: /NetEase temporarily blocked playback \(-460\)/ });
   // what was played is listed for the tab (titles and ids only)
   assert.deepEqual((await src.list()).map((s) => [s.id, s.title]), [['5', 'Low Tune'], ['1', 'Free Song']]);
   await done();
@@ -177,22 +179,64 @@ test('a web login NetEase will not confirm (risk control) is kept, and the accou
   await done();
 });
 
-test('a refused play URL (risk control) is asked again later, at the same level; the song is then kept in memory', async () => {
-  const { api, src, fetched, done } = await setup();
+test('risk control pauses URL requests for every song and permits a later explicit attempt', async () => {
+  const { api, src, fetched, advance, done } = await setup();
   await src.loginWithCookie(COOKIE);
   const urls = () => api.calls.filter((c) => c.name === 'song_url').map((c) => `${c.params.id}/${c.params.br}`);
-  // refused once, then given
   refusals = 1;
-  const a = await src.audio('7');
+  await assert.rejects(src.audio('7'), { kind: 'risk', message: /Try again in 60 s/ });
+  await assert.rejects(src.audio('1'), { kind: 'risk' });
+  advance(40_000);
+  await assert.rejects(src.audio('7'), { kind: 'risk', message: /Try again in 20 s/ });
+  assert.deepEqual(urls(), ['7/320000']);
+  assert.deepEqual(fetched, []);
+  advance(20_000);
+  const [a, b] = await Promise.all([src.audio('7'), src.audio('7')]);
+  assert.equal(a, b, 'concurrent opens share the same request and download');
   assert.equal(a.data.toString(), 'ID3 audio bytes');
   assert.deepEqual(urls(), ['7/320000', '7/320000']);
   // the same song again (a deep analysis of what is playing): from memory, nothing asked
   await src.audio('7');
   assert.deepEqual(urls(), ['7/320000', '7/320000']);
   assert.equal(fetched.length, 1);
-  // refused every time: three tries at one level, then the reason
-  await assert.rejects(src.audio('6'), /NetEase refused the request \(-460: 检测到您的网络环境存在风险，请稍后再试\) \[320 kbps: -460, again in 0 s, 320 kbps: -460, again in 0 s, 320 kbps: -460\]/);
-  assert.deepEqual(urls().filter((u) => u.startsWith('6/')), ['6/320000', '6/320000', '6/320000']);
+  await done();
+});
+
+test('a new song reports whether its play request or audio download timed out', async (t) => {
+  const { api, src, done } = await setup();
+  t.after(done);
+  const call = api.call.bind(api);
+  api.call = async (name, params) => {
+    if (name === 'song_url') throw new Error('The NetEase request timed out.');
+    return call(name, params);
+  };
+  await assert.rejects(src.audio('1'), { kind: 'network', message: 'The NetEase request timed out.' });
+
+  api.call = call;
+  src.fetchAudio = async () => { throw new DOMException('Aborted', 'TimeoutError'); };
+  await assert.rejects(src.audio('1'), { kind: 'network', message: 'The NetEase audio download timed out.' });
+  src.fetchAudio = async () => Buffer.from('audio');
+  assert.equal((await src.audio('1')).data.toString(), 'audio');
+});
+
+test('an expired or unreadable stored login asks for a fresh session', async () => {
+  const { dir, api, src, done } = await setup();
+  await src.loginWithCookie(COOKIE);
+  const unreadable = new NeteaseSource(dir, { api, safe: { ...safe(), decryptString() { throw new Error('Unavailable keychain'); } } });
+  assert.deepEqual(await unreadable.status(), { loggedIn: false, nickname: null, encryption: true, expired: true });
+  await assert.rejects(unreadable.audio('1'), { kind: 'login', message: /login has expired/ });
+  expired = true;
+  try {
+    await assert.rejects(src.audio('1'), { kind: 'login', message: /login has expired/ });
+    await assert.rejects(src.audio('2'), { kind: 'login' });
+    assert.equal((await src.status()).expired, true);
+    assert.deepEqual(api.calls.filter((c) => c.name === 'song_url').map((c) => c.params.cookie), [COOKIE]);
+  } finally {
+    expired = false;
+  }
+  await src.loginWithCookie(COOKIE);
+  assert.equal((await src.status()).loggedIn, true);
+  await src.audio('1');
   await done();
 });
 

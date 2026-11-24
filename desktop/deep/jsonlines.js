@@ -6,9 +6,10 @@
 import { spawn } from 'node:child_process';
 import { MvsepError } from './mvsep.js';
 
-export function runJsonLines(cmd, args, { cwd, onLine, signal, plain = false, missing = `The analysis needs \`${cmd}\` on this computer` } = {}) {
+export function runJsonLines(cmd, args, { cwd, env: overrides, onLine, signal, plain = false, missing = `The analysis needs \`${cmd}\` on this computer` } = {}) {
+  if (signal?.aborted) return Promise.reject(new MvsepError('cancelled', 'Cancelled'));
   return new Promise((resolve, reject) => {
-    const env = { ...process.env };
+    const env = { ...process.env, ...overrides };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.VIRTUAL_ENV; // (uv picks each project's own environment)
     const child = spawn(cmd, args, { cwd, env });

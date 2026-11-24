@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { startMockMvsep } from './mock-mvsep.mjs';
+import { ANALYSIS_SCHEMA_VERSION } from '../../web/src/data/analysisFormat.js';
 
 const [out, song, stemsDir, mode = 'plain'] = process.argv.slice(2);
 const MODES = {
@@ -29,14 +30,19 @@ const want = MODES[mode];
 if (!want) throw new Error(`unknown mode ${mode}`);
 mkdirSync(out, { recursive: true });
 const desktopDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ok = (cond, msg) => console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
+let failed = false;
+const ok = (cond, msg) => {
+  failed ||= !cond;
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
+};
 
 // --- mock MVSEP (a premium account, test/mock-mvsep.mjs) ---
-const mvsep = await startMockMvsep(stemsDir);
-const { jobs } = mvsep;
-
 const userData = mkdtempSync(path.join(tmpdir(), 'soundscape-deep-e2e-'));
-const env = { ...process.env, SOUNDSCAPE_USER_DATA: userData, SOUNDSCAPE_MVSEP_API: mvsep.base };
+const work = path.join(userData, 'work');
+const mvsep = await startMockMvsep(stemsDir, { workRoot: work });
+const { jobs } = mvsep;
+const env = { ...process.env, SOUNDSCAPE_USER_DATA: userData, SOUNDSCAPE_ISOLATE_WORK: '1', SOUNDSCAPE_MVSEP_API: mvsep.base };
+env.SOUNDSCAPE_URL ??= 'http://localhost:5322/garden.html';
 delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({ args: [desktopDir], env });
 const page = await app.firstWindow();
@@ -46,16 +52,12 @@ page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && console.log('      page console:', m.text()));
 const settle = () => page.waitForFunction(() => window.soundscape && !window.soundscape.falling, null, { timeout: 60000 });
 const toast = () => page.evaluate(() => document.querySelector('.toast.show')?.textContent ?? '');
-await settle();
-await page.click('.hud-close');
-
 // import the song, wait for the instant layer
 await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.resolve(song));
-await page.click('.sw-pill');
-await page.click('.sw-tab[data-tab="local"]');
-await page.click('.sw-import');
-await page.waitForFunction(() => window.soundscape.song.id.startsWith('local:') && window.soundscape.analysis === 'instant', null, { timeout: 60000 });
+await page.click('[data-start="import"]');
+await page.waitForFunction(() => window.soundscape?.song.id.startsWith('local:') && window.soundscape.analysis === 'instant', null, { timeout: 60000 });
 await settle();
+await page.click('.hud-close');
 
 // a wrong key is refused; the notice comes before the first key is stored
 await page.click('[data-act="deep"]'); // (the player's deep analysis button)
@@ -72,12 +74,21 @@ ok(true, `key accepted: "${await toast()}"`);
 ok(!(await page.evaluate(() => document.body.innerHTML.includes('test-key'))), 'the key is not in the page');
 
 // analyse while playing
-await page.evaluate(async () => { await window.soundscape.player.seek(30); await window.soundscape.player.play(); });
+await page.evaluate(async () => {
+  const { player } = window.soundscape;
+  await player.seek(Math.min(30, player.duration / 10));
+  await player.play();
+});
+const originalPlayer = await page.evaluateHandle(() => window.soundscape.player);
 const t0 = Date.now();
 await page.click('[data-act="analyse"]');
 const stages = new Set();
 let switchNote = false;
 for (let i = 0; i < 1200 && (await page.evaluate(() => window.soundscape.analysis)) !== 'deep'; i++) {
+  const deepButton = page.locator('[data-act="deep"]');
+  if (await deepButton.getAttribute('data-state') === 'error') {
+    throw new Error(await deepButton.getAttribute('title'));
+  }
   stages.add(await page.evaluate(() => document.querySelector('.tune.deep .deep-note')?.textContent ?? ''));
   // done: the note's "Switch now" (the garden changes only when asked)
   const sw = await page.$('.notice-act');
@@ -90,12 +101,24 @@ for (let i = 0; i < 1200 && (await page.evaluate(() => window.soundscape.analysi
 ok(switchNote, 'a note with "Switch now" when the analysis is done');
 const s = await page.evaluate(() => ({ analysis: window.soundscape.analysis, t: window.soundscape.player.time(), playing: window.soundscape.player.playing }));
 ok(s.analysis === 'deep' && s.playing, `deep layer in use after ${Math.round((Date.now() - t0) / 1000)} s, still playing at ${s.t.toFixed(1)} s`);
+ok(await page.evaluate((player) => window.soundscape.player === player, originalPlayer), 'the playing mix and its clock survive the switch');
+await originalPlayer.dispose();
+const bassChip = page.locator('.mixer-chip[data-id="bass"]');
+const stemsVisible = await bassChip.isVisible();
+ok(stemsVisible, 'Switch now shows the stem strip without reopening the song');
+if (stemsVisible) {
+  await bassChip.dblclick();
+  await page.waitForFunction(() => window.soundscape.player.isLoaded('bass') && !window.soundscape.player.audible('vocals'), null, { timeout: 10000 });
+  ok(true, 'the new stem strip can load and solo a stem in the current song');
+  await bassChip.dblclick();
+  await page.waitForFunction(() => window.soundscape.player.audible('vocals'));
+}
 console.log('      stages shown:', [...stages].filter(Boolean).join(' | '));
 const on = (sep) => jobs.find((j) => j.sep === sep)?.file ?? '';
 // SW and DrumSep go in parts (about 30 s each, at most 7) side by side, Transkun whole on the joined piano
 const count = (sep) => jobs.filter((j) => j.sep === sep).length;
 const types = [...new Set(jobs.map((j) => j.sep))].sort().join();
-ok(types === want.jobs.split(',').sort().join() && jobs.filter((j) => j.sep !== 113).every((j) => /^part-\d+\.flac$/.test(j.file)) && (!on(113) || /_piano\.wav$/.test(on(113))), `MVSEP jobs: SW in ${count(63)} parts, DrumSep in ${count(37)} parts${count(113) ? ', Transkun on the joined piano' : ''}`);
+ok(types === want.jobs.split(',').sort().join() && jobs.filter((j) => j.sep !== 113).every((j) => /^part-\d+\.flac$/.test(j.file)) && (!on(113) || /_piano\.flac$/.test(on(113))), `MVSEP jobs: SW in ${count(63)} parts, DrumSep in ${count(37)} parts${count(113) ? `, Transkun on ${on(113)}` : ''}`);
 ok(mvsep.stats.maxActive > 1 && mvsep.stats.maxActive <= 8, `parts side by side, at most ${mvsep.stats.maxActive} at once (the account allows 8)`);
 const credits = 4 * jobs.length;
 const deepJson = JSON.parse(readFileSync(path.join(userData, 'features', readdirSync(path.join(userData, 'features'))[0], 'features', 'deep.json'), 'utf8'));
@@ -107,9 +130,11 @@ console.log('      detection:', Object.entries(r?.stems ?? {}).map(([k, m]) => `
 const expectSummary = want.summary;
 ok(r?.summary === expectSummary, `routing: "${r?.summary}"`);
 ok((await page.evaluate(() => document.querySelector('.deep-routing summary')?.textContent ?? '')) === expectSummary, 'the panel shows what the song has');
-const work = path.join(tmpdir(), 'soundscape-deep');
 ok(!existsSync(path.join(work, readdirSync(path.join(userData, 'features'))[0])), 'work folder of this song gone afterwards');
 const cache = readdirSync(path.join(userData, 'features'));
+const manifest = JSON.parse(readFileSync(path.join(userData, 'features', cache[0], 'features', 'manifest.json'), 'utf8'));
+ok(deepJson.schemaVersion === ANALYSIS_SCHEMA_VERSION && manifest.schemaVersion === ANALYSIS_SCHEMA_VERSION,
+  'Python and the desktop agree on the cache format version');
 ok(cache.length === 1 && existsSync(path.join(userData, 'features', cache[0], 'web', 'mix.m4a')), `cache: ${cache.join()} with features and stems`);
 await page.waitForTimeout(3000);
 await page.screenshot({ path: path.join(out, 'deep-playing.png') });
@@ -125,12 +150,17 @@ ok(re.analysis === 'deep' && re.stems.includes('bass'), `reopened from the cache
 const chips = await page.evaluate(() => [...document.querySelectorAll('.mixer-chip span')].map((e) => e.textContent));
 ok(want.chips.every((c) => chips.includes(c)) && !(want.noChips ?? []).some((c) => chips.includes(c)) && (!!want.guitar || !chips.some((c) => /Guitar/.test(c))), `stem strip: ${chips.join(', ')}`);
 const rings = await page.evaluate(() => {
-  const p = window.soundscape.song.piano;
+  const { song, player } = window.soundscape;
+  const end = Math.min(120, player.duration - 0.5);
   let lit = 0;
-  for (let t = 10; t < 120; t += 0.5) lit += Math.max(...p.activation(t)) > 0.1 ? 1 : 0;
-  return { lit, kind: p.constructor.name };
+  let samples = 0;
+  for (let t = 10; t < end; t += 0.5) {
+    lit += Math.max(...song.piano.activation(t)) > 0.1 ? 1 : 0;
+    samples++;
+  }
+  return { lit, samples, kind: song.piano.constructor.name };
 });
-ok(rings.lit > 50 && rings.kind === want.piano, `piano rings from ${want.piano === 'PianoTrack' ? 'the Transkun notes' : 'the remainder'} (${rings.kind}, lit in ${rings.lit} of 220 moments)`);
+ok(rings.lit > rings.samples * (50 / 220) && rings.kind === want.piano, `piano rings from ${want.piano === 'PianoTrack' ? 'the Transkun notes' : 'the remainder'} (${rings.kind}, lit in ${rings.lit} of ${rings.samples} moments)`);
 
 // the string ring: there exactly when the song has a guitar role
 const g = await page.evaluate(() => ({ guitar: window.soundscape.guitar && { lead: window.soundscape.guitar.lead, onsets: window.soundscape.guitar.onsets.events.length }, shown: window.soundscape.guitarRing.mesh.visible }));
@@ -193,7 +223,10 @@ if (want.guitar) {
 await page.click('.mixer-chip[data-id="bass"]');
 await page.waitForTimeout(1500);
 ok(await page.evaluate(() => !window.soundscape.player.audible('bass')), 'bass muted through the stem strip');
-await page.evaluate(async () => { await window.soundscape.player.seek(60); });
+await page.evaluate(async () => {
+  const { player } = window.soundscape;
+  await player.seek(Math.min(60, player.duration * 0.7));
+});
 await page.waitForTimeout(600);
 await page.screenshot({ path: path.join(out, 'deep-reopened.png') });
 
@@ -202,3 +235,4 @@ await app.close();
 mvsep.close();
 if (process.env.KEEP_USER_DATA) console.log(`      kept the app data (cache) in ${userData}`);
 else rmSync(userData, { recursive: true, force: true });
+if (failed) process.exitCode = 1;

@@ -2,16 +2,16 @@
 // samples any channel at song time t with linear interpolation between frames.
 // Frame m is centred at t = m * hop / sampleRate.
 
+import { validateFeatureManifest } from './analysisFormat.js';
+
 export class FeatureSampler {
   constructor(manifest, data) {
+    validateFeatureManifest(manifest, data.byteLength);
     this.manifest = manifest;
     this.data = data;
     this.frames = manifest.frames;
     this.frameRate = manifest.sampleRate / manifest.hop;
     this.index = new Map(manifest.channels.map((c) => [`${c.stem}/${c.name}`, c.index]));
-    if (data.length !== this.frames * manifest.channels.length) {
-      throw new Error(`features.f32 has ${data.length} floats, expected ${this.frames * manifest.channels.length}`);
-    }
   }
 
   static async load(baseUrl) {

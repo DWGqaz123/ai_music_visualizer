@@ -1,15 +1,17 @@
 // Deep layer data of a song (desktop app): the analysis the offline pipeline wrote into the app's cache
 // (features, events, piano notes; web stems when they were kept), read through the desktop bridge and
 // built into the same objects the curated songs use.
-//   loadDeep(source, id)     -> { sampler, events, piano, missing, bytes (for the stems player), hasStems,
+//   loadDeep(source, id)     -> { sampler, events, piano, missing, audio (the optional stem files),
 //                                 routing (what the song has, which instrument drives each role),
 //                                 guitar ({ lead, bounds } when the string ring has a guitar, else null),
-//                                 duet ({ refPitch } with a second singer, else null), labels (stem strip) }
+//                                 duet ({ refPitch } with a second singer, else null) }
 //   withFallback(deep, inst) -> the mountain and the beams of a role without its instrument from the
 //                               instant layer
 //   blendSampler(a, b, t0, t1) -> a until t0, b after t1, crossfaded in between (instant -> deep)
 
+import { parseAudioManifest } from '../audio/SongPlayer.js';
 import { FeatureSampler } from '../data/FeatureSampler.js';
+import { validateDeepAnalysis } from '../data/analysisFormat.js';
 import { InstantPianoTrack } from '../data/InstantPianoTrack.js';
 import { PianoTrack } from '../data/PianoTrack.js';
 import { FRAME_RATE, LEVELS, pianoFromChroma } from '../instant/analysis.js';
@@ -53,13 +55,14 @@ export function ringsFromStem(sampler, stem) {
 
 export async function loadDeep(source, id) {
   const file = (rel) => desktop.deep.file(source, id, rel);
-  const [summary, manifest, f32, events, hasStems] = await Promise.all([
+  const [summary, manifest, f32, events, files] = await Promise.all([
     file('features/deep.json').then((b) => JSON.parse(text(b))),
     file('features/manifest.json').then((b) => JSON.parse(text(b))),
     file('features/features.f32'),
     file('features/events.json').then((b) => JSON.parse(text(b))),
-    file('web/audio.json').then(() => true, () => false), // stems not kept
+    file('web/audio.json').then((b) => parseAudioManifest('web', b), () => null), // cached stems are optional
   ]);
+  validateDeepAnalysis(summary, manifest, f32.byteLength);
   const data = new Float32Array(f32.buffer.slice(f32.byteOffset, f32.byteOffset + f32.byteLength));
   let sampler = new FeatureSampler(manifest, data);
   const { routing } = summary;
@@ -72,13 +75,16 @@ export async function loadDeep(source, id) {
   }
   const guitar = g ? { lead: !!g.lead, bounds: manifest.stems.guitar.strings.registersMidi } : null;
   const duet = routing.roles.vocals2 && manifest.duet ? { refPitch: manifest.duet.refPitch } : null;
-  // SongPlayer reads "web/..." through this
-  const bytes = async (rel) => {
-    const b = await file(rel);
-    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  const audio = files && {
+    ...files,
+    labels: duet ? duetLabels(summary.instruments) : {},
+    async bytes(rel) {
+      const b = await file(rel);
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    },
   };
   const missing = summary.missing.filter((m) => !(m === 'piano' && piano));
-  return { sampler, events, piano, missing, hasStems, bytes, routing, guitar, duet, labels: duet ? duetLabels(summary.instruments) : {} };
+  return { sampler, events, piano, missing, audio, routing, guitar, duet };
 }
 
 // deep analysis with the instant layer for a role without its instrument: the mountain (no bass) and the
@@ -96,7 +102,7 @@ export function withFallback(deep, inst) {
   };
   const onsets = { ...deep.events.onsets };
   if (deep.missing.includes('drums')) for (const [k, v] of Object.entries(inst.events.onsets)) if (k === 'drums' || k.startsWith('drums/')) onsets[k] = v;
-  return { sampler, events: { ...deep.events, onsets }, piano: deep.piano ?? new PianoTrack(silentNotes, DEFAULT_REGISTERS), guitar: deep.guitar, duet: deep.duet };
+  return { ...deep, sampler, events: { ...deep.events, onsets }, piano: deep.piano ?? new PianoTrack(silentNotes, DEFAULT_REGISTERS) };
 }
 
 // a until t0, b from t1, linear crossfade between (song time)

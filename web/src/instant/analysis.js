@@ -12,6 +12,8 @@
 //
 // Frames: frame m is centred at t = m * 512 / 44100 s, as in the offline features (86.13 frames / s).
 
+import { BASS_SPECTRUM } from '../data/bassSpectrum.js';
+
 export const SR = 44100;
 export const HOP_44K = 512;
 export const FRAME_RATE = SR / HOP_44K;
@@ -302,17 +304,17 @@ function quantile(a, lo, hi, tmp, q) {
 // harmonic part of a spectrogram (frames x bins, row-major): per bin, the median over +- half a window
 // in time (median-filter HPSS, Fitzgerald 2010). Hits shorter than half the window (a kick: ~0.1 s)
 // drop out, sustained notes (a bass line) stay, and note changes stay sharp (a median keeps steps).
-// (only bins < upToBin, only frames where `only` is set, when given)
-export function harmonicPart(spec, frames, bins, windowSec, q = 0.5, upToBin = bins, only = null) {
+// Read one whole frequency bin before replacing it. Other bins keep their original power.
+function harmonicPartInPlace(spec, frames, bins, windowSec, q, upToBin) {
   const w = Math.max(1, Math.round((windowSec * FRAME_RATE) / 2));
   const col = new Float32Array(frames);
   const tmp = new Float32Array(2 * w + 1);
-  const out = new Float32Array(spec.length);
   for (let k = 0; k < upToBin; k++) {
     for (let m = 0; m < frames; m++) col[m] = spec[m * bins + k];
-    for (let m = 0; m < frames; m++) if (!only || only[m]) out[m * bins + k] = quantile(col, Math.max(0, m - w), Math.min(frames, m + w + 1), tmp, q);
+    for (let m = 0; m < frames; m++) {
+      spec[m * bins + k] = quantile(col, Math.max(0, m - w), Math.min(frames, m + w + 1), tmp, q);
+    }
   }
-  return out;
 }
 
 // ---------------- the analysis ----------------
@@ -320,13 +322,28 @@ export function harmonicPart(spec, frames, bins, windowSec, q = 0.5, upToBin = b
 const band = (df, f0, f1, nBins) => [Math.max(1, Math.ceil(f0 / df)), Math.min(nBins - 1, Math.floor(f1 / df))];
 const midiOf = (f) => 69 + 12 * Math.log2(f / 440);
 
-// left / right channels (Float32Array, 44.1 kHz) -> { channels: [{ stem, name, data }], frames, events,
-// piano: { act (frames x 36), notes }, beatsReliable, ms }
-export function analyse(left, right = left, { sampleRate = SR, onsets = ONSETS, levels = LEVELS } = {}) {
+export function copyMono(out, offset, left, right = left) {
+  if (left === right) {
+    out.set(left, offset);
+  } else {
+    for (let i = 0; i < left.length; i++) out[offset + i] = 0.5 * (left[i] + right[i]);
+  }
+}
+
+// Whole-buffer entry point for offline callers. The worker assembles mono audio in chunks.
+export function analyse(left, right = left, options) {
+  const t0 = Date.now();
+  const mono = left === right ? left : new Float32Array(left.length);
+  if (left !== right) copyMono(mono, 0, left, right);
+  const result = analyseMono(mono, options);
+  result.ms = Date.now() - t0;
+  return result;
+}
+
+// Mono (Float32Array, 44.1 kHz) -> feature channels, drum/beat events and piano activation.
+export function analyseMono(mono, { sampleRate = SR, onsets = ONSETS, levels = LEVELS } = {}) {
   if (sampleRate !== SR) throw new Error(`instant analysis expects ${SR} Hz audio, got ${sampleRate}`);
   const t0 = Date.now();
-  const mono = new Float32Array(left.length);
-  for (let i = 0; i < mono.length; i++) mono[i] = 0.5 * (left[i] + right[i]);
   const frames = 1 + Math.floor(mono.length / HOP_44K);
 
   // two rates: 22.05 kHz for onsets / levels, 5.5 kHz for pitch (2.7 Hz bins at n = 2048)
@@ -381,7 +398,8 @@ export function analyse(left, right = left, { sampleRate = SR, onsets = ONSETS, 
   });
 
   // --- 5.5 kHz STFT: bass spectrum bands, chroma by register, f0 ---
-  const specDb = F(24);
+  const { bands, midiLo, bandSemis } = BASS_SPECTRUM;
+  const specDb = F(bands);
   const chroma = F(36); // ring * 12 + pitch class, linear power
   const f0 = new Float32Array(frames);
   const conf = new Float32Array(frames);
@@ -390,8 +408,8 @@ export function analyse(left, right = left, { sampleRate = SR, onsets = ONSETS, 
   const chromaW = new Float32Array(nBins);
   for (let k = 1; k < nBins; k++) {
     const midi = midiOf(k * df5);
-    const b = Math.floor((midi - 24 + 0.5) / 2);
-    if (b >= 0 && b < 24) bandOf[k] = b;
+    const b = Math.floor((midi - midiLo + 0.5) / bandSemis);
+    if (b >= 0 && b < bands) bandOf[k] = b;
     const r = Math.round(midi);
     const ring = RINGS_MIDI.findIndex((lo, i) => i < 3 && r >= lo && r < RINGS_MIDI[i + 1]);
     if (ring >= 0) {
@@ -427,24 +445,24 @@ export function analyse(left, right = left, { sampleRate = SR, onsets = ONSETS, 
 
   // bass bands without the kick drum: in a mix the kick owns 50-100 Hz and the mountain would follow the
   // drums. The low bins (bands 0..kickBands) take a low quantile of their level over a short window
-  // (`harmonicPart`): the level between the kicks, i.e. the bass line. Cost: a bass note shows ~0.15 s
+  // (`harmonicPartInPlace`): the level between the kicks, i.e. the bass line. Cost: a bass note shows ~0.15 s
   // late and ends ~0.15 s early. (Replacing only the frames right after detected kicks was worse: missed
   // kicks stay, and the switching itself pulses with the beat.)
   let kickBins = 0;
   for (let k = 1; k < lowBins; k++) if (bandOf[k] >= 0 && bandOf[k] <= levels.kickBands) kickBins = k + 1;
-  const valley = harmonicPart(low, frames, lowBins, levels.valleySec, levels.valleyQ, kickBins);
-  const bandP = new Float64Array(24);
+  harmonicPartInPlace(low, frames, lowBins, levels.valleySec, levels.valleyQ, kickBins);
+  const bandP = new Float64Array(bands);
   for (let m = 0; m < frames; m++) {
     bandP.fill(0);
-    for (let k = 1; k < lowBins; k++) if (bandOf[k] >= 0) bandP[bandOf[k]] += k < kickBins ? valley[m * lowBins + k] : low[m * lowBins + k];
-    for (let b = 0; b < 24; b++) specDb[b][m] = toDb(bandP[b]);
+    for (let k = 1; k < lowBins; k++) if (bandOf[k] >= 0) bandP[bandOf[k]] += low[m * lowBins + k];
+    for (let b = 0; b < bands; b++) specDb[b][m] = toDb(bandP[b]);
   }
 
   // --- channels (the names the garden reads) ---
   const out = [];
   const add = (stem, name, data) => out.push({ stem, name, data });
   // bass: spectrum bands on one shared dB range (36 dB below the 98th percentile), one-pole envelope
-  const allSpec = new Float32Array(24 * frames);
+  const allSpec = new Float32Array(bands * frames);
   specDb.forEach((d, b) => allSpec.set(d, b * frames));
   const ceil = percentile(allSpec.filter((v) => v > -100), levels.specCeil);
   const span = levels.specSpan;
@@ -528,7 +546,8 @@ export function analyse(left, right = left, { sampleRate = SR, onsets = ONSETS, 
   let downbeats;
   if (reliable) {
     beats = trackBeats(envNorm, tempo.period);
-    downbeats = beats.filter((_, i) => i % 4 === downbeatPhase(beats, pc, fKick, fSnare));
+    const phase = downbeatPhase(beats, pc, fKick, fSnare);
+    downbeats = beats.filter((_, i) => i % 4 === phase);
   } else {
     // no clear pulse: a slow fixed grid (the record turns slowly)
     const dur = mono.length / SR;

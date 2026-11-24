@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Soundscape Progress Report</title>
+<style>
+  @page { size: Letter; margin: 0.55in 0.7in; }
+  body { font: 10pt/1.34 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #111; background: #fff; margin: 0; }
+  h1 { font-size: 16pt; margin: 0 0 2pt; }
+  .sub { color: #555; margin: 0 0 12pt; }
+  h2 { font-size: 11.5pt; margin: 10pt 0 4pt; border-bottom: 1px solid #ccc; padding-bottom: 2pt; }
+  p { margin: 0 0 7pt; }
+  ul { margin: 0 0 7pt; padding-left: 16pt; }
+  li { margin: 0 0 2pt; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 8pt; font-size: 9pt; }
+  th, td { border: 1px solid #bbb; padding: 3pt 5pt; text-align: left; vertical-align: top; }
+  th { background: #f0f0f0; }
+  .ok { color: #1a6b2a; font-weight: 600; }
+  .part { color: #8a5a00; font-weight: 600; }
+  .no { color: #a11; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Soundscape: Progress Report (Milestone 2)</h1>
+<p class="sub">15-622 Final Project · Winston Dong · November 2026</p>
+
+<h2>Progress Reflection</h2>
+<p>I feel on track, and in some areas ahead of schedule. The interim goal was a working visualization with
+song selection and playback controls. I now have two complete songs. Stem mute/solo, which my proposal
+planned for after the milestone, also works.</p>
+<p>The project has also grown beyond the proposal in two directions:</p>
+<ul>
+  <li><b>How deeply the visuals connect to the music.</b> I moved from four generic stems to the
+  instruments each song actually uses. These include six separate drum pieces and a piano part transcribed
+  to MIDI.</li>
+  <li><b>Scalability.</b> The work now extends beyond two hand-tuned songs to any song a user brings.</li>
+</ul>
+<p>I am not yet satisfied with the musical depth of the mappings. So far, the visual parameters respond
+mainly to amplitude and loudness, pitch, and simple frequency content. The main goal for the rest of the
+semester is richer mappings, such as timbre, harmonic tension, and song structure.</p>
+
+<h2>Steps / Requirements Completed</h2>
+<p>The interim plan was Steps 1–4 and 6, and Requirements 1–2. Steps 1–4 are complete. Step 6 is complete
+with two songs instead of three. Parts of Steps 7–8 are also done.</p>
+<table>
+  <tr><th style="width:22%">Requirement</th><th style="width:12%">Status</th><th>What exists now</th></tr>
+  <tr><td>1. One-song prototype</td><td class="ok">Done</td>
+    <td><i>Stop This Flame</i> (Celeste) plays in full, not only a 60-second excerpt. Visual elements:
+      <ul>
+        <li>bass: a CQT "spectrum mountain"</li>
+        <li>beat: a record base locked to the downbeats</li>
+        <li>piano: rings of particles in circle-of-fifths sectors, driven by MIDI</li>
+        <li>vocals: a ring whose shape follows six vocal frequency bands</li>
+        <li>drums: light beams for six drum pieces</li>
+      </ul>
+      The picture is a pure function of playback time, so it stays correct after pausing and seeking. This is checked by automated seek tests.</td></tr>
+  <tr><td>2. Multi-song prototype</td><td class="part">Two songs</td>
+    <td>A second song, <i>Love Never Felt So Good</i> (Michael Jackson), has its own configuration. It
+      also has extra strings and brass stems. Songs change in the same page without a reload.</td></tr>
+  <tr><td>3. Control bar</td><td class="part">Partial</td>
+    <td>A tuning panel sets the brightness of each element, and an "Auto" button resets them. Keys turn each element on or off and reset the camera. Palette and motion controls are not built yet.</td></tr>
+  <tr><td>4. Musical-part exploration</td><td class="ok">Done early</td>
+    <td>A stem strip mutes or solos each stem, with "Mute all". The visuals follow what is audible: a muted stem's element shows "this part is silent".</td></tr>
+  <tr><td>5. Course connections and sync</td><td class="part">In progress</td>
+    <td>Implemented so far:
+      <ul>
+        <li>a dB scale and first-order envelopes for all levels</li>
+        <li>additive synthesis (harmonics 2–7) for the vocal ring's contour</li>
+        <li>a second-order damped impulse response for the kick (f = 8 Hz, ζ = 0.25)</li>
+        <li>a CQT spectrum for the bass</li>
+        <li>a tonal-centroid DFT over the circle of fifths for the piano</li>
+      </ul>
+      Drum beams start falling early so that they land exactly on the hit. The 100 ms check from a screen recording with captured audio is not done yet.</td></tr>
+  <tr><td>6. Reproducible deliverables</td><td class="part">In progress</td>
+    <td>The offline analysis is a scripted uv pipeline, and all parameters are in per-song configurations. Unit and end-to-end tests are in place, and the README has setup steps.</td></tr>
+</table>
+<p>Beyond the proposal, the project is now also a desktop app (Electron). A user can import any audio
+file and get a fast <b>instant layer</b>:</p>
+<ul>
+  <li><b>How it works:</b> the whole mix is analysed in a background worker: an STFT, spectral-flux onsets in
+  three bands, beat tracking, chroma, and f0.</li>
+  <li><b>Speed:</b> about 2–3 s per song.</li>
+  <li><b>Evaluation:</b> I tested it against the offline analysis of the two tuned songs.</li>
+</ul>
+
+<h2>Steps / Requirements Adjustments</h2>
+<ul>
+  <li><b>Two tuned songs instead of three.</b> I am spending the time on deeper visuals per song, and on
+  letting users bring their own songs. I would like your approval for this change.</li>
+  <li><b>Visual direction and platform.</b> I am using WebGPU (three.js) instead of WebGL. I replaced the
+  particle "layers" with a 3D floating garden in which each instrument is its own object. I also tried an
+  MLS-MPM liquid simulation and set it aside.</li>
+  <li><b>Separation.</b> I am using MVSEP RoFormer models and DrumSep instead of only htdemucs, which gives
+  more and cleaner parts. I also use Transkun to transcribe the piano to MIDI.</li>
+  <li><b>Course connections.</b> The proposal planned AS-, AM- and FM-inspired motion. AS is in the vocal
+  ring. I replaced the planned AM and FM motions with a second-order resonant response and with envelope,
+  spectrum and chroma mappings. For the final report I will document at least three methods, with equations
+  and timestamps. I also plan richer mappings:
+    <ul>
+      <li>timbre: spectral centroid and flux</li>
+      <li>harmonic tension and chord changes</li>
+      <li>vocal formants</li>
+      <li>stereo position</li>
+      <li>song sections from a self-similarity analysis</li>
+    </ul>
+  </li>
+  <li><b>Scalability: any song, in two layers.</b>
+    <ul>
+      <li><b>Sources:</b> imported files (done) and the user's own NetEase Cloud Music account (planned).</li>
+      <li><b>Instant layer:</b> done.</li>
+      <li><b>Deep layer (in progress):</b> uses the user's own MVSEP API key to separate stems. It then runs
+      the same feature pipeline as the tuned songs and upgrades the picture.</li>
+      <li><b>Model:</b> following your suggestion, I will also evaluate a recent multi-instrument
+      transcription model.</li>
+      <li><b>Licence:</b> the project will be open source and non-commercial.</li>
+      <li><b>Rules:</b> no audio is redistributed, and no streaming restrictions are bypassed.</li>
+    </ul>
+  </li>
+  <li><b>Remaining plan.</b>
+    <ol>
+      <li>Finish the deep layer and add palette and motion settings to the control bar.</li>
+      <li>Deepen the music–visual mappings.</li>
+      <li>Add NetEase playback.</li>
+      <li>Finish the 100 ms sync checks, recordings, documentation and the final report.</li>
+    </ol>
+    The two tuned songs remain the core of the evaluation. Each new part must keep them working.</li>
+</ul>
+<p style="color:#555;font-size:9.5pt">AI use: I make the design decisions and AI coding agents carry out most
+of the implementation. Every step is recorded in <code>docs/ai-usage-log.md</code>, including what AI did and what I decided.</p>
+</body>
+</html>

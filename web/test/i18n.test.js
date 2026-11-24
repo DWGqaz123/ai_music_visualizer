@@ -27,16 +27,16 @@ function indirectKeys() {
   const grab = (text) => {
     for (const m of text.matchAll(/'((?:\\'|[^'])*)'/g)) keys.add(unquote(m[1]));
   };
-  const tables = { 'ui/DeepPanel.js': ['STAGES', 'PART', 'INSTALL', 'DEVICE'], 'ui/PlayerBar.js': ['MODE_LABEL'], 'ui/Library.js': ['SOURCE', 'ANALYSIS'], 'ui/DeepPrompt.js': ['COST'], 'main-garden.js': ['PIECE_LABEL'] };
+  const tables = { 'ui/DeepPanel.js': ['STAGES', 'PART', 'INSTALL', 'DEVICE'], 'ui/PlayerBar.js': ['MODE_LABEL'], 'ui/Library.js': ['SOURCE', 'ANALYSIS'], 'ui/DeepPrompt.js': ['COST'], 'ui/DeepControls.js': ['LAYERS'], 'garden/tuning.js': ['PIECE_LABEL'] };
   for (const [f, names] of Object.entries(tables)) {
     const s = read(path.join(SRC, f));
     for (const n of names) grab(s.match(new RegExp(`const ${n} = \\{([^}]*)\\}`))[1].replace(/^\s*\w+:/gm, '').replace(/\b\w+: /g, ''));
   }
   const garden = read(path.join(SRC, 'main-garden.js'));
-  for (const m of garden.matchAll(/\blabel: '((?:\\'|[^'])*)'/g)) keys.add(unquote(m[1])); // stem chips, sliders
-  for (const m of garden.matchAll(/\blayer\('\w+', '([^']*)'/g)) keys.add(m[1]); // element sliders
-  for (const m of garden.matchAll(/\bsection: '([^']*)'/g)) keys.add(m[1]);
-  for (const m of garden.matchAll(/\{ curated: '([^']*)', deep: '([^']*)', instant: '([^']*)', live: '([^']*)' \}/g)) m.slice(1).forEach((k) => keys.add(k));
+  const tuning = read(path.join(SRC, 'garden/tuning.js'));
+  for (const m of (garden + tuning).matchAll(/\blabel: '((?:\\'|[^'])*)'/g)) keys.add(unquote(m[1])); // stem chips, sliders
+  for (const m of tuning.matchAll(/\blayer\('\w+', '([^']*)'/g)) keys.add(m[1]); // element sliders
+  for (const m of tuning.matchAll(/\bsection: '([^']*)'/g)) keys.add(m[1]);
   grab(read(path.join(SRC, 'ui/PlayerBar.js')).match(/const LABELS = \{([\s\S]*?)\};/)[1].replace(/'\s*\(.*?\)'|' \(\{mod\}.\)'|' \(L\)'/g, ''));
   keys.add(read(path.join(SRC, 'ui/DeepPanel.js')).match(/const NOTICE =\n([\s\S]*?);\n/)[1].split('\n').map((l) => unquote(l.trim().replace(/^'|' \+$|'$/g, ''))).join(''));
   // the Colours panel's items and messages (colours.js)
@@ -80,6 +80,10 @@ describe('switching', () => {
     setLang('zh');
     expect(tMessage(m)).toBe('网易云拒绝了请求（-460: 检测到您的网络环境存在风险）：请登录后再试 [exhigh: -460]');
     expect(tMessage('This song needs NetEase VIP [fee 1; exhigh: code 404]')).toBe('这首歌需要网易云会员 [fee 1; exhigh: code 404]');
+    expect(tMessage('NetEase temporarily blocked playback (-460). Try again in 45 s, or check playback in NetEase.')).toContain('请等待 45 秒后再试');
+    expect(tMessage('The NetEase login page returned HTTP 404.')).toContain('网易云登录页返回 HTTP 404');
+    expect(tMessage('The NetEase request timed out.')).toBe('网易云请求超时，请稍后再试。');
+    expect(tMessage('The NetEase audio download timed out.')).toBe('从网易云下载音频超时，请稍后再试。');
     expect(tMessage('The file was moved or deleted: /a/b.mp3. Import it again.')).toBe('文件已被移动或删除：/a/b.mp3。请重新导入。');
     expect(tMessage('Something new')).toBe('Something new');
   });

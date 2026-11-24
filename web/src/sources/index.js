@@ -73,7 +73,9 @@ function desktopSource(id, label) {
     },
     async audio(songId) {
       const ahead = takePrefetched(songKey(id, songId));
-      const { data } = await (ahead ?? plain(desktop.sources.audio(id, songId)));
+      const { data, error } = await (ahead ?? plain(desktop.sources.audio(id, songId)));
+      if (error) throw Object.assign(new Error(error.message), { kind: error.kind });
+      if (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength) return data.buffer;
       return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
     },
     async lyrics(songId) {
@@ -94,13 +96,11 @@ function neteaseSource() {
   };
 }
 
-// the next song's audio fetched ahead (the queue, player/Playback.js): one song kept, used once. A NetEase
-// song's bytes are fetched whole in the main process (its play URL is used straight away there, so it
-// cannot expire meanwhile); a failure is kept too, so the song change reports it.
+// Preload a local file for the queue. NetEase audio is requested when the song is opened.
 let prefetched = null; // { key, promise }
 export function prefetchAudio(key) {
   const { source, id } = parseKey(key);
-  if (!desktop || source === 'curated' || prefetched?.key === key) return;
+  if (!desktop || source !== 'local' || prefetched?.key === key) return;
   const promise = plain(desktop.sources.audio(source, id));
   promise.catch(() => {}); // (reported when the song is opened)
   prefetched = { key, promise };
@@ -114,7 +114,7 @@ function takePrefetched(key) {
 
 // the sources available here, in tab order
 export const SOURCES = [
-  curated,
+  ...(import.meta.env.MODE === 'desktop' ? [] : [curated]),
   ...(desktop ? [desktopSource('local', 'My files')] : []),
   ...(desktop ? [neteaseSource()] : []),
 ];

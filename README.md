@@ -1,7 +1,10 @@
 # Soundscape
 
-CMU 15-322 Intro to Computer Music final project: a stem-driven 3D "floating garden"
-visualizer (WebGPU) for hand-tuned songs. Design: [DESIGN.md](DESIGN.md).
+Soundscape is a local-first music player with an audio-driven WebGPU floating garden.
+The project is working toward a free desktop release with local music analysis and a
+companion site for visual templates. See the [product and architecture roadmap](docs/architecture.md)
+and the [design history](DESIGN.md). The [original course proposal](ICM%20-%20Proposal%20-%20Final%20Project.md)
+is preserved as a historical record.
 
 Audio files are **not** in the repository (`songs/` is git-ignored). Put your own
 copy of the song at `songs/<id>/original.flac`.
@@ -51,38 +54,86 @@ sandbox) were removed from the tree; they are in the git history.
 
 ## Desktop app (`desktop/`, Electron 45, work in progress)
 
+From the repository root, install the JavaScript dependencies once, then build and launch the desktop renderer.
+
 ```sh
-cd desktop
-npm install
-npm run dev        # serves web/ with Vite if needed, opens the garden in Electron
-npm test           # imported-file library (Node test runner)
-node test/e2e.mjs out ~/Music/a.mp3 ~/Music/b.flac   # real app: import, play, curated songs unchanged
-node test/instant-e2e.mjs out ~/Music/a.flac 30,60 [curated id]   # instant layer: timing, seek, fps, screenshots
-node test/deep-e2e.mjs out song.flac stems/   # deep layer with a mock MVSEP answering with stems you have
+npm --prefix web ci
+npm --prefix desktop ci
+npm --prefix desktop run build
+npm --prefix desktop start
 ```
+
+`start` loads `desktop/out/renderer` locally. Use `npm --prefix desktop run dev` for hot reload
+and the curated songs. Rebuild the renderer after frontend changes to test them in `start`.
+
+On first launch, import an audio file or sign in to NetEase and select a song. On later launches,
+the desktop player restores the previous song and position. The local build opens the song guide
+if a previously selected development-only sample is unavailable.
+
+If NetEase responds with `-460`, Soundscape pauses playback requests to NetEase for 60 seconds.
+Check the same song in the official NetEase app. If Soundscape reports an expired session, use
+**Log in again** in the NetEase tab to open a fresh NetEase login window.
 
 Import your own audio with File ▸ Import Audio Files… (⌘O), the "My files" tab of the song switcher, or
 by dropping files onto the window (mp3, m4a, flac, wav). An imported song gets the instant layer: the
-whole mix is analysed in a Web Worker in a few seconds (`web/src/instant/`), with a live analysis
-until then. The **Deep** panel (top right) takes your own MVSEP API key (checked with MVSEP, stored in
-the system keychain) and runs the deep layer: MVSEP separates the song with your account and credits,
-the local pipeline (`analysis/deep.py`, needs `uv` and `ffmpeg`) computes the same features as the
-curated songs, and the garden switches over at the next bar. Results are cached in the app's data
-folder (`features/`); the panel shows the size and clears it. The app keeps only the file's path and tags
-(`library.json` in the app's data folder); a song's id is a hash of the file's contents.
+whole mix is analysed in a Web Worker in a few seconds (`web/src/instant/`), with live analysis
+until then. The **Deep** panel offers optional local models. With these installed, the
+Lite tier can analyse a song locally without an MVSEP key. Jobs that require MVSEP
+use your own account and credits. The Python pipeline (`analysis/deep.py`, needs `uv`
+and `ffmpeg`) computes the same types of features as the curated songs. When the
+analysis is ready, **Switch now** uses it at the next bar line during playback.
+Results are cached in the app's data folder. The local library records the original
+file's path and tags and identifies it by a hash of its contents.
+
+### Build an Apple Silicon test package
+
+On an Apple Silicon Mac, install Node.js 24, the Xcode command line tools, and
+`uv` via Homebrew. Then build from the repository root.
+
+```sh
+npm --prefix web ci
+npm --prefix desktop ci
+npm --prefix desktop run package:mac
+```
+
+Extract `desktop/out/macos/Soundscape-0.1.0-mac-arm64.zip` and open the included
+`Soundscape.app`. This is a locally signed test build. Distribution to other
+Macs through GitHub Releases requires a Developer ID signing and notarization step.
+
+The app bundles `uv`, FFmpeg and the analysis scripts. For the first local analysis,
+connect to the internet and choose **Install** under **Deep ▸ Local models**.
+This downloads Python, the pinned dependencies and model weights into application
+data. Once installation succeeds, **Analyse on this computer** in the Lite tier
+works offline. Allow about 6 GB of free space for Python, dependencies, model
+weights, and the initial package cache. Use your own local audio for this check.
 
 ## Tests
 
+Run these from the repository root after installing the Web and Desktop npm dependencies.
+
 ```sh
-cd web
-npx vitest run                  # data layer, piano, garden mappings, song-change fall, instant analysis
+npm run check       # Web, Electron and Python tests, then the web and desktop renderer builds
+npm run test:e2e    # Chrome/WebGPU, Electron, and the built renderer with Vite stopped
+```
+
+Both commands use `uv` and `ffmpeg`. The end-to-end suite also needs Chrome with WebGPU support.
+It starts its own localhost server, generates two test tracks and timed lyrics, and exercises
+the real Python analysis pipeline with synthetic separation results. After stopping the server,
+it tests the built renderer's first launch, import, playback, and resume. No curated music,
+MVSEP key, or separation model install is needed. The beat tracker may fetch its checkpoint
+on first use. Screenshots go to `web/e2e-out/regression/`, or a path passed as
+`npm run test:e2e -- <outDir>`.
+
+For checks against the local curated audio, start the Web development server, then run from `web/`.
+
+```sh
 node test/instant-eval.mjs song.flac [events.json]   # instant layer on a real song: time, onsets / beats vs offline
-node test/garden-seek.mjs out      # same picture after seeks from different positions
+node test/garden-seek.mjs out      # match song-driven render state after seeks, save screenshots
 node test/garden-shots.mjs out 12,47 '' 1 song=<id>   # screenshots at fixed times
 node test/garden-record.mjs out 40 60   # video of 0:40-1:00 (no audio)
 ```
 
-### A/V sync check (Requirement 5)
+### A/V sync check
 
 Record the screen **with audio** (e.g. QuickTime + a loopback device), then:
 

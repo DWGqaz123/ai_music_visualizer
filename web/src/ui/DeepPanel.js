@@ -37,6 +37,7 @@ const PART = {
 };
 // the local models' install steps
 const INSTALL = {
+  runtime: 'Preparing Python and the beat model (1/3)',
   env: 'Installing PyTorch, audio-separator and Transkun (1/3)',
   weights: 'Downloading the SW and DrumSep weights (2/3)',
   test: 'Trying them on a few seconds of audio (3/3)',

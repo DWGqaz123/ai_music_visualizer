@@ -39,6 +39,8 @@ import sys
 import time
 from pathlib import Path
 
+from format_version import ANALYSIS_SCHEMA_VERSION
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -227,7 +229,7 @@ def compute(work: Path, song_id: str, tier: str, export: bool, title: str, artis
         step("export", lambda: export_mod.main(song_id))
         for wav in (song / "web").glob("*.wav"):
             wav.unlink()  # the app plays the compressed copies
-    summary = {"id": song_id, "tier": tier, "missing": missing, "stems": [s["id"] for s in conf["stems"]],
+    summary = {"schemaVersion": ANALYSIS_SCHEMA_VERSION, "id": song_id, "tier": tier, "missing": missing, "stems": [s["id"] for s in conf["stems"]],
                "seconds": times, "totalSeconds": round(time.time() - t0, 1)}
     import soundfile as sf
 

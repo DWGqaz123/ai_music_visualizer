@@ -1,16 +1,33 @@
-// Web Worker: runs the instant analysis (analysis.js) off the main thread. In: { left, right, sampleRate }
-// (Float32Arrays, transferred). Out: { ok, frames, names, data, events, act, notes, ms } with the
-// channel-major feature data and the piano activation transferred back, or { ok: false, error }.
+// Request one PCM chunk at a time, downmix it into a mono buffer and analyse that buffer.
 
-import { analyse } from './analysis.js';
+import { analyseMono, copyMono } from './analysis.js';
 
-self.onmessage = ({ data: { left, right, sampleRate } }) => {
+let mono;
+let sampleRate;
+let offset = 0;
+let startedAt;
+
+self.onmessage = ({ data }) => {
   try {
-    const r = analyse(left, right, { sampleRate });
-    const data = new Float32Array(r.frames * r.channels.length);
-    r.channels.forEach((c, i) => data.set(c.data, i * r.frames));
+    if (data.length !== undefined) {
+      mono = new Float32Array(data.length);
+      sampleRate = data.sampleRate;
+      startedAt = Date.now();
+    } else {
+      copyMono(mono, offset, data.left, data.right);
+      offset += data.left.length;
+    }
+    if (offset < mono.length) {
+      self.postMessage({ next: offset });
+      return;
+    }
+
+    const r = analyseMono(mono, { sampleRate });
+    const ms = Date.now() - startedAt;
+    const values = new Float32Array(r.frames * r.channels.length);
+    r.channels.forEach((c, i) => values.set(c.data, i * r.frames));
     const names = r.channels.map((c) => [c.stem, c.name]);
-    self.postMessage({ ok: true, frames: r.frames, names, data, events: r.events, act: r.piano.act, notes: r.piano.notes, ms: r.ms }, [data.buffer, r.piano.act.buffer]);
+    self.postMessage({ ok: true, frames: r.frames, names, data: values, events: r.events, act: r.piano.act, notes: r.piano.notes, ms }, [values.buffer, r.piano.act.buffer]);
   } catch (err) {
     self.postMessage({ ok: false, error: err.message });
   }

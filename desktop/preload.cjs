@@ -56,7 +56,7 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
   },
   netease: {
     status: () => ipcRenderer.invoke('netease:status'),
-    login: () => ipcRenderer.invoke('netease:login'),
+    login: (fresh = false) => ipcRenderer.invoke('netease:login', fresh),
     logout: () => ipcRenderer.invoke('netease:logout'),
     playlists: () => ipcRenderer.invoke('netease:playlists'),
     playlist: (id) => ipcRenderer.invoke('netease:playlist', id),

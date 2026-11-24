@@ -45,7 +45,8 @@ export class NeteaseView {
   accountHtml() {
     const s = this.status;
     if (this.loggingIn) return `<div class="ne-row ne-account"><span>${t('Log in in the NetEase window (QR code or password)…')}</span></div>`;
-    if (s?.loggedIn) return `<div class="ne-row ne-account"><span>${t('NetEase')} · ${esc(s.nickname ?? t('logged in'))}</span><button class="ne-btn" data-ne="logout">${t('Log out')}</button></div>`;
+    if (s?.loggedIn) return `<div class="ne-row ne-account"><span>${t('NetEase')} · ${esc(s.nickname ?? t('logged in'))}</span><button class="ne-btn" data-ne="relogin">${t('Log in again')}</button><button class="ne-btn" data-ne="logout">${t('Log out')}</button></div>`;
+    if (s?.expired) return `<div class="ne-row ne-account"><span>${t('Your NetEase session needs to be renewed')}</span><button class="ne-btn primary" data-ne="relogin" ${s.encryption ? '' : 'disabled'}>${t('Log in again')}</button></div>`;
     return `<div class="ne-row ne-account"><span>${t('Not logged in: only free songs play')}</span><button class="ne-btn primary" data-ne="login" ${s && !s.encryption ? 'disabled' : ''}>${t('Log in')}</button></div>`;
   }
 
@@ -114,11 +115,12 @@ export class NeteaseView {
 
   async act(what) {
     try {
-      if (what === 'login') {
+      if (what === 'login' || what === 'relogin') {
+        if (this.loggingIn) return;
         this.loggingIn = true;
         this.redraw();
         try {
-          const r = await this.source.account.login();
+          const r = await this.source.account.login(what === 'relogin');
           this.toast(`${r.nickname ? t('Logged in to NetEase as {name}', { name: r.nickname }) : t('Logged in to NetEase')}${r.warning ? ` · ${tMessage(r.warning)}` : ''}`, r.warning ? 8000 : undefined);
           await this.refresh();
         } finally {

@@ -269,8 +269,8 @@ export class Library {
       ${this.src.local ? `<div class="lib-section">${t('My files')} <span>${files.length}</span></div>
         ${this.onImport ? `<button class="sw-import">${t('Import audio files…')}</button><div class="sw-hint">${t('or drop mp3 / m4a / flac / wav files onto the window')}</div>` : ''}
         ${files.length ? songRows(files, current, this.rowOpts) : `<div class="sw-empty">${t('No imported songs yet.')}</div>`}` : ''}
-      <div class="lib-section">${t('Curated')} <span>${this.lists.curated.length}</span></div>
-      ${songRows(this.lists.curated, current, this.rowOpts)}`;
+      ${this.src.curated ? `<div class="lib-section">${t('Curated')} <span>${this.lists.curated.length}</span></div>
+        ${songRows(this.lists.curated, current, this.rowOpts)}` : ''}`;
   }
 
   render() {

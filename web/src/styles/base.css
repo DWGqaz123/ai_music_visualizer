@@ -1,0 +1,37 @@
+:root {
+  --bg: #020206;
+  --fg: #e6e6ee;
+  --muted: #8a8a99;
+  --panel: rgba(12, 12, 20, 0.72);
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}
+
+#app canvas:first-child {
+  display: block;
+}
+
+#status {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.hud {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  border-radius: 6px;
+  pointer-events: none;
+}

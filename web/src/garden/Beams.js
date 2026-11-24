@@ -9,9 +9,8 @@ import {
   varying, vec4,
 } from 'three/tsl';
 import { DEFAULT_PARAMS } from '../sim/params.js';
-import { GARDEN, RECORD_BOTTOM, beamsAt } from './gardenState.js';
+import { BEAM_PIECES, GARDEN, RECORD_BOTTOM, beamsAt } from './gardenState.js';
 
-export const BEAM_PIECES = ['kick', 'snare', 'toms', 'hh', 'ride', 'crash'];
 const CAP = 48; // beams per piece on screen at once
 
 // texture of a beam (brightness 0..~1.5) from: along (0 bottom .. 1 top), around (0..1), its length,

@@ -2,7 +2,7 @@
 // train, its tempo and beats, the chroma of a tone.
 import { describe, expect, it } from 'vitest';
 import { InstantPianoTrack } from '../src/data/InstantPianoTrack.js';
-import { FFT, FRAME_RATE, SR, analyse } from '../src/instant/analysis.js';
+import { FFT, FRAME_RATE, SR, analyse, analyseMono, copyMono } from '../src/instant/analysis.js';
 
 const secs = (s) => new Float32Array(Math.round(s * SR));
 const sine = (x, hz, amp = 0.5, from = 0, to = x.length / SR) => {
@@ -20,6 +20,18 @@ const argmaxBand = (r, m) => {
 };
 
 describe('instant analysis', () => {
+  it('chunked stereo downmix gives the same features, notes and events as whole-buffer input', () => {
+    const left = sine(secs(2), 110, 0.5);
+    const right = sine(secs(2), 220, 0.25);
+    const mono = new Float32Array(left.length);
+    for (let at = 0; at < left.length; at += 4093) {
+      copyMono(mono, at, left.subarray(at, at + 4093), right.subarray(at, at + 4093));
+    }
+    const whole = analyse(left, right);
+    const chunked = analyseMono(mono);
+    expect(chunked).toEqual({ ...whole, ms: chunked.ms });
+  });
+
   it('FFT: a bin-centred cosine puts its energy in that bin', () => {
     const n = 64;
     const f = new FFT(n);
