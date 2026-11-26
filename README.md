@@ -87,6 +87,20 @@ file's path and tags and identifies it by a hash of its contents.
 
 ### Visual scenes
 
+The web homepage is a template gallery. Preview Garden trio or Pulse Halo with
+the built-in demo, download a scene, or open it in the Workbench. Use **Add element**
+to place a block mountain, ribbon, ring, or another player element. Select a layer
+to move, rotate, resize, or flip it. Switch the canvas to **3D** to orbit the scene
+and move or rotate layers along the three axes. Use the layer list to hide or lock
+a layer and the inspector to rename or duplicate it. Undo and redo track changes
+for the current editing session. Drafts are saved in the current browser.
+Export a draft to import it in the desktop player.
+
+```sh
+npm --prefix web run dev              # http://localhost:5322/
+npm --prefix web run build:community  # web/dist, with the built-in demo and no local song files
+```
+
 The built-in [Garden trio scene](docs/scene-format/examples/garden-trio.soundscape.json)
 loads by default. With a song open in the desktop app, use **File ▸ Import Scene…**
 to preview and apply a `.soundscape.json` file. **Export Scene…** saves the current
@@ -154,6 +168,7 @@ For checks against the local curated audio, start the Web development server, th
 ```sh
 node test/instant-eval.mjs song.flac [events.json]   # instant layer on a real song: time, onsets / beats vs offline
 node test/garden-seek.mjs out      # match song-driven render state after seeks, save screenshots
+node test/community.mjs out       # template browsing, downloads, WebGPU demo and workbench
 node test/garden-shots.mjs out 12,47 '' 1 song=<id>   # screenshots at fixed times
 node test/garden-record.mjs out 40 60   # video of 0:40-1:00 (no audio)
 ```

@@ -2,10 +2,49 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="refresh" content="0; url=garden.html" />
-    <title>Soundscape</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Explore, preview and create music-reactive scenes for Soundscape." />
+    <title>Soundscape Community</title>
+    <link rel="icon" href="data:," />
   </head>
   <body>
-    <a href="garden.html">Soundscape garden</a>
+    <header class="topbar">
+      <div class="shell topbar-inner">
+        <a class="wordmark" href="./"><i class="mark" aria-hidden="true"></i>Soundscape</a>
+        <nav aria-label="Main navigation">
+          <a href="./" aria-current="page">Explore</a>
+          <a href="./workbench.html">Workbench</a>
+        </nav>
+        <a class="button primary topbar-action" href="./workbench.html"><span aria-hidden="true">+</span> <span>Create scene</span></a>
+      </div>
+    </header>
+    <main class="shell">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-content">
+          <h1 id="hero-title">Music in <em>motion.</em></h1>
+          <p>Explore audio-reactive scenes, then bring them into your Soundscape player.</p>
+          <a class="button primary" href="#templates">Explore templates</a>
+        </div>
+      </section>
+      <section id="templates" class="gallery" aria-labelledby="gallery-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="gallery-title">Public templates</h2>
+            <p>Preview a scene, download it, or make it your own.</p>
+          </div>
+          <label class="search">
+            <i aria-hidden="true"></i>
+            <input type="search" id="template-search" placeholder="Search templates" aria-label="Search templates" />
+          </label>
+        </div>
+        <div class="template-grid" id="template-grid"></div>
+        <p id="empty-gallery" role="status" hidden>No templates match your search.</p>
+      </section>
+    </main>
+    <footer class="shell footer">
+      <span>Soundscape Community</span>
+      <a href="https://github.com/DWGqaz123/ai_music_visualizer">GitHub</a>
+    </footer>
+    <script type="module" src="/src/community/gallery.js"></script>
   </body>
 </html>

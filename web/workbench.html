@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Workbench · Soundscape</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="shell topbar-inner">
+        <a class="wordmark" href="./"><i class="mark" aria-hidden="true"></i>Soundscape</a>
+        <nav aria-label="Main navigation">
+          <a href="./">Explore</a>
+          <a href="./workbench.html" aria-current="page">Workbench</a>
+        </nav>
+      </div>
+    </header>
+    <main class="shell studio">
+      <header class="section-heading studio-heading">
+        <div>
+          <h1>Workbench</h1>
+          <p>Arrange layers and connect them to the music.</p>
+        </div>
+        <div class="actions">
+          <div class="history-actions" role="group" aria-label="Edit history">
+            <button class="button" id="undo-edit" type="button" title="Undo (⌘/Ctrl+Z)" aria-keyshortcuts="Meta+Z Control+Z" disabled>Undo</button>
+            <button class="button" id="redo-edit" type="button" title="Redo (⌘/Ctrl+Shift+Z)" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" disabled>Redo</button>
+          </div>
+          <a class="button" id="preview-draft" href="./preview.html?draft=new" target="_blank" rel="noopener">Preview</a>
+          <button class="button primary" id="export-scene" type="button">Export scene</button>
+        </div>
+      </header>
+      <div class="studio-grid">
+        <section class="studio-panel layer-panel" aria-labelledby="layers-title">
+          <h2 id="layers-title">Layers</h2>
+          <div id="layer-list" class="layer-list"></div>
+          <div class="layer-actions">
+            <button class="button primary" type="button" id="open-palette" aria-haspopup="dialog">+ Add element</button>
+          </div>
+        </section>
+        <section class="studio-panel stage-panel" aria-labelledby="canvas-title">
+          <header>
+            <h2 id="canvas-title">Canvas</h2>
+            <div class="view-switch" role="group" aria-label="Canvas view">
+              <button class="button" type="button" data-view="2d" aria-pressed="true">2D</button>
+              <button class="button" type="button" data-view="3d" aria-pressed="false">3D</button>
+            </div>
+            <span id="canvas-hint">Drag to move. Use the handles to turn or resize.</span>
+          </header>
+          <canvas id="stage" aria-label="Scene layout. Use the inspector to move, rotate, resize and flip layers with the keyboard."></canvas>
+          <div id="stage-3d" aria-label="Perspective view" hidden>
+            <div class="space-tools" role="group" aria-label="3D tools">
+              <button class="button" type="button" data-tool="translate" aria-pressed="true">Move</button>
+              <button class="button" type="button" data-tool="rotate" aria-pressed="false">Rotate</button>
+              <button class="button" type="button" id="reset-camera">Reset view</button>
+            </div>
+          </div>
+          <p id="empty-stage" hidden>Add a layer to start your scene.</p>
+        </section>
+        <section class="studio-panel inspector" aria-labelledby="inspector-title">
+          <h2 id="inspector-title">Inspector</h2>
+          <label class="field">Scene name<input id="scene-name" type="text" maxlength="80" required /></label>
+          <label class="field color-field">Background<input id="scene-background" type="color" /></label>
+          <div id="layer-inspector"></div>
+        </section>
+      </div>
+      <p class="studio-status" id="studio-status" role="status">Drafts are saved in this browser.</p>
+    </main>
+    <dialog class="element-palette" id="element-palette" aria-labelledby="palette-title">
+      <header>
+        <h2 id="palette-title">Add element</h2>
+        <form method="dialog"><button class="button" type="submit">Close</button></form>
+      </header>
+      <div class="palette-grid" id="palette-grid"></div>
+    </dialog>
+    <script type="module" src="/src/community/workbench.js"></script>
+  </body>
+</html>

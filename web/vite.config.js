@@ -2,10 +2,16 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 const garden = resolve(import.meta.dirname, 'garden.html');
+const community = {
+  index: resolve(import.meta.dirname, 'index.html'),
+  workbench: resolve(import.meta.dirname, 'workbench.html'),
+  preview: resolve(import.meta.dirname, 'preview.html'),
+};
 
 // The browser and local development can load the curated songs under public/.
 export default defineConfig(({ mode }) => ({
-  publicDir: mode === 'desktop' ? false : 'public',
+  ...(mode === 'community' ? { base: './' } : {}),
+  publicDir: mode === 'desktop' || mode === 'community' ? false : 'public',
   server: { port: 5322 },
   build: mode === 'desktop' ? {
     outDir: resolve(import.meta.dirname, '../desktop/out/renderer'),
@@ -13,10 +19,7 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: { input: garden },
   } : {
     rollupOptions: {
-      input: {
-        index: resolve(import.meta.dirname, 'index.html'),
-        garden,
-      },
+      input: mode === 'community' ? community : { ...community, garden },
     },
   },
 }));

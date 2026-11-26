@@ -52,11 +52,12 @@ try {
   });
   await server.listen();
   const url = new URL('garden.html', server.resolvedUrls.local[0]).href;
-  const env = { ...process.env, SOUNDSCAPE_URL: url, SOUNDSCAPE_E2E_FIXTURE: '1' };
+  const env = { ...process.env, SOUNDSCAPE_URL: url, SOUNDSCAPE_COMMUNITY_URL: server.resolvedUrls.local[0], SOUNDSCAPE_E2E_FIXTURE: '1' };
   const tracks = ['Synthetic A.wav', 'Synthetic B.wav'].map((file) => path.join(fixture, file));
   const scenarios = [
     ['web', 'test/garden-seek.mjs', [path.join(out, 'garden')]],
     ['web', 'test/scene-preview.mjs', [path.join(out, 'scene-preview')]],
+    ['web', 'test/community.mjs', [path.join(out, 'community')]],
     ['desktop', 'test/e2e.mjs', [path.join(out, 'player'), ...tracks]],
     ['desktop', 'test/deep-e2e.mjs', [path.join(out, 'deep'), path.join(fixture, 'Synthetic A.wav'), path.join(fixture, 'model-output')]],
     ['desktop', 'test/netease-e2e.mjs', [path.join(out, 'netease'), tracks[0], path.join(fixture, 'model-output')]],
