@@ -14,8 +14,8 @@ import { esc } from './songList.js';
 
 export class ColourPanel {
   // store: { global, songs }; song(): { key, title } of the current song; on: { change(store), toast(msg) }
-  constructor(container, store, { song, on }) {
-    Object.assign(this, { store, song, on });
+  constructor(container, store, { song, on, defaults }) {
+    Object.assign(this, { store, song, on, defaults });
     this.layer = 'global';
     this.box = document.createElement('div');
     this.box.className = 'tune colours';
@@ -45,7 +45,7 @@ export class ColourPanel {
   }
 
   resolved() {
-    return resolve(this.store.global, this.store.songs[this.song().key]);
+    return resolve(this.store.global, this.store.songs[this.song().key], this.defaults);
   }
 
   // the store changed (the panel, or a song change): redraw when open
@@ -102,7 +102,7 @@ export class ColourPanel {
   }
 
   pick(id, hex, redraw) {
-    const changes = setItem(this.changes(), id, hex, inheritedHex(id, this.store.global, this.layer));
+    const changes = setItem(this.changes(), id, hex, inheritedHex(id, this.store.global, this.layer, this.defaults));
     this.store = withLayer(this.store, this.layer, this.song().key, changes);
     this.on.change(this.store);
     if (redraw) this.render();
@@ -130,7 +130,7 @@ export class ColourPanel {
       return;
     }
     let changes = this.changes();
-    for (const [id, hex] of Object.entries(r.colours)) changes = setItem(changes, id, hex, inheritedHex(id, this.store.global, this.layer));
+    for (const [id, hex] of Object.entries(r.colours)) changes = setItem(changes, id, hex, inheritedHex(id, this.store.global, this.layer, this.defaults));
     this.update(changes);
     this.on.toast(t('Colours imported into {layer}', { layer: this.layer === 'song' ? t('This song') : t('All songs') }));
   }

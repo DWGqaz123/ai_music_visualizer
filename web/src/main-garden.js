@@ -4,6 +4,7 @@ import { createGarden } from './garden/createGarden.js';
 import { STRINGS } from './garden/guitarState.js';
 import { gardenParams } from './garden/params.js';
 import { CURVE } from './garden/perceive.js';
+import { previewScene, trioScene } from './garden/sceneConfig.js';
 import { loadGardenSong } from './garden/song.js';
 import { createSongTransition } from './garden/songTransition.js';
 import { createGardenTuning } from './garden/tuning.js';
@@ -13,6 +14,7 @@ import { Playback, loadSaved } from './player/Playback.js';
 import { fromList } from './player/queue.js';
 import { drumSync } from './sim/frameState.js';
 import { SongSession } from './player/SongSession.js';
+import { sceneParameters, sceneSelection } from './scene/selection.js';
 import { SOURCES, analysedSongs, desktop, parseKey } from './sources/index.js';
 import { AutoHide } from './ui/AutoHide.js';
 import { ColourPanel } from './ui/ColourPanel.js';
@@ -54,6 +56,18 @@ async function main() {
   // ?song= opens that song instead)
   const saved = await loadSaved(desktop);
   const params = new URLSearchParams(location.search);
+  const builtIn = desktop ? trioScene() : previewScene(params.get('scene'));
+  const selection = sceneSelection({ storage: localStorage, builtIn });
+  const sceneParams = await sceneParameters(selection.definition);
+  let recoveringScene = false;
+  function restoreSceneAfterError(error) {
+    if (recoveringScene) return true;
+    if (!selection.rollback()) return false;
+    recoveringScene = true;
+    sessionStorage.setItem('soundscape-scene-error', error.message);
+    location.reload();
+    return true;
+  }
   const firstKey = params.get('song') ?? saved.current;
   const demo = SOURCES.some((source) => source.id === 'curated') ? DEFAULT_SONG : null;
   const isCurated = (songKey) => parseKey(songKey).source === 'curated';
@@ -67,7 +81,12 @@ async function main() {
     if (!garden) {
       if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (use Chrome, Edge or Safari 26+)');
       say('starting WebGPU…');
-      garden = await createGarden(app, params.get('strings'));
+      try {
+        garden = await createGarden(app, params.get('strings'), selection.definition, sceneParams.values);
+      } catch (error) {
+        restoreSceneAfterError(error);
+        throw error;
+      }
       ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' });
       say('loading song…');
     }
@@ -150,7 +169,7 @@ async function main() {
   // (colours.js; every element's colour is a uniform, so a change needs no rebuild)
   let colourStore = desktop ? await desktop.colours.load().catch(() => null) : null;
   colourStore ??= { global: {}, songs: {} };
-  const coloursFor = (key) => resolve(colourStore.global, colourStore.songs[key]);
+  const coloursFor = (key) => resolve(colourStore.global, colourStore.songs[key], garden.sceneColours);
   let shownColours = null; // what the elements show now
   let colourFade = null; // { from, to, start }: a song change, over COLOUR_FADE s
   const COLOUR_FADE = 1.5;
@@ -267,6 +286,9 @@ async function main() {
     showSong();
     if (!guided) playback.arrived(session.current.id);
   });
+  const handleScene = desktop?.scene ? (await import('./ui/SceneControls.js')).sceneCommands(desktop.scene, {
+    selection, currentSong: () => session.current, savePlayback: () => playback.saveNow(), reload: () => location.reload(), toast,
+  }) : null;
   desktop?.player.onCommand((action) => {
     if (action === 'playPause') bar.toggle();
     else if (action === 'previous') playback.previous();
@@ -274,6 +296,7 @@ async function main() {
     else if (action === 'volumeUp') playback.setVolume(playback.volume + 0.1);
     else if (action === 'volumeDown') playback.setVolume(playback.volume - 0.1);
     else if (action === 'mode') playback.cycleMode();
+    else handleScene?.(action);
   });
   // the interface's language (i18n.js): every part that shows text draws itself again; the desktop app's
   // menu too
@@ -298,7 +321,7 @@ async function main() {
   const makeTune = () => {
     const open = tune?.open ?? false;
     tune?.dispose();
-    tune = createGardenTuning(app, garden, session.current, { open, setCurve: (v) => (curve = v) });
+    tune = createGardenTuning(app, garden, session.current, { open, setCurve: (v) => (curve = v), sceneParams });
   };
   const refreshAnalysis = () => {
     hud.sampler = session.current.sampler;
@@ -312,6 +335,7 @@ async function main() {
   let saveColoursTimer = null;
   const colourPanel = desktop
     ? new ColourPanel(app, colourStore, {
+      defaults: garden.sceneColours,
       song: () => ({ key: session.current.id, title: switcher.find(session.current.id)?.title ?? '' }),
       on: {
         toast,
@@ -403,7 +427,7 @@ async function main() {
   let renderedAt;
   let renderedNumber = 0;
 
-  function frame() {
+  function drawFrame() {
     const song = session.current;
     const t = song.player.time();
     const dt = t - lastT;
@@ -430,6 +454,21 @@ async function main() {
     bar.update();
     hud.draw({ t, state: session.current.player.playing ? 'playing' : 'paused', latency: session.current.player.latency, sync: drumSync(t, session.current.drumTrack, gardenParams), piano: pf });
   }
+  let renderingStopped = false;
+  function stopRendering(error) {
+    if (renderingStopped) return;
+    renderingStopped = true;
+    console.error(error);
+    scene.renderer.setAnimationLoop(null);
+    if (!restoreSceneAfterError(error)) toast(t('Scene rendering stopped: {why}', { why: error.message }));
+  }
+  function frame() {
+    try {
+      drawFrame();
+    } catch (error) {
+      stopRendering(error);
+    }
+  }
 
   // exposed for automated checks (the song parts follow the current song)
   window.soundscape = {
@@ -450,6 +489,7 @@ async function main() {
     get falling() { return transition.active; },
     get renderedFrame() { return { song: renderedSong, time: renderedAt, number: renderedNumber }; },
     get analysis() { return session.current.analysis; },
+    get sceneName() { return selection.definition.meta.name; },
     get guitar() { return session.current.guitar; },
     get saxophone() { return session.current.saxophone; },
     get playback() { return playback; },
@@ -469,7 +509,13 @@ async function main() {
 
   say('');
   status.remove();
+  const sceneError = sessionStorage.getItem('soundscape-scene-error');
+  if (sceneError) {
+    sessionStorage.removeItem('soundscape-scene-error');
+    toast(t('Previous scene restored: {why}', { why: sceneError }));
+  }
   scene.renderer.setAnimationLoop(frame);
+  scene.renderer.backend.device?.addEventListener('uncapturederror', ({ error }) => stopRendering(error));
   switcher.reveal();
 }
 

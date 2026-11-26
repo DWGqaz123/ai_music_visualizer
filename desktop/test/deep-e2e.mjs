@@ -12,12 +12,17 @@
 // Screenshots of the string ring at a pluck, at the most distorted moment and with both radius candidates.
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { startMockMvsep } from './mock-mvsep.mjs';
 import { ANALYSIS_SCHEMA_VERSION } from '../../web/src/data/analysisFormat.js';
+import { EventTrack } from '../../web/src/data/EventTrack.js';
+import { FeatureSampler } from '../../web/src/data/FeatureSampler.js';
+import { bindSceneGuitar, stringConfig, trioScene } from '../../web/src/garden/sceneConfig.js';
+import { guitarFrame } from '../../web/src/garden/guitarState.js';
 
 const [out, song, stemsDir, mode = 'plain'] = process.argv.slice(2);
 const MODES = {
@@ -166,6 +171,18 @@ ok(rings.lit > rings.samples * (50 / 220) && rings.kind === want.piano, `piano r
 const g = await page.evaluate(() => ({ guitar: window.soundscape.guitar && { lead: window.soundscape.guitar.lead, onsets: window.soundscape.guitar.onsets.events.length }, shown: window.soundscape.guitarRing.mesh.visible }));
 ok(want.guitar ? g.guitar?.lead === want.guitar.lead && g.shown : !g.guitar && !g.shown, `string ring ${g.guitar ? `shown (lead ${g.guitar.lead}, ${g.guitar.onsets} plucks)` : 'not shown'}`);
 if (want.guitar) {
+  const feature = path.join(userData, 'features', cache[0], 'features');
+  const bytes = readFileSync(path.join(feature, 'features.f32'));
+  const sampler = new FeatureSampler(manifest, new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4));
+  const { onsets } = JSON.parse(readFileSync(path.join(feature, 'events.json'), 'utf8'));
+  const source = { sampler, onsets: new EventTrack(onsets.guitar), bounds: manifest.stems.guitar.strings.registersMidi, lead: g.guitar.lead };
+  const compiled = { ...source, sampler: bindSceneGuitar(sampler, () => true) };
+  const config = stringConfig(trioScene().elements.find((e) => e.type === 'string-ring'));
+  for (const curve of [1, 1.8]) for (let i = 0; i < sampler.frames; i++) {
+    const time = (i + 0.5) / sampler.frameRate;
+    assert.deepEqual(guitarFrame(time, compiled, config, null, curve), guitarFrame(time, source, undefined, null, curve));
+  }
+  console.log(`PASS string-ring: ${sampler.frames * 2} analysed frames, exact field equality (lead ${source.lead})`);
   // moments for the screenshots: the strongest pluck, the most distorted passage
   const moments = await page.evaluate(() => {
     const s = window.soundscape;
@@ -218,6 +235,11 @@ if (want.guitar) {
   ok(!mutedMove.heard && mutedMove.m === 0 && mutedMove.shown, `muted guitar: strings still (${mutedMove.m}), ring still there`);
   await page.click('.mixer-chip[data-id="guitar"]');
   await page.waitForTimeout(1500);
+  await page.evaluate(() => window.soundscape.player.setStem('guitar', { solo: true, mute: false }));
+  await page.waitForFunction(() => window.soundscape.player.audible('guitar') && !window.soundscape.player.audible('bass')
+    && window.soundscape.guitarRing.modes.array.some((v) => Math.abs(v) > 0.05));
+  await page.evaluate(() => window.soundscape.player.setStem('guitar', { solo: false }));
+  ok(true, 'the scene string ring follows guitar solo');
   await page.evaluate(async () => { await window.soundscape.player.play(); });
 }
 await page.click('.mixer-chip[data-id="bass"]');

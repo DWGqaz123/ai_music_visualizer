@@ -72,6 +72,10 @@ contextBridge.exposeInMainWorld('soundscapeDesktop', {
     load: () => ipcRenderer.invoke('colours:load'),
     save: (store) => ipcRenderer.invoke('colours:save', store),
   },
+  scene: {
+    pick: () => ipcRenderer.invoke('scene:pick'),
+    save: (text) => ipcRenderer.invoke('scene:save', text),
+  },
   player: {
     load: () => ipcRenderer.invoke('player:load'),
     save: (state) => ipcRenderer.invoke('player:save', state),

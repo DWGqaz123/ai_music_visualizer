@@ -156,17 +156,24 @@ export class RecordBase {
 
 // ---------- vocals: offset floating ring ----------
 export class VocalRing {
-  constructor(v = GARDEN.vocal) {
+  constructor(v = GARDEN.vocal, element = null) {
     this.v = v;
-    this.amps = uniformArray([0, 0, 0, 0, 0, 0], 'float');
+    const count = element ? (element.harmonics?.length ?? 0) : 6;
+    this.amps = uniformArray(Array(Math.max(1, count)).fill(0), 'float');
     this.phase = uniform(0);
     this.level = uniform(0); // (the tube's thickness)
     this.glowLevel = uniform(0); // the level and the envelope as brightness (through the brightness curve)
     this.glowEnv = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
+    if (element) {
+      this.sceneTube = uniform(0);
+      this.sceneLight = uniform(0);
+      this.sceneGain = uniform(1);
+    }
     this.show = uniform(1); // fade of the whole ring (the second singer's: only in a duet)
     this.visible = 1;
-    const R = v.radius;
+    const R = element?.radius ?? v.radius;
+    const wave = element?.wave ?? v.wave;
     const mat = new THREE.MeshBasicNodeMaterial();
     // torus in local xy; move each vertex's ring point along the radius (contour harmonics k = 2..7
     // driven by the six AS bands) and out of plane, and scale the tube with the vocal level
@@ -177,28 +184,43 @@ export class VocalRing {
       const tubeOff = p.sub(d.mul(R)).div(0.1); // unit tube offset (geometry tube = 0.1 < R)
       const radial = float(0).toVar();
       const lift = float(0).toVar();
-      for (let k = 0; k < 6; k++) {
+      for (let k = 0; k < count; k++) {
         const a = this.amps.element(k);
         const h = k + 2;
         const ph = this.phase.mul(k % 2 ? -(1 + 0.3 * k) : 1 + 0.3 * k);
         radial.addAssign(a.mul(cos(u.mul(h).add(ph).add(k * 1.7))));
         lift.addAssign(a.mul(sin(u.mul(h - 1).sub(ph).add(k * 0.9))));
       }
-      const tube = float(v.tube).add(this.level.mul(v.tubeLevel));
-      return d.mul(radial.mul(v.wave).add(1).mul(R)).add(vec3(0, 0, lift.mul(v.wave * 0.6 * R))).add(tubeOff.mul(tube));
+      const tube = this.sceneTube ?? float(v.tube).add(this.level.mul(v.tubeLevel));
+      return d.mul(radial.mul(wave).add(1).mul(R)).add(vec3(0, 0, lift.mul(wave * 0.6 * R))).add(tubeOff.mul(tube));
     })();
     this.colour = uniform(new THREE.Color(...v.color)); // (the Colours panel)
     const col = this.colour;
-    mat.colorNode = vec4(col.mul(float(0.04).add(this.glowLevel.mul(0.2)).add(this.glowEnv.mul(0.14))).mul(this.gain).mul(this.show), 1);
-    mat.mrtNode = mrt({ vocalGlow: float(1) }); // its own extra glow (SceneGPU.js VOCAL_GLOW)
+    const light = this.sceneLight ?? float(0.04).add(this.glowLevel.mul(0.2)).add(this.glowEnv.mul(0.14));
+    const lit = col.mul(light);
+    mat.colorNode = vec4((element ? lit.mul(this.sceneGain) : lit).mul(this.gain).mul(this.show), 1);
+    if (!element || element.glow === 'vocal') mat.mrtNode = mrt({ vocalGlow: float(1) });
     // tilted ring inside groups that turn slowly around the vertical garden axis and a horizontal one
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.1, 12, 480), mat);
     this.ring.frustumCulled = false;
-    this.ring.rotation.set(...v.tilt);
+    this.ring.rotation.set(...(element ? (element.transform?.tilt ?? [0, 0, 0]) : v.tilt));
+    this.mesh = new THREE.Group();
+    if (element) {
+      let parent = this.mesh;
+      this.turns = (element.transform?.rotate ?? []).map(({ axis }, i) => {
+        if (i > 0) {
+          const group = new THREE.Group();
+          parent.add(group);
+          parent = group;
+        }
+        return { axis, group: parent };
+      });
+      parent.add(this.ring);
+      return;
+    }
     // second turn around a horizontal axis (90 deg to the vertical one), nested inside the first
     this.tumble = new THREE.Group();
     this.tumble.add(this.ring);
-    this.mesh = new THREE.Group();
     this.mesh.add(this.tumble);
   }
 
@@ -219,6 +241,19 @@ export class VocalRing {
     this.mesh.position.set(x, y + f.lift, z);
     this.mesh.rotation.y = f.spin;
     this.tumble.rotation.x = f.tumble;
+  }
+
+  updateScene(frame) {
+    for (let i = 0; i < frame.harmonics.length; i++) this.amps.array[i] = frame.harmonics[i];
+    this.phase.value = frame.phase;
+    this.sceneTube.value = frame.tube;
+    this.sceneLight.value = frame.light;
+    this.sceneGain.value = frame.gain;
+    this.mesh.position.set(frame.position[0], frame.position[1], frame.position[2]);
+    for (let i = 0; i < this.turns.length; i++) {
+      const { axis, group } = this.turns[i];
+      group.rotation[axis] = frame.rotate[i];
+    }
   }
 }
 

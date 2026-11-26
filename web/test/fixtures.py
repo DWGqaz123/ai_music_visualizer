@@ -18,7 +18,7 @@ def write_json(path, value):
     path.write_text(json.dumps(value), encoding="utf-8")
 
 
-def synthesize(root):
+def synthesize(root, instrumental=False):
     rng = np.random.default_rng(4321)
     time = np.arange(DURATION * RATE) / RATE
     phase = np.mod(time, 0.5)
@@ -34,6 +34,17 @@ def synthesize(root):
     piano = (0.13 * np.sin(2 * np.pi * 329.63 * phase) + 0.04 * np.sin(2 * np.pi * 493.88 * phase)) * np.exp(-phase * 4)
     other = 0.03 * rng.uniform(-1, 1, len(time))
     stems = dict(vocals=voice, bass=bass, drums=drums, piano=piano, guitar=np.zeros_like(time), other=other)
+    if instrumental:
+        kick *= 1.75
+        hh *= 1.75
+        drums = kick + hh
+        stems["drums"] = drums
+        notes_hz = np.array([196, 246.94, 261.63, 329.63, 293.66, 246.94])
+        fundamental = notes_hz[np.floor(time * 4).astype(int) % len(notes_hz)]
+        pluck = np.mod(time, 0.25)
+        guitar_phase = 2 * np.pi * fundamental * pluck
+        stems["guitar"] = 0.21 * (np.sin(guitar_phase) + 0.28 * np.sin(2 * guitar_phase)) * np.exp(-pluck * 11)
+        stems["vocals"] = np.zeros_like(time)
     mix = sum(stems.values())
     model = root / "model-output"
     for directory in ("sw", "drumsep", "transkun"):
@@ -108,4 +119,4 @@ def write_curated(root, mix, stems, notes):
 
 if __name__ == "__main__":
     root = Path(sys.argv[1])
-    write_curated(root, *synthesize(root))
+    write_curated(root, *synthesize(root, sys.argv[2:] == ["instrumental"]))

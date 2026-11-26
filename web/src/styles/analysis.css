@@ -96,6 +96,14 @@
   justify-content: flex-end;
 }
 
+.scene-preview {
+  max-height: 80vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.scene-preview::backdrop { background: rgba(5, 5, 12, 0.65); }
+
 /* Deep panel: what the detection found */
 .deep-routing summary { cursor: pointer; font-size: 12px; opacity: 0.9; margin: 2px 0 6px; }
 .deep-routing table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 6px; }

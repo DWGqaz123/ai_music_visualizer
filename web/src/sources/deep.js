@@ -12,7 +12,7 @@
 //   blendSampler(a, b, t0, t1) -> a until t0, b after t1, crossfaded in between (instant -> deep)
 
 import { parseAudioManifest } from '../audio/SongPlayer.js';
-import { FeatureSampler } from '../data/FeatureSampler.js';
+import { FeatureSampler, bindChannel } from '../data/FeatureSampler.js';
 import { validateDeepAnalysis } from '../data/analysisFormat.js';
 import { InstantPianoTrack } from '../data/InstantPianoTrack.js';
 import { PianoTrack } from '../data/PianoTrack.js';
@@ -39,6 +39,7 @@ export function pianoFromStem(sampler, stem) {
     frames: sampler.frames,
     frameRate: sampler.frameRate,
     has: (s, n) => sampler.has(...at(s, n)),
+    bindChannel: (s, n) => bindChannel(sampler, ...at(s, n)),
     sample: (s, n, t) => sampler.sample(...at(s, n), t),
     channel: (s, n) => sampler.channel(...at(s, n)),
   };
@@ -100,7 +101,11 @@ const nothing = new Float32Array(1);
 export function withFallback(deep, inst) {
   const from = (stem, name) => (deep.sampler.has(stem, name) ? deep.sampler : STILL.has(stem) ? null : inst.sampler);
   const sampler = {
-    has: (stem, name) => deep.sampler.has(stem, name) || STILL.has(stem) || inst.sampler.has(stem, name),
+    has: (stem, name) => from(stem, name)?.has(stem, name) ?? false,
+    bindChannel(stem, name) {
+      const source = from(stem, name);
+      return source ? bindChannel(source, stem, name) : null;
+    },
     sample: (stem, name, t) => from(stem, name)?.sample(stem, name, t) ?? 0,
     channel: (stem, name) => from(stem, name)?.channel(stem, name) ?? nothing,
   };
@@ -114,6 +119,17 @@ export function blendSampler(a, b, t0, t1) {
   const k = (t) => Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
   return {
     has: (stem, name) => b.has(stem, name),
+    bindChannel(stem, name) {
+      const next = bindChannel(b, stem, name);
+      if (!next) return null;
+      const previous = bindChannel(a, stem, name);
+      return (t) => {
+        const w = k(t);
+        if (w >= 1) return next(t);
+        const value = previous?.(t) ?? 0;
+        return w <= 0 ? value : value + (next(t) - value) * w;
+      };
+    },
     sample: (stem, name, t) => {
       const w = k(t);
       if (w >= 1) return b.sample(stem, name, t);

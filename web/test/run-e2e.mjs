@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'vite';
@@ -56,17 +56,24 @@ try {
   const tracks = ['Synthetic A.wav', 'Synthetic B.wav'].map((file) => path.join(fixture, file));
   const scenarios = [
     ['web', 'test/garden-seek.mjs', [path.join(out, 'garden')]],
+    ['web', 'test/scene-preview.mjs', [path.join(out, 'scene-preview')]],
     ['desktop', 'test/e2e.mjs', [path.join(out, 'player'), ...tracks]],
     ['desktop', 'test/deep-e2e.mjs', [path.join(out, 'deep'), path.join(fixture, 'Synthetic A.wav'), path.join(fixture, 'model-output')]],
     ['desktop', 'test/netease-e2e.mjs', [path.join(out, 'netease'), tracks[0], path.join(fixture, 'model-output')]],
   ];
   for (const [pkg, script, args] of scenarios) await run(process.execPath, [script, ...args], path.join(root, pkg), env);
+  const instrumental = path.join(fixture, 'instrumental');
+  await mkdir(instrumental);
+  await run('uv', ['run', '--locked', 'python', '../web/test/fixtures.py', instrumental, 'instrumental'], path.join(root, 'analysis'));
+  await run(process.execPath, ['test/deep-e2e.mjs', path.join(out, 'guitar-lead'), path.join(instrumental, 'Synthetic A.wav'),
+    path.join(instrumental, 'model-output'), 'instrumental'], path.join(root, 'desktop'), env);
   await server.close();
   server = null;
   const desktopDir = path.join(root, 'desktop');
   delete env.SOUNDSCAPE_URL;
   await run('npm', ['run', 'build'], desktopDir);
   await run(process.execPath, ['test/e2e.mjs', path.join(out, 'desktop-build'), ...tracks], desktopDir, env);
+  await run(process.execPath, ['test/scene-e2e.mjs', path.join(out, 'scene-files'), tracks[0]], desktopDir, env);
   console.log(`Regression screenshots: ${out}`);
 } finally {
   await server?.close();

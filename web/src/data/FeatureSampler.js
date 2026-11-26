@@ -36,6 +36,13 @@ export class FeatureSampler {
     return FeatureSampler.interp(this.channel(stem, name), t * this.frameRate);
   }
 
+  bindChannel(stem, name) {
+    if (!this.has(stem, name)) return null;
+    const data = this.channel(stem, name);
+    const rate = this.frameRate;
+    return (t) => FeatureSampler.interp(data, t * rate);
+  }
+
   static interp(ch, x) {
     const last = ch.length - 1;
     if (!(x > 0)) return ch[0];
@@ -44,4 +51,9 @@ export class FeatureSampler {
     const f = x - i;
     return ch[i] + (ch[i + 1] - ch[i]) * f;
   }
+}
+
+export function bindChannel(sampler, stem, name) {
+  if (!sampler.has(stem, name)) return null;
+  return sampler.bindChannel ? sampler.bindChannel(stem, name) : sampler.sample.bind(sampler, stem, name);
 }

@@ -82,13 +82,12 @@ export function limit(id, rgb) {
 }
 
 // ---- layers ----
-// global, song: { id: '#rrggbb' } (the user's changes). The colours in use: { id: linear rgb }; an item
-// nobody changed is its default constant itself.
-export function resolve(global = {}, song = {}) {
+// global, song: { id: '#rrggbb' } (the user's changes). Scene defaults and the resolved colours use linear RGB.
+export function resolve(global = {}, song = {}, defaults = {}) {
   return Object.fromEntries(COLOURS.map((c) => {
     const hex = song?.[c.id] ?? global?.[c.id];
     const rgb = hex ? hexToRgb(hex) : null;
-    return [c.id, rgb ? limit(c.id, rgb) : c.value];
+    return [c.id, rgb ? limit(c.id, rgb) : (defaults[c.id] ?? c.value)];
   }));
 }
 
@@ -102,8 +101,8 @@ export function setItem(layer, id, hex, under) {
 }
 
 // the hex a layer inherits for an item: for a song, all songs' (or the default); for all songs, the default
-export const defaultHex = (id) => rgbToHex(BY_ID[id].value);
-export const inheritedHex = (id, global, layer) => (layer === 'song' ? global?.[id] ?? defaultHex(id) : defaultHex(id));
+export const defaultHex = (id, defaults = {}) => rgbToHex(defaults[id] ?? BY_ID[id].value);
+export const inheritedHex = (id, global, layer, defaults) => (layer === 'song' ? global?.[id] ?? defaultHex(id, defaults) : defaultHex(id, defaults));
 
 // per item, the labels of the items of its group it is too close to (instruments among themselves, drum pieces
 // among themselves): { id: [label…] }

@@ -1,6 +1,6 @@
 // Deep layer routing on the page: piano rings from the remainder's pitch classes, the instant layer for a missing role.
 import { describe, expect, it } from 'vitest';
-import { pianoFromStem, ringsFromStem, withFallback } from '../src/sources/deep.js';
+import { blendSampler, pianoFromStem, ringsFromStem, withFallback } from '../src/sources/deep.js';
 
 describe('piano rings from a stem', () => {
   // a fake sampler: 8 s at 86 fps; the middle ring plays G (pitch class 7) from 2 s, silence before
@@ -37,6 +37,7 @@ describe('piano channels from a stand-in stem', () => {
     const base = { frames: 10, frameRate: 86, has: (s, n) => `${s}/${n}` in own, sample: (s, n) => own[`${s}/${n}`], channel: (s, n) => [own[`${s}/${n}`]] };
     const s = pianoFromStem(base, 'other');
     expect(s.sample('piano', 'midi_tonal_re', 1)).toBe(0.5);
+    expect(s.bindChannel('piano', 'midi_tonal_re')(1)).toBe(0.5);
     expect(s.sample('piano', 'midi_register_all', 1)).toBe(0.7);
     expect(s.has('piano', 'midi_tonal_im')).toBe(false); // not there: the instant layer's
     expect(s.sample('piano', 'level', 1)).toBe(0.2);
@@ -55,10 +56,20 @@ describe('missing parts of a deep analysis', () => {
     expect(a.sampler.sample('bass', 'level', 1)).toBe(0.4); // the deep layer's own
     expect(a.sampler.sample('drums', 'level', 1)).toBe(0.7); // from the mix
     expect(a.sampler.sample('vocals', 'level', 1)).toBe(0); // no vocals: the ring rests
+    expect(a.sampler.has('vocals', 'level')).toBe(false);
+    expect(a.sampler.bindChannel('vocals', 'level')).toBeNull();
+    expect(a.sampler.bindChannel('drums', 'level')(1)).toBe(0.7);
     expect(a.sampler.sample('piano', 'midi_tonal_re', 1)).toBe(0);
     expect(a.sampler.channel('vocals', 'pitch_midi').length).toBe(1);
     expect(a.events.onsets.drums).toHaveLength(1);
     expect(a.piano.recent(10, 4)).toEqual([]); // not the mix's rings
     expect(a.guitar).toEqual({ lead: true });
+  });
+
+  it('binds the same interpolation across the instant-to-deep transition', () => {
+    const sampler = blendSampler(inst.sampler, deep.sampler, 1, 3);
+    const read = sampler.bindChannel('bass', 'level');
+    for (const time of [0, 1, 2, 3, 4]) expect(read(time)).toBe(sampler.sample('bass', 'level', time));
+    expect(sampler.bindChannel('vocals', 'level')).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import { Menu } from 'electron';
 const MENU_ZH = {
   File: '文件', 'Import Audio Files…': '导入音频文件…', Playback: '播放', 'Play / Pause        Space': '播放 / 暂停        空格',
   Previous: '上一首', Next: '下一首', 'Volume Up': '音量加', 'Volume Down': '音量减', 'Repeat Mode': '循环模式',
+  'Import Scene…': '导入场景…', 'Export Scene…': '导出场景…', 'Restore Default Scene': '恢复默认场景',
 };
 
 export function installMenu(lang, { importAudio, command }) {
@@ -16,6 +17,9 @@ export function installMenu(lang, { importAudio, command }) {
       label: L('File'),
       submenu: [
         { label: L('Import Audio Files…'), accelerator: 'CmdOrCtrl+O', click: () => importAudio() },
+        { id: 'importScene', label: L('Import Scene…'), click: () => command('importScene') },
+        { id: 'exportScene', label: L('Export Scene…'), click: () => command('exportScene') },
+        { id: 'restoreScene', label: L('Restore Default Scene'), click: () => command('restoreScene') },
         { type: 'separator' },
         mac ? { role: 'close' } : { role: 'quit' },
       ],

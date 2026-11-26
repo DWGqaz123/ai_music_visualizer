@@ -5,13 +5,13 @@
 
 import * as THREE from 'three/webgpu';
 import { Fn, abs, atan, cos, float, floor, pow, sin, uniform, uniformArray, varyingProperty, vec3, vec4, positionGeometry } from 'three/tsl';
-import { STRINGS, modeAmps } from './guitarState.js';
+import { modeAmps } from './guitarState.js';
 
 const SECTOR = (2 * Math.PI) / 12;
 const GEO_TUBE = 0.1; // tube radius of the geometry (scaled to the real one in the shader)
 
 export class GuitarRing {
-  constructor(g = STRINGS, radii = g.radii.wide) {
+  constructor(g, radii) {
     this.g = g;
     this.radii = radii;
     this.chroma = uniformArray(new Array(g.count * 12).fill(0), 'float');
@@ -25,6 +25,7 @@ export class GuitarRing {
     this.time = uniform(0);
     this.show = uniform(0); // fade of the whole ring
     this.gain = uniform(1); // brightness, live (tuning panel)
+    this.sceneGain = uniform(1);
     this.colour = uniform(new THREE.Color(...g.color)); // (the Colours panel; set while hidden too)
     this.visible = 0; // eased towards the target in update()
     this.mesh = new THREE.Group();
@@ -77,7 +78,7 @@ export class GuitarRing {
       const shiver = this.distortion.mul(lv).mul(g.shiver).mul(sin(th.mul(61).add(this.time.mul(47))).mul(sin(th.mul(23).sub(this.time.mul(31)))));
       // the light along the string: where it swings (the excitation: through the brightness curve, as
       // perceiveTo with the excitation's cap 1.5) and its level (through the curve already)
-      const swing = abs(disp).mul(1 / g.amp);
+      const swing = abs(disp).mul(g.amp === 0 ? 0 : 1 / g.amp);
       const lightS = this.curve.equal(1).or(swing.greaterThanEqual(1.5)).select(swing, pow(swing.div(1.5), this.curve).mul(1.5));
       lit.assign(lightS.add(this.glowLevel.element(i).mul(0.3)));
       const tube = float(g.tube).add(lv.mul(g.tubeLevel)).add(this.distortion.mul(lv).mul(g.tubeDist));
@@ -86,7 +87,7 @@ export class GuitarRing {
       return d.mul(r).add(vec3(0, 0, disp.mul(-g.lift))).add(tubeOff.mul(tube));
     })();
     const col = this.colour;
-    mat.colorNode = vec4(col.mul(this.glow.element(i).add(lit.mul(0.8))).mul(g.brightness).mul(this.show).mul(this.gain), 1);
+    mat.colorNode = vec4(col.mul(this.glow.element(i).add(lit.mul(0.8))).mul(g.brightness).mul(this.show).mul(this.gain).mul(this.sceneGain), 1);
     return mat;
   }
 

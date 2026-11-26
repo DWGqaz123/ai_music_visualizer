@@ -62,12 +62,17 @@ export class LiveSampler {
     this.octBins.forEach((r, i) => set(`vocals/as_a${i + 1}`, level(r), 0.01, 0.01));
   }
 
-  has() {
-    return true;
+  has(stem, name) {
+    return this.values.has(`${stem}/${name}`);
   }
 
   sample(stem, name) {
     return this.values.get(`${stem}/${name}`) ?? 0;
+  }
+
+  bindChannel(stem, name) {
+    const key = `${stem}/${name}`;
+    return () => this.values.get(key) ?? 0;
   }
 
   channel() {

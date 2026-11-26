@@ -12,7 +12,10 @@ function median(arr) {
 
 // Bind a song's analysis to the garden's event tracks and summit physics.
 export async function loadGardenSong(key, ctx, columns) {
-  const { player, data, analysis, loadLyrics, live = null, later = null } = await loadSongData(key, ctx);
+  return bindGardenSong(key, columns, await loadSongData(key, ctx));
+}
+
+export function bindGardenSong(key, columns, { player, data, analysis, loadLyrics, live = null, later = null }) {
   const song = { id: key, player, live, later, analysis, lyrics: null };
 
   // summit ball: the ground under it is the highest of the central columns
@@ -36,6 +39,7 @@ export async function loadGardenSong(key, ctx, columns) {
     const kicks = pieceTrack('kick');
     Object.assign(song, {
       sampler: a.sampler,
+      onsets: a.events.onsets,
       piano: a.piano,
       kicks,
       drumTrack: new EventTrack(a.events.onsets.drums ?? [], { minStrength: gardenParams.drumMinStrength }),

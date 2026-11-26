@@ -85,6 +85,30 @@ analysis is ready, **Switch now** uses it at the next bar line during playback.
 Results are cached in the app's data folder. The local library records the original
 file's path and tags and identifies it by a hash of its contents.
 
+### Visual scenes
+
+The built-in [Garden trio scene](docs/scene-format/examples/garden-trio.soundscape.json)
+loads by default. With a song open in the desktop app, use **File ▸ Import Scene…**
+to preview and apply a `.soundscape.json` file. **Export Scene…** saves the current
+definition, and **Restore Default Scene** brings back Garden trio.
+
+[Pulse Halo](docs/scene-format/examples/pulse-halo.soundscape.json) is a second scene
+with circles driven by bass and vocals and flashes driven by kicks. Import the file
+in the desktop player, or open `http://localhost:5322/garden.html?scene=pulse-halo`
+with the web development server and local demo assets available.
+
+### Local model downloads
+
+Choose **Install local models** under **Deep ▸ Local models** to download
+BS-Roformer-SW (six-stem separation) and MDX23C DrumSep (drum separation) for
+offline Lite analysis. Soundscape downloads both checkpoints into the app's
+data folder. The weights are distributed separately from the desktop installer.
+[Third-party model release](https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs)
+
+**These in-app downloads may be withdrawn at any time.** The original licenses
+for both checkpoints are still being verified. Local playback and instant
+visualization work without the weights. [License confirmation discussion](https://github.com/nomadkaraoke/python-audio-separator/discussions/323)
+
 ### Build an Apple Silicon test package
 
 On an Apple Silicon Mac, install Node.js 24, the Xcode command line tools, and
@@ -101,7 +125,7 @@ Extract `desktop/out/macos/Soundscape-0.1.0-mac-arm64.zip` and open the included
 Macs through GitHub Releases requires a Developer ID signing and notarization step.
 
 The app bundles `uv`, FFmpeg and the analysis scripts. For the first local analysis,
-connect to the internet and choose **Install** under **Deep ▸ Local models**.
+connect to the internet and choose **Install local models** under **Deep ▸ Local models**.
 This downloads Python, the pinned dependencies and model weights into application
 data. Once installation succeeds, **Analyse on this computer** in the Lite tier
 works offline. Allow about 6 GB of free space for Python, dependencies, model
@@ -117,9 +141,10 @@ npm run test:e2e    # Chrome/WebGPU, Electron, and the built renderer with Vite 
 ```
 
 Both commands use `uv` and `ffmpeg`. The end-to-end suite also needs Chrome with WebGPU support.
-It starts its own localhost server, generates two test tracks and timed lyrics, and exercises
-the real Python analysis pipeline with synthetic separation results. After stopping the server,
-it tests the built renderer's first launch, import, playback, and resume. No curated music,
+It starts its own localhost server, generates test music including a lead-guitar track and timed
+lyrics, and exercises the real Python analysis pipeline with synthetic separation results. After
+stopping the server, it tests the built renderer's first launch, playback, resume, and scene-file
+import, export, and rollback. No curated music,
 MVSEP key, or separation model install is needed. The beat tracker may fetch its checkpoint
 on first use. Screenshots go to `web/e2e-out/regression/`, or a path passed as
 `npm run test:e2e -- <outDir>`.

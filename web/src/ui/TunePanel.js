@@ -29,8 +29,8 @@ export class TunePanel {
     const sliders = items.filter((s) => !s.section);
     this.storageKey = storageKey;
     this.sliders = sliders;
-    this.values = {};
     const saved = load(storageKey);
+    this.values = saved;
 
     const box = document.createElement('div');
     box.className = 'tune';
@@ -48,11 +48,12 @@ export class TunePanel {
       const row = document.createElement('label');
       row.className = 'tune-row';
       row.innerHTML = s.toggle
-        ? `<span class="tune-label">${t(s.label)}</span><input type="checkbox" class="tune-toggle"><span class="tune-val"></span>`
-        : `<span class="tune-label">${t(s.label)}</span>
+        ? `<span class="tune-label"></span><input type="checkbox" class="tune-toggle"><span class="tune-val"></span>`
+        : `<span class="tune-label"></span>
         <input type="range" min="${s.min}" max="${s.max}" step="${s.step}">
         <span class="tune-val"></span>`;
       const input = row.querySelector('input');
+      row.querySelector('.tune-label').textContent = s.scope ? s.label : t(s.label);
       const val = row.querySelector('.tune-val');
       input.addEventListener(s.toggle ? 'change' : 'input', () => this.set(s, s.toggle ? input.checked : Number(input.value)));
       box.appendChild(row);
@@ -73,7 +74,12 @@ export class TunePanel {
       if (e.code === 'KeyT' && !(e.target instanceof HTMLInputElement && e.target.type !== 'range')) show(box.hidden);
     };
     window.addEventListener('keydown', this.onKey);
-    for (const s of sliders) this.set(s, (s.store ? load(s.store).value : saved[s.key]) ?? s.auto ?? s.value);
+    for (const s of sliders) {
+      let remembered = s.store ? load(s.store).value : s.scope ? load(s.scope)[s.key] : saved[s.key];
+      // Older versions wrote every slider's default on load. Keep genuine changes above template defaults.
+      if (s.previousDefault !== undefined && remembered === s.previousDefault && !saved._explicit?.[s.key]) remembered = undefined;
+      this.set(s, remembered ?? s.auto ?? s.value, false);
+    }
   }
 
   get open() {
@@ -85,7 +91,7 @@ export class TunePanel {
     this.box.remove();
   }
 
-  set(s, v) {
+  set(s, v, persist = true) {
     const r = this.rows.find((x) => x.s === s);
     const auto = s.auto ?? s.value;
     if (s.toggle) {
@@ -96,9 +102,13 @@ export class TunePanel {
       r.val.textContent = v.toFixed(2) + (Math.abs(v - auto) < 1e-9 ? ` ${t('auto')}` : '');
     }
     s.onInput(v);
+    if (!persist) return;
     if (s.store) save(s.store, { value: v });
+    else if (s.scope) save(s.scope, { ...load(s.scope), [s.key]: v });
     else {
       this.values[s.key] = v;
+      this.values._explicit ??= {};
+      this.values._explicit[s.key] = true;
       save(this.storageKey, this.values);
     }
   }

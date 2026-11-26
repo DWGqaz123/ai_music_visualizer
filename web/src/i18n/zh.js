@@ -3,6 +3,17 @@
 // [pattern, Chinese]; every pattern that matches is applied (the details in between are kept).
 
 export const ZH = {
+  "Scene rendering stopped: {why}": "场景渲染已停止：{why}",
+  "Previous scene restored: {why}": "已恢复上一个场景：{why}",
+  "Import Scene": "导入场景",
+  "Author: {value}": "作者：{value}",
+  "License: {value}": "许可：{value}",
+  "Unspecified": "未注明",
+  "Unavailable for this song: {items}": "这首歌用不到的元素：{items}",
+  "Apply Scene": "应用场景",
+  "Scene exported": "场景已导出",
+  "Scene file error: {why}": "场景文件错误：{why}",
+  "Scene Parameters": "场景参数",
   "Could not open that song: {why}": "无法打开这首歌：{why}",
   "Deep analysis running: {stage}": "深度分析进行中：{stage}",
   "Deep analysis ready: “Switch now” in the note, or open the song again": "深度分析已完成：点浮窗里的「立即切换」，或重新打开这首歌",

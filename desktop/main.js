@@ -28,6 +28,7 @@ import { httpApi, libraryApi } from './sources/netease/api.js';
 import { NeteaseSource } from './sources/netease/index.js';
 import { registerAnalysis } from './ipc/analysis.js';
 import { registerPreferences } from './ipc/preferences.js';
+import { registerScenes } from './ipc/scenes.js';
 import { registerSources } from './ipc/sources.js';
 import { RENDERER_PAGE, RENDERER_URL, serveRenderer } from './renderer.js';
 
@@ -138,6 +139,7 @@ app.whenReady().then(async () => {
   const importAudio = registerSources(handle, { sources, dataDir, window: () => win, send });
   const menuActions = { importAudio, command: (action) => send('player:command', action) };
   registerPreferences(handle, { settings, setLang: (lang) => installMenu(lang, menuActions) });
+  registerScenes(handle, { dialog, window: () => win });
   registerAnalysis(handle, { deep, settings, local, sources, client });
   installMenu('en', menuActions);
   createWindow();

@@ -8,8 +8,7 @@ import {
   Fn, abs, float, fract, instancedBufferAttribute, normalView, positionViewDirection, pow, smoothstep, uniform, uv,
   varying, vec4,
 } from 'three/tsl';
-import { DEFAULT_PARAMS } from '../sim/params.js';
-import { BEAM_PIECES, GARDEN, RECORD_BOTTOM, beamsAt } from './gardenState.js';
+import { RECORD_BOTTOM, beamsAt } from './gardenState.js';
 
 const CAP = 48; // beams per piece on screen at once
 
@@ -30,16 +29,18 @@ function texture(kind, along, around, len, facing, time) {
 }
 
 export class Beams {
-  constructor(b = GARDEN.drums.beams) {
+  constructor(b) {
     this.b = b;
     this.time = uniform(0);
     this.gain = uniform(b.gain); // overall beam brightness, live (tuning panel)
-    this.colours = Object.fromEntries(BEAM_PIECES.map((p) => [p, DEFAULT_PARAMS.drums[p].color])); // (the Colours panel)
+    this.sceneGain = uniform(1);
+    this.show = uniform(1);
+    this.colours = { ...b.colours };
     this.root = new THREE.Group();
     this.root.position.y = RECORD_BOTTOM - b.drop; // the landing plane
 
     const beamGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, true).translate(0, 0.5, 0); // base at y = 0
-    this.pieces = BEAM_PIECES.map((piece) => {
+    this.pieces = Object.keys(this.colours).map((piece) => {
       const p = b.pieces[piece];
       const info = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3); // alpha, length, landed
       info.setUsage(THREE.DynamicDrawUsage);
@@ -47,7 +48,7 @@ export class Beams {
       geo.setAttribute('aInfo', info);
       const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       const inf = varying(instancedBufferAttribute(info));
-      const colour = uniform(new THREE.Color(...DEFAULT_PARAMS.drums[piece].color)); // (the Colours panel)
+      const colour = uniform(new THREE.Color(...this.colours[piece])); // (the Colours panel)
       const col = colour;
       mat.colorNode = Fn(() => {
         const along = uv().y;
@@ -55,7 +56,7 @@ export class Beams {
         const tex = texture(p.texture, along, uv().x, inf.y, facing, this.time);
         // falling bolt: brightest at its head (bottom); standing column: bright at the plane, fading up
         const shape = inf.z.greaterThan(0.5).select(pow(float(1).sub(along), 0.8), pow(float(1).sub(along), 1.6));
-        return vec4(col.mul(tex.mul(shape).mul(inf.x).mul(this.gain)), 1);
+        return vec4(col.mul(tex.mul(shape).mul(inf.x).mul(this.gain).mul(this.sceneGain).mul(this.show)), 1);
       })();
       const mesh = new THREE.InstancedMesh(geo, mat, CAP);
       mesh.frustumCulled = false;
@@ -106,17 +107,19 @@ export class Beams {
 
   // a piece's colour (the Colours panel): the beams now, the ripples and flashes from the next frame
   setColour(piece, rgb) {
+    const view = this.pieces.find((p) => p.piece === piece);
+    if (!view) return;
     this.colours[piece] = rgb;
-    this.pieces.find((p) => p.piece === piece).colour.value.fromArray(rgb);
+    view.colour.value.fromArray(rgb);
   }
 
   // track: gardenState.BeamTrack; on: whether the drums are shown (heard); azimuth: the camera's orbit
   // angle (the beams keep their place in the view, sector 90 deg = towards the camera)
-  update(track, t, on = true, azimuth = 0) {
+  update(track, t, on = true, azimuth = 0, audible = null) {
     const { m4, q, p, s } = this.tmp;
-    this.root.rotation.y = azimuth;
+    this.root.rotation.y = this.b.anchor === 'world' ? 0 : azimuth;
     this.time.value = t;
-    const { beams, ripples, glows } = on ? beamsAt(track, t) : { beams: [], ripples: [], glows: [] };
+    const { beams, ripples, glows } = on && track ? beamsAt(track, t, undefined, audible) : { beams: [], ripples: [], glows: [] };
     for (const pc of this.pieces) {
       const list = beams.filter((x) => x.piece === pc.piece).slice(-CAP);
       list.forEach((x, i) => {
@@ -131,7 +134,8 @@ export class Beams {
       pc.info.needsUpdate = true;
     }
     const rl = ripples.slice(-CAP * 6);
-    const rg = this.gain.value / this.b.gain; // ripples follow the overall gain (1 at the default)
+    const gain = this.gain.value * this.sceneGain.value * this.show.value;
+    const rg = gain / this.b.gain; // 1 at the default
     rl.forEach((r, i) => {
       p.set(r.x, 0.001, r.z);
       s.set(2 * r.radius, 1, 2 * r.radius);
@@ -148,7 +152,7 @@ export class Beams {
       this.gPos.array.set([g.x, g.y, g.z], i * 3);
       this.gSize.array[i] = g.size;
       const c = this.colours[g.piece];
-      const a = g.alpha * this.gain.value;
+      const a = g.alpha * gain;
       this.gCol.array.set([c[0] * a, c[1] * a, c[2] * a], i * 3);
     });
     for (const at of [this.gPos, this.gSize, this.gCol]) at.needsUpdate = true;

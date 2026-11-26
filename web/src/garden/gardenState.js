@@ -292,7 +292,10 @@ export class Presence {
   update(active, t, dt) {
     if (this.last > t) this.last = -Infinity; // a seek back: what came before is not known
     if (active > this.p.threshold) this.last = t;
-    const want = t - this.last <= this.p.hold;
+    return this.fade(t - this.last <= this.p.hold, dt);
+  }
+
+  fade(want, dt) {
     this.want = want;
     this.value = want ? Math.min(1, this.value + dt / this.p.fadeIn) : Math.max(0, this.value - dt / this.p.fadeOut);
     return this.value;
@@ -364,8 +367,8 @@ export function beamSpots(times, p, runGap, seed = 0) {
       u = hash01(seed + 0.31, n);
       v = hash01(seed + 0.53, n);
       const a = 2 * Math.PI * hash01(seed + 0.77, n);
-      du = (p.step * Math.cos(a)) / arcLen;
-      dv = (p.step * Math.sin(a)) / radLen;
+      du = arcLen ? (p.step * Math.cos(a)) / arcLen : 0;
+      dv = radLen ? (p.step * Math.sin(a)) / radLen : 0;
     } else {
       [u, du] = reflect(u + du, du);
       [v, dv] = reflect(v + dv, dv);
@@ -397,7 +400,8 @@ export class BeamTrack {
     this.gamma = gamma;
     this.events = [];
     Object.entries(tracks).forEach(([piece, track], pi) => {
-      const spots = beamSpots(track.events.map((e) => e.t), b.pieces[piece], b.runGap, pi * 3.3);
+      const settings = b.pieces[piece];
+      const spots = beamSpots(track.events.map((e) => e.t), settings, b.runGap, settings.seed ?? pi * 3.3);
       track.events.forEach((e, n) => this.events.push({ t: e.t, s: Math.min(e.strength, 1.5), piece, x: spots[n][0], z: spots[n][1] }));
     });
     this.autoDim = densityDim(tracks, b.density);
@@ -443,7 +447,7 @@ export class BeamTrack {
 // visible beam segments, ripples, impact flashes and floating particles at t. Heights are relative to
 // the landing plane (0) upwards. Beam: { piece, x, z, y0, y1, width, alpha, landed }; ripple: { piece, x,
 // z, radius, alpha }; glow (flash or particle): { piece, x, y, z, size, alpha }.
-export function beamsAt(track, t, k = GARDEN.drums.kick) {
+export function beamsAt(track, t, k = GARDEN.drums.kick, audible = null) {
   const b = track.b;
   const im = b.impact;
   const top = b.sky - b.drop; // the sky above the plane
@@ -455,6 +459,7 @@ export function beamsAt(track, t, k = GARDEN.drums.kick) {
   for (let i = i0; i < i1; i++) {
     const e = track.events[i];
     const p = b.pieces[e.piece];
+    if (audible && p.event && !audible(p.event.stem)) continue;
     const age = t - e.t;
     if (age < 0) {
       // falling: the head reaches the plane exactly at the hit
@@ -466,7 +471,7 @@ export function beamsAt(track, t, k = GARDEN.drums.kick) {
     const env = eventEnvelope(age, b.attack, p.tau);
     if (env > 0.01) {
       let w = p.width * (0.5 + 0.5 * env);
-      if (e.piece === 'kick') w *= 1 + k.throb * Math.max(-0.8, kickImpulse(age, k) / hmax); // second-order throb
+      if (p.throb ?? e.piece === 'kick') w *= 1 + k.throb * Math.max(-0.8, kickImpulse(age, k) / hmax); // second-order throb
       beams.push({ piece: e.piece, x: e.x, z: e.z, y0: 0, y1: b.column, width: w, alpha: e.a * env, landed: true });
     }
     const q = age / p.rippleLife;
