@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { packager } from '@electron/packager';
 
 if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Build this package on an Apple Silicon Mac.');
@@ -55,9 +56,12 @@ try {
   }
   // Settings, analysis validation, and lyrics use these pure modules in the main process.
   for (const entry of ['colours.js', 'data/analysisFormat.js', 'data/bassSpectrum.js', 'data/EventTrack.js',
-    'garden/gardenState.js', 'garden/guitarState.js', 'garden/perceive.js', 'lyrics/parse.js', 'sim/params.js']) {
+    'garden/gardenState.js', 'garden/guitarState.js', 'garden/perceive.js', 'garden/saxState.js',
+    'lyrics/parse.js', 'sim/params.js']) {
     copy(path.join(root, 'web', 'src', entry), path.join(app, 'web', 'src', entry));
   }
+  // Load the staged settings module to catch missing transitive imports before signing.
+  await import(pathToFileURL(path.join(app, 'desktop/deep/settings.js')).href);
   copy(path.join(out, 'renderer'), path.join(resources, 'renderer'));
   for (const entry of ['chunks.py', 'common.py', 'deep.py', 'events.py', 'export.py', 'features.py', 'finalize.py',
     'format_version.py', 'ingest_mvsep.py', 'routing.py', 'separation_io.py', 'transcription.py', 'pyproject.toml', 'uv.lock',
