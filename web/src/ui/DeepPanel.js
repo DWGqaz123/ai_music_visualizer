@@ -150,7 +150,7 @@ function orchestralHtml(local, enabled, msg) {
       <button class="deep-btn" data-act="orchestralUninstall">${t('Uninstall')}</button>`;
   }
   return `${heading}<div class="deep-note">${t('Download about {size}.', { size: mb(o.bytes) })}
-    <a href="${esc(o.release)}" target="_blank" rel="noreferrer">ZFTurbo GitHub</a> · ${t('Weight licence unconfirmed')}</div>
+    <a href="${esc(o.release)}" target="_blank" rel="noreferrer">ZFTurbo GitHub</a> · ${t('Distribution permitted for Soundscape')}</div>
     <div class="deep-note">${t('On an M5 Pro, Mega alone took about 2 min 18 s and 8.2 GB for a 4-minute song.')}</div>
     ${o.memoryGB < 32 ? `<div class="deep-note warn">${t('Less than 32 GB of system memory. Separation may run out of memory.')}</div>` : ''}
     ${local.device === 'cpu' ? `<div class="deep-note warn">${t('Local separation will be slow on this computer')}</div>` : ''}

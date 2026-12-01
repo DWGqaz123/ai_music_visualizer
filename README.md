@@ -1,13 +1,21 @@
 # Soundscape
 
-Soundscape is a local-first music player with an audio-driven WebGPU floating garden.
-The project is working toward a free desktop release with local music analysis and a
-companion site for visual templates. See the [product and architecture roadmap](docs/architecture.md)
+Soundscape is an open-source, local-first music player with an audio-driven WebGPU
+floating garden. Run the [desktop player](#desktop-app-desktop-electron-45) to import
+and analyse your music or open the [scene gallery and workbench](#visual-scenes) to
+create a visual template. See the [product and architecture roadmap](docs/architecture.md)
 and the [design history](DESIGN.md). The [original course proposal](ICM%20-%20Proposal%20-%20Final%20Project.md)
 is preserved as a historical record.
 
-Audio files are **not** in the repository (`songs/` is git-ignored). Put your own
-copy of the song at `songs/<id>/original.flac`.
+For the curated-song development workflow, place your own audio at
+`songs/<id>/original.flac`. The community gallery includes a built-in demo.
+
+## License
+
+Soundscape's original software is licensed under the [GNU General Public License
+version 3](LICENSE) (`GPL-3.0-only`). Third-party dependencies and model weights
+retain their own terms. Scene files with a `meta.license` field use the license
+declared in the file.
 
 ## Offline analysis (`analysis/`, uv, Python 3.12)
 
@@ -40,8 +48,9 @@ npx vite            # http://localhost:5322/
 
 `web/public/songs/<id>/{features,web}` are symlinks into `songs/`.
 
-`garden.html` (the root URL redirects there; needs Chrome, Edge or Safari 26+). `?song=<id>` picks
-the song; songs are listed in `config/songs.json` and change in place (song switcher at the top).
+The root URL opens the template gallery. `garden.html` opens the curated-song
+player and requires Chrome, Edge or Safari 26+. `?song=<id>` picks a song from
+`config/songs.json`.
 The stem strip above the player mutes a stem (click) or solos it (double-click); the
 「调节」 panel (T) tunes brightness.
 
@@ -52,7 +61,7 @@ H = HUD, T = brightness panel, R = reset camera, L = lyrics,
 Earlier directions (WebGL2 particle "onion": tag `webgl2-baseline`; its WebGPU port and the MLS-MPM
 sandbox) were removed from the tree; they are in the git history.
 
-## Desktop app (`desktop/`, Electron 45, work in progress)
+## Desktop app (`desktop/`, Electron 45)
 
 From the repository root, install the JavaScript dependencies once, then build and launch the desktop renderer.
 
@@ -113,15 +122,15 @@ with the web development server and local demo assets available.
 
 ### Local model downloads
 
-Choose **Install local models** under **Deep ▸ Local models** to download
-BS-Roformer-SW (six-stem separation) and MDX23C DrumSep (drum separation) for
-offline Lite analysis. Soundscape downloads both checkpoints into the app's
-data folder. The weights are distributed separately from the desktop installer.
-[Third-party model release](https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs)
+Choose **Install local models** under **Deep ▸ Local models** to set up offline
+Lite analysis. The app downloads [BS-Roformer-SW and MDX23C DrumSep](https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs)
+for stem separation and installs Transkun for piano transcription. The optional
+**Orchestral stems** add-on downloads [Mega 53-stem v1](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.21)
+for experimental saxophone, brass, and strings separation.
 
-**These in-app downloads may be withdrawn at any time.** The original licenses
-for both checkpoints are still being verified. Local playback and instant
-visualization work without the weights. [License confirmation discussion](https://github.com/nomadkaraoke/python-audio-separator/discussions/323)
+Soundscape has permission to offer these model downloads. The weights are
+downloaded on demand into the app's data folder and follow their respective
+upstream terms. Local playback and instant visualization work without the weights.
 
 ### Build an Apple Silicon test package
 

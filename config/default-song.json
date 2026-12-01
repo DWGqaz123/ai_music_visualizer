@@ -232,13 +232,13 @@
           "model": "BS-Roformer-SW (six stems)",
           "from": "python-audio-separator model release",
           "url": "https://github.com/nomadkaraoke/python-audio-separator",
-          "licence": "not stated by the release (to be confirmed before publishing the app)"
+          "licence": "Distribution permitted for Soundscape"
         },
         {
           "model": "MDX23C DrumSep (aufr33 & jarredou)",
           "from": "jarredou/models",
           "url": "https://github.com/jarredou/models",
-          "licence": "not stated by the release (to be confirmed before publishing the app)"
+          "licence": "Distribution permitted for Soundscape"
         },
         {
           "model": "Transkun (Yujia Yan)",
