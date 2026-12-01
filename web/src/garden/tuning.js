@@ -1,4 +1,5 @@
 import { LYRIC_WALL } from '../lyrics/wall.js';
+import { parseKey } from '../sources/index.js';
 import { TunePanel } from '../ui/TunePanel.js';
 import { BLOOM, VOCAL_GLOW } from '../webgpu/SceneGPU.js';
 import { BEAM_PIECES, GARDEN } from './gardenState.js';
@@ -9,6 +10,7 @@ const PIECE_LABEL = { kick: 'Kick', snare: 'Snare', toms: 'Toms', hh: 'Hi-hat', 
 
 export function createGardenTuning(app, garden, song, { open, setCurve, sceneParams }) {
   const { scene, vocal, vocal2, guitarRing, beams, lyricWall, gainControls, stage } = garden;
+  const isNetease = parseKey(song.id).source === 'netease';
   const beamTrack = garden.beamTrackFor(song);
   const sceneSliders = sceneParams?.params.map((param) => ({
     ...param, key: `sceneParam:${param.id}`, step: 'any', scope: `garden-scene-params:${sceneParams.key}:${song.id}`,
@@ -45,8 +47,11 @@ export function createGardenTuning(app, garden, song, { open, setCurve, scenePar
       ...(beams ? [layer('gain', 'Drum beams', beams.gain, GARDEN.drums.beams.gain)] : []),
       { section: 'Lyrics' },
       layer('lyrics', 'Lyrics', gainControls.lyrics),
-      // (on or off for every song: kept apart from this song's values)
-      { key: 'translation', label: 'Translation', toggle: true, value: true, store: 'soundscape-lyrics-translation', onInput: (v) => (lyricWall.translation = v) },
+      {
+        key: 'translation', label: 'Translation', toggle: true, value: !isNetease,
+        store: isNetease ? 'soundscape-lyrics-translation:netease' : 'soundscape-lyrics-translation',
+        onInput: (v) => (lyricWall.translation = v),
+      },
       { key: 'lyricVocal', label: 'Lyric vocal glow', min: 0, max: 2, step: 0.01, value: 1, onInput: (v) => (lyricWall.vocalGlow = v) },
       { key: 'duetTint', label: 'Duet tint', min: 0, max: 1, step: 0.01, value: LYRIC_WALL.duet.tint, onInput: (v) => (lyricWall.duetTint = v) },
       // the drums on the lyrics: the current line's shake and the kick flash
