@@ -11,10 +11,14 @@ Usage:
 import argparse
 import json
 import re
+import sys
 import time
 from pathlib import Path
 
 from audio_separator.separator import Separator
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from separation_io import use_float_output  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = Path.home() / ".cache" / "audio-separator-models"
@@ -33,6 +37,7 @@ def run(song_id: str, job: str, drums: str) -> None:
     sep = Separator(output_dir=str(out), output_format="WAV", sample_rate=44100,
                     model_file_dir=str(MODEL_DIR))
     sep.load_model(model_filename=MODELS[job])
+    use_float_output(sep)
     t0 = time.time()
     files = sep.separate(str(src))
     elapsed = time.time() - t0

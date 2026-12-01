@@ -1,28 +1,23 @@
-// Song switcher (top centre): a pill with the current song that opens a list of song cards, each with
-// a small vinyl in the song's colours. Choosing a song calls onSelect(id) (the page changes the song
-// in place and calls setCurrent once it has); without onSelect the page is reloaded with ?song=<id>.
-// The full-screen fade only covers the first load (reveal). Songs come from config/songs.json.
-// Keys: Esc closes the list.
+// Song pill (top centre): the current song with a small vinyl in its colours. Hovering it brings out the
+// playing song's card and the library below it (Library.js); a click keeps them open. Choosing a song calls onSelect(key) (the
+// page changes the song in place and calls setCurrent once it has); without onSelect the page is reloaded
+// with ?song=<key>. A song change turns the pill's face (3D carousel). The full-screen fade only covers
+// the first load (reveal).
 
-function fmt(s) {
-  const m = Math.floor(s / 60);
-  return `${m}:${String(Math.round(s - m * 60)).padStart(2, '0')}`;
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-}
+import { Library } from './Library.js';
+import { t } from '../i18n.js';
+import { esc, ownMark, vinyl } from './songList.js';
 
 const OUT_MS = 420; // the old face's turn away (carousel-out, 0.45 s)
-
-const vinyl = (song, spinning) =>
-  `<span class="sw-vinyl${spinning ? ' spin' : ''}" style="--c1:${song.colors[0]};--c2:${song.colors[1]}"><span class="sw-label"></span></span>`;
+const UNKNOWN = { title: '', artist: '', colors: ['#888', '#444'] };
 
 export class SongSwitcher {
-  constructor(container, current, { onSelect = null } = {}) {
+  // analysis(): the playing song's layer (curated / deep / instant / live), shown on its card
+  // onQueue(action, song): a library row's "play next" / "add to queue"
+  constructor(container, current, { sources, onSelect = null, onImport = null, toast = () => {}, analysis = () => null, analysed = null, onQueue = null }) {
     this.current = current;
+    this.sources = sources;
     this.onSelect = onSelect;
-    this.songs = null;
     // full-screen fade: starts black and clears once the scene is up (reveal)
     this.fade = document.createElement('div');
     this.fade.className = 'sw-fade';
@@ -30,109 +25,112 @@ export class SongSwitcher {
     this.root = document.createElement('div');
     this.root.className = 'sw';
     container.appendChild(this.root);
-    document.addEventListener('click', (e) => {
-      if (!this.root.contains(e.target)) this.open(false);
+    this.library = new Library(document.body, {
+      sources,
+      current: () => this.current,
+      analysis,
+      analysed,
+      anchor: () => this.root.querySelector('.sw-pill')?.getBoundingClientRect(),
+      onSelect: (key, list) => this.select(key, list),
+      onImport,
+      toast,
+      onQueue,
     });
-    window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape') this.open(false);
-    });
-    this.load();
+    if (this.library.netease) this.library.netease.actions = !!onQueue;
+    this.render();
+    this.ready = this.refresh(); // (the lists and the current song's details)
   }
 
-  async load() {
-    try {
-      this.songs = (await fetch('config/songs.json').then((r) => r.json())).songs;
-    } catch {
-      return; // no index: no switcher
-    }
+  // read the lists again (after an import) and redraw
+  async refresh() {
+    await this.library.refresh();
+    await this.lookup(this.current);
     this.render();
+  }
+
+  find(key) {
+    return this.library.find(key);
+  }
+
+  // a song the library has not listed (e.g. opened from the address): its details from its source
+  async lookup(key) {
+    if (this.find(key)) return;
+    const i = key.indexOf(':');
+    const src = i < 0 ? null : this.sources.find((s) => s.id === key.slice(0, i));
+    try {
+      if (src) this.library.remember([await src.songDetail(key.slice(i + 1))]);
+    } catch {
+      // gone from the source: the pill stays empty
+    }
+  }
+
+  showSource(id) {
+    this.library.showMode(id);
+    this.library.open(true, { sticky: true });
   }
 
   // animate: the new face comes up from below (after the old one has turned away, see setCurrent)
   render(animate = false) {
-    const songs = this.songs;
-    const cur = songs.find((s) => s.id === this.current) ?? { id: this.current, title: this.current, artist: '', colors: ['#888', '#444'] };
-    const wasOpen = this.root.classList.contains('open');
+    const cur = this.find(this.current) ?? UNKNOWN;
     this.root.innerHTML = `
-      <button class="sw-pill" aria-haspopup="listbox" aria-expanded="false">
+      <button class="sw-pill" aria-haspopup="dialog" aria-label="${t('Songs')}">
         <span class="sw-face">${vinyl(cur, true)}
-        <span class="sw-now"><span class="sw-title">${esc(cur.title)}</span><span class="sw-artist">${esc(cur.artist)}</span></span></span>
+        <span class="sw-now"><span class="sw-title">${esc(cur.title)}${ownMark(this.current)}</span><span class="sw-artist">${esc(cur.artist)}</span></span></span>
         <svg class="sw-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
-      <div class="sw-menu" role="listbox" aria-label="Choose a song">
-        <div class="sw-head">Tracks · ${songs.length}</div>
-        ${songs
-          .map(
-            (s, i) => `
-          <button class="sw-item${s.id === this.current ? ' is-current' : ''}" role="option" aria-selected="${s.id === this.current}" data-id="${esc(s.id)}" style="--c1:${s.colors[0]};--c2:${s.colors[1]}">
-            <span class="sw-num">${String(i + 1).padStart(2, '0')}</span>
-            ${vinyl(s, s.id === this.current)}
-            <span class="sw-info">
-              <span class="sw-title">${esc(s.title)}</span>
-              <span class="sw-meta">${esc(s.artist)}${s.version ? ` · ${esc(s.version)}` : ''}</span>
-              <span class="sw-tags">${s.year ? `<span>${s.year}</span>` : ''}${s.bpm ? `<span>${s.bpm} BPM</span>` : ''}${s.duration ? `<span>${fmt(s.duration)}</span>` : ''}</span>
-            </span>
-            ${s.id === this.current ? '<span class="sw-eq" aria-label="Now playing"><i></i><i></i><i></i></span>' : ''}
-          </button>`,
-          )
-          .join('')}
-      </div>`;
-    this.open(wasOpen);
+      </button>`;
     if (animate) {
       const face = this.root.querySelector('.sw-face');
       face.classList.add('carousel-in');
       setTimeout(() => face.classList.remove('carousel-in'), 600);
     }
-    this.root.querySelector('.sw-pill').addEventListener('click', (e) => {
+    const pill = this.root.querySelector('.sw-pill');
+    pill.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.open(!this.root.classList.contains('open'));
+      clearTimeout(this.hoverTimer);
+      this.library.toggle();
     });
-    for (const item of this.root.querySelectorAll('.sw-item')) {
-      item.addEventListener('click', () => {
-        const id = item.dataset.id;
-        this.open(false);
-        if (id !== this.current) this.select(id);
-      });
-    }
+    // hovering: out after a short pause (not when the pointer only passes by)
+    pill.addEventListener('pointerenter', () => {
+      this.library.pointer('pill', true);
+      this.hoverTimer = setTimeout(() => this.library.open(true), 120);
+    });
+    pill.addEventListener('pointerleave', () => {
+      clearTimeout(this.hoverTimer);
+      this.library.pointer('pill', false);
+    });
   }
 
-  open(on) {
-    this.root.classList.toggle('open', on);
-    this.root.querySelector('.sw-pill')?.setAttribute('aria-expanded', String(on));
-  }
-
-  select(id) {
+  select(key, list = null) {
     if (this.onSelect) {
-      this.onSelect(id);
+      this.onSelect(key, list);
       return;
     }
     const url = new URL(location.href);
-    url.searchParams.set('song', id);
+    url.searchParams.set('song', key);
     location.assign(url);
   }
 
-  // the page now plays `id`. animate: 3D carousel turn, in two steps so nothing of the new song shows
+  // the page now plays `key`. animate: 3D carousel turn, in two steps so nothing of the new song shows
   // early: the old face turns up and away in place, then the new one is put in and comes up from below.
   // done() runs when the new song is shown.
-  setCurrent(id, { animate = false, done = null } = {}) {
+  setCurrent(key, { animate = false, done = null } = {}) {
+    const show = async () => {
+      this.current = key;
+      await this.lookup(key);
+      this.render(animate);
+      this.library.render();
+      done?.();
+    };
     const face = this.root.querySelector('.sw-face');
-    if (!animate || !face || !this.songs) {
-      this.current = id;
-      if (this.songs) this.render();
-      done?.();
-      return;
-    }
+    if (!animate || !face) return show();
     face.classList.add('carousel-out');
-    setTimeout(() => {
-      this.current = id;
-      this.render(true);
-      done?.();
-    }, OUT_MS);
+    setTimeout(show, OUT_MS);
   }
 
   // while a song change runs the switcher does not take another one
   setBusy(on) {
     this.root.classList.toggle('busy', on);
+    this.library.root.classList.toggle('busy', on);
   }
 
   reveal() {

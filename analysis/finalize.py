@@ -13,7 +13,7 @@ import json
 import numpy as np
 import soundfile as sf
 
-from common import ROOT, load_config, load_stem, song_dir, to_db
+from common import config_path, load_config, load_stem, song_dir, to_db
 
 
 def rms_db(x):
@@ -52,7 +52,7 @@ def main(song_id):
     for stem in conf["stems"]:
         stem["source"] = f"final/{stem['id']}"
     conf["hiddenStems"] = []
-    path = ROOT / "config" / f"{song_id}.json"
+    path = config_path(song_id)
     path.write_text(json.dumps(conf, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps(sources, indent=1, ensure_ascii=False))
 

@@ -1,0 +1,147 @@
+/* the queue drawer (ui/QueueDrawer.js), from the right */
+.queue {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  bottom: 96px;
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 24px));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(12, 12, 20, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transform: translateX(calc(100% + 24px));
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.queue.open {
+  transform: none;
+}
+
+.q-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 14px 8px 16px;
+}
+
+.q-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.q-meta {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.q-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+
+.q-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+}
+
+.q-item:hover,
+.q-item.is-current {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.q-item.dragging {
+  opacity: 0.4;
+}
+
+.q-item.drop-above {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.q-item.drop-below {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.q-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.q-main .sw-info {
+  min-width: 0;
+}
+
+.q-main .sw-title,
+.q-main .sw-meta {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.q-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+}
+
+.q-act,
+.sw-act {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.q-act:hover,
+.sw-act:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.q-item:not(:hover) .q-act {
+  opacity: 0;
+}
+
+/* library rows: "play next" / "add to queue" on hover */
+.sw-row {
+  position: relative;
+}
+
+.sw-acts {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(20, 20, 32, 0.92);
+  transform: translateY(-50%);
+}
+
+.sw-row:hover .sw-acts {
+  display: flex;
+}

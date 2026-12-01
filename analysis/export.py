@@ -41,21 +41,23 @@ def encode_aac(src: Path, dst: Path, codec: str) -> int:
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(dst), str(dec)], check=True)
         a, sr = sf.read(src, dtype="float32", always_2d=True)
         b, _ = sf.read(dec, dtype="float32", always_2d=True)
-    # lag: cross-correlation over 1 s at the loudest point of the source
+    # lag: cross-correlation over 1 s at the loudest point of the source (moving average by cumulative
+    # sum, correlation over +-4096 samples by FFT)
     m = a.mean(axis=1)
     n = sr
-    env = np.convolve(np.abs(m), np.ones(n) / n, mode="valid")
-    s0 = int(np.argmax(env))
-    seg = m[s0 : s0 + n]
-    other = b.mean(axis=1)
-    best, lag = -np.inf, 0
-    for L in range(-4096, 4097):
-        if s0 + L < 0 or s0 + L + n > len(other):
-            continue
-        c = float(np.dot(seg, other[s0 + L : s0 + L + n]))
-        if c > best:
-            best, lag = c, L
-    return lag
+    c = np.concatenate([[0.0], np.cumsum(np.abs(m), dtype=np.float64)])
+    s0 = int(np.argmax(c[n:] - c[:-n]))
+    seg = m[s0 : s0 + n].astype(np.float64)
+    other = b.mean(axis=1).astype(np.float64)
+    W = 4096
+    lo, hi = max(0, s0 - W), min(len(other), s0 + n + W)
+    win = other[lo:hi]
+    size = 1 << int(np.ceil(np.log2(len(win) + n)))
+    xc = np.fft.irfft(np.fft.rfft(win, size) * np.conj(np.fft.rfft(seg, size)), size)  # xc[k] = sum seg[i] * win[i + k]
+    ks = np.arange(0, len(win) - n + 1)
+    lags = ks + lo - s0
+    keep = np.abs(lags) <= W
+    return int(lags[keep][np.argmax(xc[ks][keep])])
 
 
 def main(song_id: str) -> None:

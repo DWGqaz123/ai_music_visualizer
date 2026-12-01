@@ -6,8 +6,9 @@
 // and colour into storage buffers read by ParticleViewGPU.
 
 import {
-  Fn, float, floor, instanceIndex, instancedArray, int, min, mix, sign, smoothstep, uniform, uniformArray, vec3, vec4,
+  Fn, float, floor, instanceIndex, instancedArray, int, min, mix, pow, sign, smoothstep, uniform, uniformArray, vec3, vec4,
 } from 'three/tsl';
+import { Color } from 'three/webgpu';
 import { fmod, shaderLib } from './tslCommon.js';
 
 export class ParticleSimGPU {
@@ -49,11 +50,13 @@ export class ParticleSimGPU {
     // ---- per-particle render data ----
     this.view = {
       pianoAct: uniformArray(new Array(36).fill(0), 'float'),
-      pianoLevel: uniform(0),
+      pianoLevel: uniform(0), // (as brightness: through the brightness curve already)
+      curve: uniform(1), // the brightness curve (garden/perceive.js), for the sector activation
       sizeK: uniform(0.01), // world sprite size per unit `size`
+      pianoColor: uniform(new Color(...params.pianoColor)), // (the Colours panel)
     };
     const V = this.view;
-    const baseColor = vec3(...params.pianoColor);
+    const baseColor = V.pianoColor;
 
     this.renderKernel = Fn(() => {
       const b4 = this.base.element(instanceIndex);
@@ -69,10 +72,15 @@ export class ParticleSimGPU {
       const actOwn = V.pianoAct.element(ring.mul(12).add(int(fmod(kk, float(12)))));
       const actNb = V.pianoAct.element(ring.mul(12).add(int(fmod(kk.add(sign(f)), float(12)))));
       const act = own.mul(actOwn).add(own.oneMinus().mul(actNb));
-      const hammer = lib.hammerSum(a, b4.y);
+      const both = lib.hammerLight(a, b4.y);
+      const hammer = both.x; // (the size, the whitening)
+      // brightness: the activation through the brightness curve, and the hammer pulses with their velocities
+      // through it (tslCommon.js)
+      const actL = V.curve.equal(1).select(act, pow(act.clamp(0, 1), V.curve));
+      const hammerL = both.y;
       const d = lib.angDiff(a, U.tonalAngle).div(U.pointerWidth);
       const pointer = U.tonalMag.mul(d.mul(d).negate().exp());
-      const bright = float(0.03).add(V.pianoLevel.mul(0.04)).add(act.mul(1.1)).add(min(hammer, 1.5).mul(1.2)).add(pointer.mul(0.25));
+      const bright = float(0.03).add(V.pianoLevel.mul(0.04)).add(actL.mul(1.1)).add(min(hammerL, 1.5).mul(1.2)).add(pointer.mul(0.25));
       const sizeU = float(0.6).add(act.mul(0.7)).add(min(hammer, 1.0).mul(0.6));
       // note: TSL's method form t.mix(a, b) means mix(a, b, t), so use the function form
       const color = mix(baseColor, vec3(1.0, 0.95, 0.85), min(hammer, 1.0).mul(0.5));

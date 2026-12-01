@@ -1,4 +1,7 @@
 # Soundscape: An Interactive AI Music Visualizer
+
+> Historical course proposal. The original course goals are frozen. See the [product and architecture roadmap](docs/architecture.md) for current project goals.
+
 ## Overview
 
 I will develop Soundscape, a music visualization project exploring how sound can be expressed through visual form and motion. As an initial direction, I plan to turn different musical parts into coordinated visual layers. AI source separation could provide estimates of drums, bass, vocals, and other accompaniment to drive elements such as ripples, evolving shapes, ribbons, or particles. The visual approach and implementation platform will remain open to refinement through prototyping and discussion with the instructor.

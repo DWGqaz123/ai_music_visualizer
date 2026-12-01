@@ -2,6 +2,7 @@
 // playhead, drum events (low = red up, high = violet down), the piano rings' sectors and a sync box
 // that lights with the drum envelope (frameState.drumSync) — for checking audio/visual alignment in
 // screen recordings (analysis/sync_check.py).
+import { t } from '../i18n.js';
 
 const STORE_KEY = 'soundscape-hud'; // 'hidden' when the listener closed it (this browser)
 
@@ -21,12 +22,9 @@ export class Hud {
     this.closeBtn = document.createElement('button');
     this.closeBtn.className = 'hud-close';
     this.closeBtn.textContent = '×';
-    this.closeBtn.title = 'Hide monitor (H)';
-    this.closeBtn.setAttribute('aria-label', 'Hide monitor');
     this.openBtn = document.createElement('button');
     this.openBtn.className = 'hud-open';
-    this.openBtn.textContent = 'Monitor';
-    this.openBtn.title = 'Show monitor (H)';
+    this.labels();
     container.append(this.closeBtn, this.openBtn);
     this.closeBtn.addEventListener('click', () => this.toggle());
     this.openBtn.addEventListener('click', () => this.toggle());
@@ -56,6 +54,14 @@ export class Hud {
     // bottom-right corner of the HUD (the top edge is under the song switcher on mid-size screens)
     this.closeBtn.style.left = `${16 + this.w - 30}px`;
     this.closeBtn.style.top = `${16 + this.h - 30}px`;
+  }
+
+  // its two buttons' names, in the interface's language (the monitor itself is a developer read-out: English)
+  labels() {
+    this.closeBtn.title = `${t('Hide monitor')} (H)`;
+    this.closeBtn.setAttribute('aria-label', t('Hide monitor'));
+    this.openBtn.textContent = t('Monitor');
+    this.openBtn.title = `${t('Show monitor')} (H)`;
   }
 
   toggle() {

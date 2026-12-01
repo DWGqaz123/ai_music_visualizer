@@ -6,10 +6,13 @@
 //   drums  -> beams of light falling from the sky round the record, landing on a plane just below it
 //             with a ripple; thickness / colour / texture per drum piece, runs of hits in a row
 
+import { BASS_SPECTRUM } from '../data/bassSpectrum.js';
 import { eventEnvelope } from '../data/EventTrack.js';
+import { perceive } from './perceive.js';
 
 const RECORD_THICKNESS = 0.05;
 export const RECORD_BOTTOM = -RECORD_THICKNESS; // y_r: the record's underside (its top is y = 0)
+export const BEAM_PIECES = ['kick', 'snare', 'toms', 'hh', 'ride', 'crash'];
 
 export const GARDEN = {
   mountain: {
@@ -26,7 +29,7 @@ export const GARDEN = {
   },
   // ball on the summit of the mountain (world units, seconds)
   ball: {
-    radius: 0.09,
+    radius: 0.135, // (0.09 until 2026-11-13: the student made it 50 % bigger)
     footprint: 0.21, // columns within this distance of the axis carry the ball (centre + 2 rings, so it is never sunk)
     gravity: 5.0, // floaty
     maxLaunch: 2.6, // m/s cap on the throw (max hop ~ v^2 / 2g = 0.68)
@@ -58,6 +61,9 @@ export const GARDEN = {
     pitchLift: 0.012, // ring height per semitone from the median vocal pitch
     color: [0.72, 0.58, 1.0], // light purple
   },
+  // the second singer of a duet (deep layer): the same ring tilted and turning the other way, bright red
+  // (the student's choice, 2026-11-12; the kick beams' red is 1.0 0.16 0.22, in another place and shape)
+  vocal2Color: [1.0, 0.2, 0.25],
   // drums (tuned by eye). Times in s, lengths in world units.
   drums: {
     // Every drum hit is a beam of light falling from the sky (y = `sky`) at `fallSpeed`, timed to land
@@ -88,12 +94,15 @@ export const GARDEN = {
         // the camera looks from 90 deg: crash in front, the other five on the two sides (left ~180 deg,
         // right ~0 deg), reaching back into the depth (up to ~40 deg past the side) but none behind,
         // 12 deg gaps between neighbouring pieces
-        snare: { sector: [132, 156], r: [2.4, 3.6], width: 0.08, tau: 0.25, ripple: 0.5, rippleLife: 0.6, step: 0.16, bits: 8, texture: 'spiral' },
-        hh: { sector: [168, 192], r: [2.4, 3.6], width: 0.025, tau: 0.12, ripple: 0.22, rippleLife: 0.35, step: 0.1, bits: 3, texture: 'sharp' },
-        toms: { sector: [204, 228], r: [2.4, 3.6], width: 0.1, tau: 0.35, ripple: 0.55, rippleLife: 0.9, step: 0.16, bits: 8, texture: 'core' },
-        kick: { sector: [-24, 12], r: [2.4, 3.6], width: 0.14, tau: 0.3, ripple: 0.7, rippleLife: 0.8, step: 0.18, bits: 10, texture: 'core' },
-        ride: { sector: [24, 48], r: [2.4, 3.6], width: 0.04, tau: 0.25, ripple: 0.3, rippleLife: 0.5, step: 0.12, bits: 4, texture: 'core' },
-        crash: { sector: [65, 115], r: [2.3, 3.0], width: 0.35, tau: 1.0, ripple: 1.4, rippleLife: 1.6, step: 0.3, bits: 18, texture: 'haze' },
+        // radii 0.5 further out since 2026-11-12 (the student: more room round the garden; the string ring now
+        // reaches 2.40, 2.6 swinging): was 2.4..3.6, crash 2.3..3.0
+        snare: { sector: [132, 156], r: [2.9, 4.1], width: 0.08, tau: 0.25, ripple: 0.5, rippleLife: 0.6, step: 0.16, bits: 8, texture: 'spiral' },
+        hh: { sector: [168, 192], r: [2.9, 4.1], width: 0.025, tau: 0.12, ripple: 0.22, rippleLife: 0.35, step: 0.1, bits: 3, texture: 'sharp' },
+        // (toms further out again, 2026-11-12: the student moved the green beams outwards)
+        toms: { sector: [204, 228], r: [3.6, 4.8], width: 0.1, tau: 0.35, ripple: 0.55, rippleLife: 0.9, step: 0.16, bits: 8, texture: 'core' },
+        kick: { sector: [-24, 12], r: [2.9, 4.1], width: 0.14, tau: 0.3, ripple: 0.7, rippleLife: 0.8, step: 0.18, bits: 10, texture: 'core' },
+        ride: { sector: [24, 48], r: [2.9, 4.1], width: 0.04, tau: 0.25, ripple: 0.3, rippleLife: 0.5, step: 0.12, bits: 4, texture: 'core' },
+        crash: { sector: [65, 115], r: [2.8, 3.5], width: 0.35, tau: 1.0, ripple: 1.4, rippleLife: 1.6, step: 0.3, bits: 18, texture: 'haze' },
       },
     },
     // kick: after landing, the kick column throbs like an under-damped second-order system (mass-spring-
@@ -109,7 +118,10 @@ export const GARDEN = {
   },
   // the original view (above the record, looking slightly down on the garden), pulled back ~1.35x so
   // the beams on the sides are in the frame
-  camera: { position: [0, 2.4, 6.6], target: [0, 0.4, 0] },
+  // autoRotate off (the student's choice, 2026-11-12): the camera stays where it is unless dragged; the garden's
+  // parts keep their own turning. (On before, from the first WebGL scene: an orbit of 3 deg/s at 120 Hz.)
+  // 2026-11-12: pulled back another 15 % (was [0, 2.4, 6.6]; the beams moved out), the same angle
+  camera: { position: [0, 2.7, 7.59], target: [0, 0.4, 0], autoRotate: false },
 };
 
 function hash01(a, b) {
@@ -119,7 +131,7 @@ function hash01(a, b) {
 
 // static column layout: hex-ish square grid clipped to the footprint circle.
 // Each column: x, z, r (0..1 of the radius), band (continuous, 0 = centre), static height
-export function mountainColumns(m = GARDEN.mountain, bands = 24) {
+export function mountainColumns(m = GARDEN.mountain, bands = BASS_SPECTRUM.bands) {
   const cols = [];
   const n = Math.ceil(m.radius / m.pitch);
   for (let i = -n; i <= n; i++) {
@@ -148,14 +160,15 @@ export function bandAt(levels, b) {
 // height of one column for a band level s
 export const columnHeight = (c, s, m = GARDEN.mountain) => c.rest + m.specHeight * s * (0.55 + 0.45 * c.shape);
 
-// column heights and brightness for one frame of spectrum levels (0..1 per band)
-export function mountainFrame(cols, levels, m = GARDEN.mountain, out = { height: null, glow: null }) {
+// column heights and brightness for one frame of spectrum levels (0..1 per band). gamma: the brightness curve
+// (perceive.js): the brightness only, the heights follow the levels as they are
+export function mountainFrame(cols, levels, m = GARDEN.mountain, out = { height: null, glow: null }, gamma = 1) {
   out.height ??= new Float32Array(cols.length);
   out.glow ??= new Float32Array(cols.length);
   cols.forEach((c, k) => {
     const s = bandAt(levels, c.band);
     out.height[k] = columnHeight(c, s, m);
-    out.glow[k] = s;
+    out.glow[k] = perceive(s, gamma);
   });
   return out;
 }
@@ -240,18 +253,60 @@ export function recordFrame(beatPos, r = GARDEN.record, barPos = null) {
   return { angle: 2 * Math.PI * turns, pulse: Math.exp(-frac / 0.12), beat: Math.floor(beatPos) };
 }
 
-// vocal ring inputs at t
-export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal) {
-  const level = sampler.sample('vocals', 'level', t);
-  const env = sampler.sample('vocals', 'env_fast', t);
-  const pitch = sampler.sample('vocals', 'pitch_midi', t);
-  const conf = sampler.sample('vocals', 'pitch_conf', t);
+// the second vocal ring's parameters: the first one's, tilted and turning the other way
+export function vocal2Params(color = GARDEN.vocal2Color, v = GARDEN.vocal) {
+  return { ...v, tilt: [-v.tilt[0], v.tilt[1], -v.tilt[2]], spin: -v.spin, tumble: -v.tumble, waveSpeed: -v.waveSpeed, color };
+}
+
+// vocal ring inputs at t for one vocal stem ('vocals', or 'vocals2' of a duet). pitchMedian: the pitch the
+// ring's height is measured from (a duet: the two singers' common reference, so a sung interval is the
+// difference of the two rings' heights). glowLevel, glowEnv: the level and the envelope as they drive the ring's
+// brightness (through the brightness curve `gamma`); the tube's thickness and the contour use `level` itself
+export function vocalFrame(t, sampler, pitchMedian, v = GARDEN.vocal, stem = 'vocals', gamma = 1) {
+  const level = sampler.sample(stem, 'level', t);
+  const env = sampler.sample(stem, 'env_fast', t);
+  const pitch = sampler.sample(stem, 'pitch_midi', t);
+  const conf = sampler.sample(stem, 'pitch_conf', t);
   const semis = Math.max(-12, Math.min(12, pitch - pitchMedian)) * Math.min(1, conf * 1.5) * level;
-  const amps = [1, 2, 3, 4, 5, 6].map((k) => sampler.sample('vocals', `as_a${k}`, t) * level);
-  return { level, env, semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin, tumble: t * v.tumble };
+  const amps = [1, 2, 3, 4, 5, 6].map((k) => sampler.sample(stem, `as_a${k}`, t) * level);
+  return { level, env, glowLevel: perceive(level, gamma), glowEnv: perceive(env, gamma), semis, lift: semis * v.pitchLift, amps, phase: t * v.waveSpeed, spin: t * v.spin, tumble: t * v.tumble };
 }
 
 // ---------------- drum layers ----------------
+
+// an element is shown only while its stem sounds (the student, 2026-11-13: silent, as in a quiet passage or
+// muted, it is not seen at all; the summit ball and the record always are). present(): the element's own
+// driving value was above `threshold` within the last `hold` s of song time (short gaps between notes do not
+// make it flicker); fade(): its visibility moving towards that, in real time
+export const PRESENCE = { threshold: 0.02, hold: 1.5, fadeIn: 0.25, fadeOut: 0.8 };
+
+export class Presence {
+  constructor(p = PRESENCE) {
+    this.p = p;
+    this.last = -Infinity; // song time of the last sound
+    this.value = 0; // 0 hidden .. 1 shown
+    this.want = false; // it sounds (within the hold)
+  }
+
+  // active: the element's driving value at song time t; dt: real seconds since the last frame
+  update(active, t, dt) {
+    if (this.last > t) this.last = -Infinity; // a seek back: what came before is not known
+    if (active > this.p.threshold) this.last = t;
+    return this.fade(t - this.last <= this.p.hold, dt);
+  }
+
+  fade(want, dt) {
+    this.want = want;
+    this.value = want ? Math.min(1, this.value + dt / this.p.fadeIn) : Math.max(0, this.value - dt / this.p.fadeOut);
+    return this.value;
+  }
+
+  // after a seek or a song change: shown at once if the element sounds there (no fade from nothing)
+  reset() {
+    this.last = -Infinity;
+    this.value = 0;
+  }
+}
 
 // kick resonance: impulse response of an under-damped second-order system (mass-spring-damper),
 // h(tau) = e^(-zeta w tau) sin(w_d tau) for tau >= 0. Course link: second-order resonant system.
@@ -312,8 +367,8 @@ export function beamSpots(times, p, runGap, seed = 0) {
       u = hash01(seed + 0.31, n);
       v = hash01(seed + 0.53, n);
       const a = 2 * Math.PI * hash01(seed + 0.77, n);
-      du = (p.step * Math.cos(a)) / arcLen;
-      dv = (p.step * Math.sin(a)) / radLen;
+      du = arcLen ? (p.step * Math.cos(a)) / arcLen : 0;
+      dv = radLen ? (p.step * Math.sin(a)) / radLen : 0;
     } else {
       [u, du] = reflect(u + du, du);
       [v, dv] = reflect(v + dv, dv);
@@ -337,18 +392,21 @@ export function densityDim(tracks, d) {
   }));
 }
 
-// all beams of all pieces, sorted by time: { t, s, piece, x, z }
+// all beams of all pieces, sorted by time: { t, s, piece, x, z }. A beam's brightness `a` is its hit's strength
+// through the brightness curve (gamma, perceive.js) × its piece's density factor (not through the curve)
 export class BeamTrack {
-  constructor(tracks, b = GARDEN.drums.beams) {
+  constructor(tracks, b = GARDEN.drums.beams, gamma = 1) {
     this.b = b;
+    this.gamma = gamma;
     this.events = [];
     Object.entries(tracks).forEach(([piece, track], pi) => {
-      const spots = beamSpots(track.events.map((e) => e.t), b.pieces[piece], b.runGap, pi * 3.3);
+      const settings = b.pieces[piece];
+      const spots = beamSpots(track.events.map((e) => e.t), settings, b.runGap, settings.seed ?? pi * 3.3);
       track.events.forEach((e, n) => this.events.push({ t: e.t, s: Math.min(e.strength, 1.5), piece, x: spots[n][0], z: spots[n][1] }));
     });
     this.autoDim = densityDim(tracks, b.density);
     this.dim = { ...this.autoDim };
-    for (const e of this.events) e.a = Math.min(1, e.s) * this.dim[e.piece]; // brightness of the beam and its impact
+    for (const e of this.events) e.a = perceive(e.s, this.gamma) * this.dim[e.piece]; // brightness of the beam and its impact
     this.events.sort((a, c) => a.t - c.t);
     this.times = Float64Array.from(this.events, (e) => e.t);
     const fall = (b.sky - b.drop) / b.fallSpeed;
@@ -359,7 +417,13 @@ export class BeamTrack {
   // manual brightness factor for one piece (the tuning panel), in place of its density factor
   setDim(piece, v) {
     this.dim[piece] = v;
-    for (const e of this.events) if (e.piece === piece) e.a = Math.min(1, e.s) * v;
+    for (const e of this.events) if (e.piece === piece) e.a = perceive(e.s, this.gamma) * v;
+  }
+
+  // the brightness curve (the tuning panel), live
+  setCurve(gamma) {
+    this.gamma = gamma;
+    for (const e of this.events) e.a = perceive(e.s, gamma) * this.dim[e.piece];
   }
 
   countUpTo(t) {
@@ -383,7 +447,7 @@ export class BeamTrack {
 // visible beam segments, ripples, impact flashes and floating particles at t. Heights are relative to
 // the landing plane (0) upwards. Beam: { piece, x, z, y0, y1, width, alpha, landed }; ripple: { piece, x,
 // z, radius, alpha }; glow (flash or particle): { piece, x, y, z, size, alpha }.
-export function beamsAt(track, t, k = GARDEN.drums.kick) {
+export function beamsAt(track, t, k = GARDEN.drums.kick, audible = null) {
   const b = track.b;
   const im = b.impact;
   const top = b.sky - b.drop; // the sky above the plane
@@ -395,6 +459,7 @@ export function beamsAt(track, t, k = GARDEN.drums.kick) {
   for (let i = i0; i < i1; i++) {
     const e = track.events[i];
     const p = b.pieces[e.piece];
+    if (audible && p.event && !audible(p.event.stem)) continue;
     const age = t - e.t;
     if (age < 0) {
       // falling: the head reaches the plane exactly at the hit
@@ -406,7 +471,7 @@ export function beamsAt(track, t, k = GARDEN.drums.kick) {
     const env = eventEnvelope(age, b.attack, p.tau);
     if (env > 0.01) {
       let w = p.width * (0.5 + 0.5 * env);
-      if (e.piece === 'kick') w *= 1 + k.throb * Math.max(-0.8, kickImpulse(age, k) / hmax); // second-order throb
+      if (p.throb ?? e.piece === 'kick') w *= 1 + k.throb * Math.max(-0.8, kickImpulse(age, k) / hmax); // second-order throb
       beams.push({ piece: e.piece, x: e.x, z: e.z, y0: 0, y1: b.column, width: w, alpha: e.a * env, landed: true });
     }
     const q = age / p.rippleLife;

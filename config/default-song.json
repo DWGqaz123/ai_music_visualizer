@@ -1,0 +1,446 @@
+{
+  "_comment": "Generic config for the desktop app's deep layer (any song, no per-song tuning). deep.py fills in id / title, picks the tier's sources and writes <work>/config/<id>.json. The MVSEP jobs of each tier: `input` is the original mix or a stem of an earlier job (job/stem); a job with `when` runs only if deep.py detect finds that instrument (deep.routing). A job with `parts` is sent as overlapping parts of about targetSec (at most maxParts, overlapSec each side of a boundary) side by side and joined back (analysis/chunks.py); `ref` are the outputs that together should equal the part's input (checks each part's lag and gain). The gender job (male / female vocals) runs for a duet only (routing.duet_hint), and on request from the Deep panel.",
+  "id": "",
+  "title": "",
+  "artist": "",
+  "audio": {
+    "sampleRate": 44100,
+    "excerpt": {
+      "start": 0.0,
+      "end": null
+    }
+  },
+  "analysis": {
+    "hop": 512,
+    "nFft": 2048,
+    "gateDb": -60
+  },
+  "deep": {
+    "tiers": {
+      "lite": {
+        "credits": "about 12 for a 4-minute song",
+        "jobs": [
+          {
+            "name": "sw",
+            "sepType": 63,
+            "opts": {},
+            "input": "original",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "vocals",
+                "bass",
+                "drums",
+                "guitar",
+                "piano",
+                "other"
+              ]
+            }
+          },
+          {
+            "name": "drumsep",
+            "sepType": 37,
+            "opts": {
+              "add_opt1": 7,
+              "add_opt2": 0
+            },
+            "input": "sw/drums",
+            "when": "drums",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "drums"
+              ]
+            }
+          },
+          {
+            "name": "transkun",
+            "sepType": 113,
+            "opts": {
+              "add_opt1": 0
+            },
+            "input": "sw/piano",
+            "when": "piano"
+          },
+          {
+            "name": "gender",
+            "sepType": 57,
+            "opts": {
+              "add_opt1": 2,
+              "add_opt2": 0
+            },
+            "input": "sw/vocals",
+            "when": "duet",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "male",
+                "female"
+              ]
+            }
+          }
+        ],
+        "sources": {
+          "bass": "mvsep/sw/bass",
+          "drums": "mvsep/sw/drums",
+          "piano": "mvsep/sw/piano",
+          "vocals": "mvsep/sw/vocals",
+          "guitar": "mvsep/sw/guitar"
+        }
+      },
+      "hq": {
+        "credits": "about 24 for a 4-minute song",
+        "jobs": [
+          {
+            "name": "vocals",
+            "sepType": 40,
+            "opts": {
+              "add_opt1": 81
+            },
+            "input": "original"
+          },
+          {
+            "name": "drums",
+            "sepType": 44,
+            "opts": {
+              "add_opt1": 6
+            },
+            "input": "original"
+          },
+          {
+            "name": "bass",
+            "sepType": 41,
+            "opts": {
+              "add_opt1": 5
+            },
+            "input": "original"
+          },
+          {
+            "name": "drumsep",
+            "sepType": 37,
+            "opts": {
+              "add_opt1": 7,
+              "add_opt2": 0
+            },
+            "input": "original",
+            "when": "drums",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "drums"
+              ]
+            }
+          },
+          {
+            "name": "sw",
+            "sepType": 63,
+            "opts": {},
+            "input": "original",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "vocals",
+                "bass",
+                "drums",
+                "guitar",
+                "piano",
+                "other"
+              ]
+            }
+          },
+          {
+            "name": "transkun",
+            "sepType": 113,
+            "opts": {
+              "add_opt1": 0
+            },
+            "input": "sw/piano",
+            "when": "piano"
+          },
+          {
+            "name": "gender",
+            "sepType": 57,
+            "opts": {
+              "add_opt1": 2,
+              "add_opt2": 0
+            },
+            "input": "vocals/vocals",
+            "when": "duet",
+            "parts": {
+              "targetSec": 30,
+              "maxParts": 7,
+              "overlapSec": 3,
+              "ref": [
+                "male",
+                "female"
+              ]
+            }
+          }
+        ],
+        "sources": {
+          "bass": "mvsep/bass/bass",
+          "drums": "mvsep/drums/drums",
+          "piano": "mvsep/sw/piano",
+          "vocals": "mvsep/vocals/vocals",
+          "guitar": "mvsep/sw/guitar"
+        }
+      }
+    },
+    "routing": {
+      "_comment": "routing.py: per-song detection on the SW stems (levels relative to the mix; gateDb below the mix RMS counts as silence). Starting values, tuned on the student's songs. The string ring: a guitar between guitarNearDb and guitarShowDb is not shown (near the threshold). duetAuto: run the gender split (MVSEP sep_type 57, MelRoformer 2025.01) when the song info names two singers; the male and female stems then pass the same presence and leakage checks.",
+      "gateDb": -40,
+      "minLevelDb": -30,
+      "minActive": 0.1,
+      "leakCorr": 0.8,
+      "leakDb": 10,
+      "envSec": 0.5,
+      "guitarNearDb": -35,
+      "guitarShowDb": -25,
+      "duetAuto": true
+    },
+    "local": {
+      "orchestral": {
+        "_comment": "Experimental manual testing only. Separate saxophone from the overlapping woodwind prediction.",
+        "families": ["saxophone", "brass", "strings"],
+        "showDb": { "saxophone": -30, "brass": -30, "strings": -30 },
+        "features": {
+          "saxophone": {
+            "env": { "fast": { "attack": 0.012, "release": 0.12 }, "slow": { "attack": 0.2, "release": 0.8 } },
+            "wind": { "fmin": 100, "fmax": 1100, "clearLevel": 0.4, "clearProb": 0.3, "rangeSemis": 17, "brightHz": [512, 4096], "env": { "attack": 0.03, "release": 0.1 } }
+          }
+        }
+      },
+      "_comment": "Optional local models (DESIGN.md 本机模型): the jobs they can run (tier job name -> analysis/local/local_sep.py job), each run here instead of MVSEP once they are installed. Sizes in MB, measured (see DESIGN.md). Sources and licences shown in the Deep panel before installing.",
+      "jobs": {
+        "sw": "sw",
+        "drumsep": "drumsep",
+        "transkun": "transkun"
+      },
+      "downloadMB": { "_comment": "wheels (uv.lock, this platform's) + the SW and DrumSep weights (1137 MB); Linux: PyTorch with CUDA; Windows: PyPI's PyTorch runs on the CPU", "darwin": 1540, "win32": 1520, "linux": 4440 },
+    "sources": [
+        {
+          "model": "BS-Roformer-SW (six stems)",
+          "from": "python-audio-separator model release",
+          "url": "https://github.com/nomadkaraoke/python-audio-separator",
+          "licence": "Distribution permitted for Soundscape"
+        },
+        {
+          "model": "MDX23C DrumSep (aufr33 & jarredou)",
+          "from": "jarredou/models",
+          "url": "https://github.com/jarredou/models",
+          "licence": "Distribution permitted for Soundscape"
+        },
+        {
+          "model": "Transkun (Yujia Yan)",
+          "from": "the transkun Python package",
+          "url": "https://github.com/Yujia-Yan/Skipping-The-Frame-Level",
+          "licence": "MIT"
+        }
+      ]
+    }
+  },
+  "stems": [
+    {
+      "id": "bass",
+      "role": "core",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.08
+        },
+        "slow": {
+          "attack": 0.15,
+          "release": 0.6
+        }
+      },
+      "spectrum": {
+        "midiLo": 24,
+        "bandSemis": 2,
+        "bands": 24,
+        "spanDb": 36,
+        "env": {
+          "attack": 0.015,
+          "release": 0.15
+        }
+      },
+      "source": ""
+    },
+    {
+      "id": "drums",
+      "role": "dots",
+      "env": {
+        "fast": {
+          "attack": 0.005,
+          "release": 0.06
+        },
+        "slow": {
+          "attack": 0.1,
+          "release": 0.5
+        }
+      },
+      "onset": {
+        "delta": 0.1,
+        "minIntervalMs": 70
+      },
+      "eventFields": {
+        "low": [
+          "kick"
+        ],
+        "high": [
+          "hh",
+          "ride",
+          "crash"
+        ],
+        "snare": [
+          "snare"
+        ],
+        "toms": [
+          "toms"
+        ]
+      },
+      "pieceOnset": {
+        "default": {
+          "delta": 0.1,
+          "minIntervalMs": 50
+        },
+        "toms": {
+          "delta": 0.2,
+          "minIntervalMs": 90
+        },
+        "ride": {
+          "delta": 0.2,
+          "minIntervalMs": 120
+        },
+        "crash": {
+          "delta": 0.35,
+          "minIntervalMs": 1000
+        }
+      },
+      "source": "",
+      "pieces": {
+        "kick": "mvsep/drumsep/kick",
+        "snare": "mvsep/drumsep/snare",
+        "toms": "mvsep/drumsep/toms",
+        "hh": "mvsep/drumsep/hh",
+        "ride": "mvsep/drumsep/ride",
+        "crash": "mvsep/drumsep/crash"
+      }
+    },
+    {
+      "id": "piano",
+      "role": "disc",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.12
+        },
+        "slow": {
+          "attack": 0.2,
+          "release": 0.8
+        }
+      },
+      "source": "",
+      "chroma": {
+        "registersMidi": [
+          21,
+          52,
+          68,
+          109
+        ],
+        "smoothSec": 0.5
+      },
+      "transcription": {
+        "midi": "final/piano.transkun.mid",
+        "model": "Transkun via MVSEP (sep_type 113)",
+        "decaySec": 1.0
+      }
+    },
+    {
+      "id": "vocals",
+      "role": "ribbon",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.1
+        },
+        "slow": {
+          "attack": 0.2,
+          "release": 0.8
+        }
+      },
+      "pitch": {
+        "fmin": 80,
+        "fmax": 1000
+      },
+      "source": ""
+    },
+    {
+      "id": "guitar",
+      "role": "strings",
+      "env": {
+        "fast": {
+          "attack": 0.01,
+          "release": 0.12
+        },
+        "slow": {
+          "attack": 0.2,
+          "release": 0.8
+        }
+      },
+      "onset": {
+        "delta": 0.12,
+        "minIntervalMs": 60
+      },
+      "strings": {
+        "_comment": "string ring (features.py guitar_strings): one string per register (MIDI bounds, low to high); pitch classes per string like the piano rings' ring_r*; spectral flatness in dB (bins floored flatFloorDb below the frame peak) mapped to 0..1 over flatDbRange (clean .. distorted). Starting values: no real distorted guitar measured yet",
+        "registersMidi": [
+          40,
+          46,
+          52,
+          58,
+          64,
+          72,
+          88
+        ],
+        "smoothSec": 0.05,
+        "timbreSmoothSec": 0.1,
+        "flatDbRange": [
+          -32,
+          -12
+        ],
+        "flatFloorDb": 50
+      },
+      "leadPitch": {
+        "fmin": 75,
+        "fmax": 1400
+      },
+      "source": ""
+    },
+    {
+      "id": "other",
+      "role": "halo",
+      "env": {
+        "fast": {
+          "attack": 0.02,
+          "release": 0.15
+        },
+        "slow": {
+          "attack": 0.3,
+          "release": 1.0
+        }
+      },
+      "source": "@remainder"
+    }
+  ],
+  "hiddenStems": []
+}

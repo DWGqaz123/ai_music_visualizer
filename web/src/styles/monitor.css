@@ -1,0 +1,46 @@
+/* ---------- HUD close / open ---------- */
+.hud-close,
+.hud-open {
+  position: fixed;
+  z-index: 5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(14, 14, 24, 0.6);
+  color: var(--muted);
+  cursor: pointer;
+  font: 12px ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transition: color 0.2s, border-color 0.2s;
+}
+
+.hud-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.hud-open {
+  left: 16px;
+  top: 16px;
+  padding: 5px 11px;
+  border-radius: 999px;
+}
+
+.hud-close:hover,
+.hud-open:hover {
+  color: var(--fg);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.hud-close[hidden],
+.hud-open[hidden] {
+  display: none;
+}
+
+/* narrow screens: the song switcher sits top left, the HUD button goes under it */
+@media (max-width: 560px) {
+  .hud-open {
+    top: 66px;
+  }
+}

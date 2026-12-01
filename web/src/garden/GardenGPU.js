@@ -4,7 +4,7 @@
 
 import * as THREE from 'three/webgpu';
 import {
-  abs, atan, cos, float, Fn, fract, max, mix, normalLocal, normalView, positionGeometry, positionLocal, positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, vec2, vec3, vec4,
+  abs, asin, atan, clamp, cos, float, floor, Fn, fract, hash, max, mix, mrt, normalLocal, normalView, positionGeometry, positionLocal, positionViewDirection, pow, sin, smoothstep, uniform, uniformArray, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import { GARDEN, mountainColumns, mountainFrame } from './gardenState.js';
 
@@ -15,14 +15,16 @@ export class SpectrumMountain {
     this.cols = mountainColumns(m, bands);
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0); // base at y = 0, scaled in y
     this.gain = uniform(1); // brightness, live (tuning panel)
+    this.show = uniform(1); // shown while the bass sounds (gardenState.js Presence); hidden at 0
     const mat = new THREE.MeshBasicNodeMaterial();
+    this.material = mat;
     mat.colorNode = Fn(() => {
       // bright edges and top, dim faces; instance colour (rgb x glow) multiplies this
       const e = max(abs(uv().x.sub(0.5)), abs(uv().y.sub(0.5))).mul(2);
       const edge = smoothstep(0.8, 0.97, e);
       const top = smoothstep(0.5, 0.9, normalLocal.y);
       const grad = positionLocal.y.mul(0.7).add(0.3);
-      return vec4(vec3(float(0.16).add(edge.mul(1.3)).add(top.mul(0.45))).mul(grad).mul(this.gain), 1);
+      return vec4(vec3(float(0.16).add(edge.mul(1.3)).add(top.mul(0.45))).mul(grad).mul(this.gain).mul(this.show), 1);
     })();
     this.mesh = new THREE.InstancedMesh(geo, mat, this.cols.length);
     this.mesh.frustumCulled = false;
@@ -31,9 +33,21 @@ export class SpectrumMountain {
     this.cols.forEach((_, k) => this.mesh.setColorAt(k, this.color));
   }
 
-  update(levels) {
+  // its colour (the Colours panel): used from the next frame on
+  setColour(rgb) {
+    this.color.fromArray(rgb);
+  }
+
+  // visibility 0..1 (the layer key hides the mesh itself; this hides its material)
+  setShow(v) {
+    this.show.value = v;
+    this.material.visible = v > 0.001;
+  }
+
+  // gamma: the brightness curve (perceive.js): the columns' brightness, not their heights
+  update(levels, gamma = 1) {
     const { m4, c, out } = this.tmp;
-    const f = mountainFrame(this.cols, levels, this.m, out);
+    const f = mountainFrame(this.cols, levels, this.m, out, gamma);
     this.cols.forEach((col, k) => {
       m4.makeScale(this.m.width, f.height[k], this.m.width).setPosition(col.x, 0, col.z);
       this.mesh.setMatrixAt(k, m4);
@@ -54,24 +68,35 @@ export class SummitBallView {
     this.b = b;
     this.air = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
-    const col = vec3(...b.color);
+    this.time = uniform(0); // song time (the tiles' twinkle: the same picture after a seek)
+    this.colour = uniform(new THREE.Color(...b.color)); // (the Colours panel)
+    const col = this.colour;
     const mat = new THREE.MeshBasicNodeMaterial();
-    // glowing meridians and latitude lines in the ball's own frame, so the spin is visible
+    // a disco ball (the student, 2026-11-13; a latitude / longitude grid before): rows of small square
+    // mirror tiles in the ball's own frame (fewer to a row towards the poles, so they stay square), thin
+    // dark gaps between them; each tile tilted a little differently, so the tiles facing the light
+    // (up-left, towards the viewer) flash one by one as the ball spins, and a few twinkle on their own
+    const ROWS = 16;
     mat.colorNode = Fn(() => {
       const p = positionLocal.normalize();
-      const lon = fract(atan(p.z, p.x).div(2 * Math.PI).mul(8));
-      const lat = fract(p.y.mul(2.5).add(0.5));
-      const line = max(smoothstep(0.1, 0.0, abs(lon.sub(0.5)).sub(0.4).negate()), smoothstep(0.08, 0.0, abs(lat.sub(0.5)).sub(0.42).negate()));
+      const rowF = asin(clamp(p.y, -1, 1)).div(Math.PI).add(0.5).mul(ROWS);
+      const row = floor(rowF);
+      const v = fract(rowF);
+      const perRow = max(float(4), floor(cos(row.add(0.5).div(ROWS).sub(0.5).mul(Math.PI)).mul(ROWS * 2)));
+      const colF = atan(p.z, p.x).div(2 * Math.PI).add(0.5).mul(perRow);
+      const u = fract(colF);
+      const gap = smoothstep(0, 0.1, u).mul(smoothstep(1, 0.9, u)).mul(smoothstep(0, 0.12, v)).mul(smoothstep(1, 0.88, v));
+      const facet = hash(row.mul(131).add(floor(colF)));
+      const light = vec3(-0.35, 0.6, 0.72).normalize(); // (view space)
+      const flash = smoothstep(0.86, 0.97, normalView.dot(light).add(facet.sub(0.5).mul(0.3)));
+      const twinkle = pow(sin(this.time.mul(2.5).add(facet.mul(40))).mul(0.5).add(0.5), 16).mul(0.7);
       const rim = float(1).sub(abs(normalView.dot(positionViewDirection)));
-      // the body brightens in flight; the grid goes from bright lines on a dim body to dark lines
-      // on a bright body, so it always shows
-      const g = this.air;
-      const body = float(0.07).add(rim.mul(rim).mul(0.25)).add(g.mul(0.55));
-      const lit = col.mul(body.add(line.mul(0.55)));
-      const dark = col.mul(body.mul(line.mul(0.8).oneMinus()));
-      return vec4(mix(lit, dark, smoothstep(0.1, 0.6, g)).mul(this.gain), 1);
+      // the tiles brighten in flight
+      const tile = float(0.08).add(facet.mul(0.2)).add(rim.mul(rim).mul(0.2)).add(this.air.mul(0.5));
+      const c = col.mul(tile).add(vec3(0.85, 0.92, 1).mul(flash.add(twinkle).mul(1.3)));
+      return vec4(c.mul(gap.mul(0.88).add(0.12)).mul(this.gain), 1);
     })();
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(b.radius, 40, 24), mat);
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(b.radius, 64, 40), mat);
     this.mesh = new THREE.Group(); // positioned on the summit, tilted spin axis
     this.mesh.add(this.ball);
     this.mesh.rotation.z = b.spinTilt; // meridian tops lean left from the default view
@@ -82,6 +107,7 @@ export class SummitBallView {
     this.mesh.position.set(0, ball.y, 0);
     this.ball.rotation.y = t * this.b.spin + this.spinOffset;
     this.air.value = Math.min(1, ball.air / 0.3);
+    this.time.value = t;
   }
 }
 
@@ -92,7 +118,8 @@ export class RecordBase {
     this.pulse = uniform(0);
     this.bass = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
-    const accentC = vec3(...accent);
+    this.colour = uniform(new THREE.Color(...accent)); // label and ticks (the Colours panel)
+    const accentC = this.colour;
     const mat = new THREE.MeshBasicNodeMaterial();
     mat.colorNode = Fn(() => {
       const p = positionLocal;
@@ -129,14 +156,24 @@ export class RecordBase {
 
 // ---------- vocals: offset floating ring ----------
 export class VocalRing {
-  constructor(v = GARDEN.vocal) {
+  constructor(v = GARDEN.vocal, element = null) {
     this.v = v;
-    this.amps = uniformArray([0, 0, 0, 0, 0, 0], 'float');
+    const count = element ? (element.harmonics?.length ?? 0) : 6;
+    this.amps = uniformArray(Array(Math.max(1, count)).fill(0), 'float');
     this.phase = uniform(0);
-    this.level = uniform(0);
-    this.env = uniform(0);
+    this.level = uniform(0); // (the tube's thickness)
+    this.glowLevel = uniform(0); // the level and the envelope as brightness (through the brightness curve)
+    this.glowEnv = uniform(0);
     this.gain = uniform(1); // brightness, live (tuning panel)
-    const R = v.radius;
+    if (element) {
+      this.sceneTube = uniform(0);
+      this.sceneLight = uniform(0);
+      this.sceneGain = uniform(1);
+    }
+    this.show = uniform(1); // fade of the whole ring (the second singer's: only in a duet)
+    this.visible = 1;
+    const R = element?.radius ?? v.radius;
+    const wave = element?.wave ?? v.wave;
     const mat = new THREE.MeshBasicNodeMaterial();
     // torus in local xy; move each vertex's ring point along the radius (contour harmonics k = 2..7
     // driven by the six AS bands) and out of plane, and scale the tube with the vocal level
@@ -147,38 +184,76 @@ export class VocalRing {
       const tubeOff = p.sub(d.mul(R)).div(0.1); // unit tube offset (geometry tube = 0.1 < R)
       const radial = float(0).toVar();
       const lift = float(0).toVar();
-      for (let k = 0; k < 6; k++) {
+      for (let k = 0; k < count; k++) {
         const a = this.amps.element(k);
         const h = k + 2;
         const ph = this.phase.mul(k % 2 ? -(1 + 0.3 * k) : 1 + 0.3 * k);
         radial.addAssign(a.mul(cos(u.mul(h).add(ph).add(k * 1.7))));
         lift.addAssign(a.mul(sin(u.mul(h - 1).sub(ph).add(k * 0.9))));
       }
-      const tube = float(v.tube).add(this.level.mul(v.tubeLevel));
-      return d.mul(radial.mul(v.wave).add(1).mul(R)).add(vec3(0, 0, lift.mul(v.wave * 0.6 * R))).add(tubeOff.mul(tube));
+      const tube = this.sceneTube ?? float(v.tube).add(this.level.mul(v.tubeLevel));
+      return d.mul(radial.mul(wave).add(1).mul(R)).add(vec3(0, 0, lift.mul(wave * 0.6 * R))).add(tubeOff.mul(tube));
     })();
-    const col = vec3(...v.color);
-    mat.colorNode = vec4(col.mul(float(0.04).add(this.level.mul(0.2)).add(this.env.mul(0.14))).mul(this.gain), 1);
+    this.colour = uniform(new THREE.Color(...v.color)); // (the Colours panel)
+    const col = this.colour;
+    const light = this.sceneLight ?? float(0.04).add(this.glowLevel.mul(0.2)).add(this.glowEnv.mul(0.14));
+    const lit = col.mul(light);
+    mat.colorNode = vec4((element ? lit.mul(this.sceneGain) : lit).mul(this.gain).mul(this.show), 1);
+    if (!element || element.glow === 'vocal') mat.mrtNode = mrt({ vocalGlow: float(1) });
     // tilted ring inside groups that turn slowly around the vertical garden axis and a horizontal one
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.1, 12, 480), mat);
     this.ring.frustumCulled = false;
-    this.ring.rotation.set(...v.tilt);
+    this.ring.rotation.set(...(element ? (element.transform?.tilt ?? [0, 0, 0]) : v.tilt));
+    this.mesh = new THREE.Group();
+    if (element) {
+      let parent = this.mesh;
+      this.turns = (element.transform?.rotate ?? []).map(({ axis }, i) => {
+        if (i > 0) {
+          const group = new THREE.Group();
+          parent.add(group);
+          parent = group;
+        }
+        return { axis, group: parent };
+      });
+      parent.add(this.ring);
+      return;
+    }
     // second turn around a horizontal axis (90 deg to the vertical one), nested inside the first
     this.tumble = new THREE.Group();
     this.tumble.add(this.ring);
-    this.mesh = new THREE.Group();
     this.mesh.add(this.tumble);
+  }
+
+  // visibility 0..1: shown while its singer sounds (gardenState.js Presence; the second ring only in a duet)
+  setShow(v) {
+    this.visible = v;
+    this.show.value = v;
+    this.ring.visible = v > 0.001;
   }
 
   update(f) {
     for (let k = 0; k < 6; k++) this.amps.array[k] = f.amps[k];
     this.phase.value = f.phase;
     this.level.value = f.level;
-    this.env.value = f.env;
+    this.glowLevel.value = f.glowLevel;
+    this.glowEnv.value = f.glowEnv;
     const [x, y, z] = this.v.center;
     this.mesh.position.set(x, y + f.lift, z);
     this.mesh.rotation.y = f.spin;
     this.tumble.rotation.x = f.tumble;
+  }
+
+  updateScene(frame) {
+    for (let i = 0; i < frame.harmonics.length; i++) this.amps.array[i] = frame.harmonics[i];
+    this.phase.value = frame.phase;
+    this.sceneTube.value = frame.tube;
+    this.sceneLight.value = frame.light;
+    this.sceneGain.value = frame.gain;
+    this.mesh.position.set(frame.position[0], frame.position[1], frame.position[2]);
+    for (let i = 0; i < this.turns.length; i++) {
+      const { axis, group } = this.turns[i];
+      group.rotation[axis] = frame.rotate[i];
+    }
   }
 }
 

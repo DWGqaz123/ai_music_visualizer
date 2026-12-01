@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scene preview · Soundscape</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body class="preview-page">
+    <div id="preview-stage" class="preview-stage"></div>
+    <header class="preview-header">
+      <a class="wordmark" id="preview-back" href="./"><i class="mark" aria-hidden="true"></i>Soundscape</a>
+      <h1 id="preview-title">Scene preview</h1>
+    </header>
+    <div id="preview-status" class="preview-status" role="status">Loading scene…</div>
+    <div class="preview-controls" id="preview-controls" hidden>
+      <button type="button" class="button primary" id="preview-play">Play demo</button>
+      <input type="range" id="preview-time" min="0" step="0.01" value="0" aria-label="Playback position" />
+      <button type="button" class="button" id="preview-download">Download scene</button>
+    </div>
+    <script type="module" src="/src/community/preview.js"></script>
+  </body>
+</html>

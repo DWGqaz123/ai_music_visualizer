@@ -1,0 +1,92 @@
+{
+  "format": "soundscape-scene",
+  "version": 0,
+  "meta": {
+    "name": "Pulse Halo",
+    "author": "Soundscape",
+    "description": "A blue outer ring follows the bass, an amber inner ring follows the voice, and short flashes mark the kick."
+  },
+  "stage": {
+    "background": "#090d1a",
+    "exposure": 0.72,
+    "curve": 1.2,
+    "bloom": { "strength": 1.15, "radius": 0.15, "threshold": 0.17 },
+    "camera": { "position": [0, 2.45, 7.1], "target": [0, 1.15, 0] }
+  },
+  "params": [
+    { "id": "intensity", "label": "Ring intensity", "min": 0, "max": 2, "value": 1 }
+  ],
+  "elements": [
+    {
+      "type": "harmonic-ring",
+      "id": "bass-halo",
+      "color": "#60d7f5",
+      "gain": { "param": "intensity" },
+      "radius": 2.25,
+      "wave": 0.09,
+      "tube": { "op": "add", "args": [0.012, { "op": "mul", "args": [0.03, { "signal": "bass.envFast" }] }] },
+      "light": { "op": "add", "args": [0.18, { "op": "mul", "args": [0.95, { "op": "perceive", "args": [{ "signal": "bass.envSlow" }] }] }] },
+      "phase": { "op": "mul", "args": [{ "signal": "beat.position" }, 0.17] },
+      "harmonics": [
+        { "op": "mul", "args": [0.85, { "signal": "bass.envFast" }] },
+        { "op": "mul", "args": [0.65, { "signal": "drums.envFast", "delay": 0.06 }] },
+        { "op": "mul", "args": [0.28, { "signal": "bass.spectrum.b3" }] }
+      ],
+      "transform": {
+        "position": [0, 1.15, 0],
+        "rotate": [{ "axis": "y", "angle": { "op": "mul", "args": [{ "signal": "beat.position" }, 0.075] } }],
+        "tilt": [0.42, 0, -0.17]
+      }
+    },
+    {
+      "type": "harmonic-ring",
+      "id": "voice-halo",
+      "color": "#ffc879",
+      "gain": { "param": "intensity" },
+      "radius": 1.27,
+      "wave": 0.15,
+      "tube": { "op": "add", "args": [0.009, { "op": "mul", "args": [0.022, { "signal": "vocals.level" }] }] },
+      "light": { "op": "add", "args": [0.13, { "op": "mul", "args": [0.85, { "op": "perceive", "args": [{ "op": "smooth", "seconds": 0.18, "of": { "signal": "vocals.envFast" } }] }] }] },
+      "phase": { "op": "mul", "args": [{ "signal": "time.seconds" }, -0.52] },
+      "harmonics": [
+        { "op": "mul", "args": [0.65, { "signal": "vocals.contour.b2" }] },
+        { "op": "mul", "args": [0.55, { "signal": "vocals.contour.b4" }] },
+        { "op": "mul", "args": [0.38, { "signal": "vocals.level" }] }
+      ],
+      "transform": {
+        "position": [0, { "op": "add", "args": [1.15, { "op": "mul", "args": [0.24, { "signal": "vocals.level" }] }] }, 0.22],
+        "rotate": [{ "axis": "y", "angle": { "op": "mul", "args": [{ "signal": "beat.position" }, -0.13] } }],
+        "tilt": [-0.69, 0.17, 0.38]
+      }
+    },
+    {
+      "type": "event-beams",
+      "id": "kick-flashes",
+      "gain": 0.43,
+      "anchor": "world",
+      "sky": 2.6,
+      "drop": 0.65,
+      "fallSpeed": 16,
+      "bolt": 0.62,
+      "column": 0.65,
+      "runGap": 0.35,
+      "pieces": {
+        "kick": {
+          "onsets": "drums.kick.onsets",
+          "color": "#ff9a61",
+          "sector": [15, 165],
+          "radius": [1.65, 2.65],
+          "minStrength": 0.24,
+          "width": 0.13,
+          "tau": 0.14,
+          "ripple": 0.43,
+          "rippleLife": 0.47,
+          "step": 0.2,
+          "bits": 6,
+          "texture": "core",
+          "seed": 4.2
+        }
+      }
+    }
+  ]
+}

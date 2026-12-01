@@ -1,0 +1,715 @@
+{
+  "format": "soundscape-scene",
+  "version": 0,
+  "meta": {
+    "name": "Garden trio",
+    "author": "Soundscape",
+    "license": "CC-BY-4.0",
+    "description": "Vocal ring, drum beams and guitar strings of the built-in garden."
+  },
+  "stage": {
+    "exposure": 0.5,
+    "curve": 1,
+    "camera": {
+      "position": [
+        0,
+        2.7,
+        7.59
+      ],
+      "target": [
+        0,
+        0.4,
+        0
+      ]
+    }
+  },
+  "params": [
+    {
+      "id": "vocalGain",
+      "label": "Vocal ring",
+      "min": 0,
+      "max": 2,
+      "value": 1
+    }
+  ],
+  "elements": [
+    {
+      "type": "harmonic-ring",
+      "id": "vocal-ring",
+      "color": "#ddc8ff",
+      "visibility": {
+        "while": "vocals.level",
+        "hold": 1.5,
+        "onMute": "zero"
+      },
+      "transform": {
+        "position": [
+          0,
+          {
+            "op": "add",
+            "args": [
+              0.45,
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "op": "clamp",
+                        "args": [
+                          {
+                            "op": "sub",
+                            "args": [
+                              {
+                                "signal": "vocals.pitch"
+                              },
+                              {
+                                "signal": "song.vocalPitchRef"
+                              }
+                            ]
+                          },
+                          -12,
+                          12
+                        ]
+                      },
+                      {
+                        "op": "min",
+                        "args": [
+                          1,
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "signal": "vocals.confidence"
+                              },
+                              1.5
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "signal": "vocals.level"
+                      }
+                    ]
+                  },
+                  0.012
+                ]
+              }
+            ]
+          },
+          0
+        ],
+        "rotate": [
+          {
+            "axis": "y",
+            "angle": {
+              "op": "mul",
+              "args": [
+                {
+                  "signal": "time.seconds"
+                },
+                0.06981317007977318
+              ]
+            }
+          },
+          {
+            "axis": "x",
+            "angle": {
+              "op": "mul",
+              "args": [
+                {
+                  "signal": "time.seconds"
+                },
+                0.13962634015954636
+              ]
+            }
+          }
+        ],
+        "tilt": [
+          0.95,
+          0,
+          -0.35
+        ]
+      },
+      "radius": 1.9,
+      "tube": {
+        "op": "add",
+        "args": [
+          0.008,
+          {
+            "op": "mul",
+            "args": [
+              {
+                "signal": "vocals.level"
+              },
+              0.018
+            ]
+          }
+        ]
+      },
+      "wave": 0.05,
+      "harmonics": [
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals.contour.b1"
+            },
+            {
+              "signal": "vocals.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals.contour.b2"
+            },
+            {
+              "signal": "vocals.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals.contour.b3"
+            },
+            {
+              "signal": "vocals.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals.contour.b4"
+            },
+            {
+              "signal": "vocals.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals.contour.b5"
+            },
+            {
+              "signal": "vocals.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals.contour.b6"
+            },
+            {
+              "signal": "vocals.level"
+            }
+          ]
+        }
+      ],
+      "phase": {
+        "op": "mul",
+        "args": [
+          {
+            "signal": "time.seconds"
+          },
+          0.25
+        ]
+      },
+      "light": {
+        "op": "add",
+        "args": [
+          0.04,
+          {
+            "op": "mul",
+            "args": [
+              {
+                "op": "perceive",
+                "args": [
+                  {
+                    "signal": "vocals.level"
+                  }
+                ]
+              },
+              0.2
+            ]
+          },
+          {
+            "op": "mul",
+            "args": [
+              {
+                "op": "perceive",
+                "args": [
+                  {
+                    "signal": "vocals.envFast"
+                  }
+                ]
+              },
+              0.14
+            ]
+          }
+        ]
+      },
+      "glow": "vocal",
+      "gain": {
+        "param": "vocalGain"
+      }
+    },
+    {
+      "type": "event-beams",
+      "id": "drum-beams",
+      "gain": 0.55,
+      "sky": 5,
+      "drop": 0.6,
+      "fallSpeed": 18,
+      "bolt": 1.4,
+      "column": 3.2,
+      "runGap": 0.4,
+      "density": {
+        "power": 0.9,
+        "floor": 0.35
+      },
+      "anchor": "camera",
+      "pieces": {
+        "kick": {
+          "onsets": "drums.kick.onsets",
+          "minStrength": 0.3,
+          "color": "#ff6f81",
+          "sector": [
+            -24,
+            12
+          ],
+          "radius": [
+            2.9,
+            4.1
+          ],
+          "width": 0.14,
+          "tau": 0.3,
+          "ripple": 0.7,
+          "rippleLife": 0.8,
+          "step": 0.18,
+          "bits": 10,
+          "texture": "core",
+          "refRate": 1.62,
+          "seed": 0,
+          "throb": true
+        },
+        "snare": {
+          "onsets": "drums.snare.onsets",
+          "minStrength": 0.3,
+          "color": "#ffe276",
+          "sector": [
+            132,
+            156
+          ],
+          "radius": [
+            2.9,
+            4.1
+          ],
+          "width": 0.08,
+          "tau": 0.25,
+          "ripple": 0.5,
+          "rippleLife": 0.6,
+          "step": 0.16,
+          "bits": 8,
+          "texture": "spiral",
+          "refRate": 1.06,
+          "seed": 3.3
+        },
+        "toms": {
+          "onsets": "drums.toms.onsets",
+          "minStrength": 0.45,
+          "color": "#7cf6cb",
+          "sector": [
+            204,
+            228
+          ],
+          "radius": [
+            3.6,
+            4.8
+          ],
+          "width": 0.1,
+          "tau": 0.35,
+          "ripple": 0.55,
+          "rippleLife": 0.9,
+          "step": 0.16,
+          "bits": 8,
+          "texture": "core",
+          "refRate": 1.36,
+          "seed": 6.6
+        },
+        "hh": {
+          "onsets": "drums.hh.onsets",
+          "minStrength": 0.3,
+          "color": "#a0e7ff",
+          "sector": [
+            168,
+            192
+          ],
+          "radius": [
+            2.9,
+            4.1
+          ],
+          "width": 0.025,
+          "tau": 0.12,
+          "ripple": 0.22,
+          "rippleLife": 0.35,
+          "step": 0.1,
+          "bits": 3,
+          "texture": "sharp",
+          "refRate": 4.75,
+          "seed": 9.899999999999999
+        },
+        "ride": {
+          "onsets": "drums.ride.onsets",
+          "minStrength": 0.6,
+          "color": "#d4bcff",
+          "sector": [
+            24,
+            48
+          ],
+          "radius": [
+            2.9,
+            4.1
+          ],
+          "width": 0.04,
+          "tau": 0.25,
+          "ripple": 0.3,
+          "rippleLife": 0.5,
+          "step": 0.12,
+          "bits": 4,
+          "texture": "core",
+          "refRate": 0.8,
+          "seed": 13.2
+        },
+        "crash": {
+          "onsets": "drums.crash.onsets",
+          "minStrength": 0.35,
+          "color": "#ff9eef",
+          "sector": [
+            65,
+            115
+          ],
+          "radius": [
+            2.8,
+            3.5
+          ],
+          "width": 0.35,
+          "tau": 1,
+          "ripple": 1.4,
+          "rippleLife": 1.6,
+          "step": 0.3,
+          "bits": 18,
+          "texture": "haze",
+          "refRate": 0.14,
+          "seed": 16.5
+        }
+      }
+    },
+    {
+      "type": "string-ring",
+      "id": "guitar-strings",
+      "stem": "guitar",
+      "color": "#ffb145",
+      "visibility": {
+        "while": "guitar.stringMax",
+        "hold": 1.5,
+        "onMute": "zero"
+      },
+      "radii": [
+        2.05,
+        2.15,
+        2.25,
+        2.35,
+        2.45,
+        2.55
+      ],
+      "y": 0,
+      "modes": 6,
+      "tau1": 0.8,
+      "f1": 2.2,
+      "pluckAt": 0.27,
+      "strumStep": 0.015,
+      "amp": 0.2,
+      "lift": 0.6,
+      "tube": 0.0035,
+      "tubeLevel": 0.004,
+      "tubeDist": 0.006,
+      "shiver": 0.012,
+      "brightness": 0.45,
+      "lead": "auto"
+    },
+    {
+      "type": "harmonic-ring",
+      "id": "vocal-ring-2",
+      "color": "#ff7c89",
+      "visibility": {
+        "while": "vocals2.level",
+        "hold": 1.5,
+        "onMute": "zero"
+      },
+      "transform": {
+        "position": [
+          0,
+          {
+            "op": "add",
+            "args": [
+              0.45,
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "op": "clamp",
+                        "args": [
+                          {
+                            "op": "sub",
+                            "args": [
+                              {
+                                "signal": "vocals2.pitch"
+                              },
+                              {
+                                "signal": "song.vocalPitchRef"
+                              }
+                            ]
+                          },
+                          -12,
+                          12
+                        ]
+                      },
+                      {
+                        "op": "min",
+                        "args": [
+                          1,
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "signal": "vocals2.confidence"
+                              },
+                              1.5
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "signal": "vocals2.level"
+                      }
+                    ]
+                  },
+                  0.012
+                ]
+              }
+            ]
+          },
+          0
+        ],
+        "rotate": [
+          {
+            "axis": "y",
+            "angle": {
+              "op": "mul",
+              "args": [
+                {
+                  "signal": "time.seconds"
+                },
+                -0.06981317007977318
+              ]
+            }
+          },
+          {
+            "axis": "x",
+            "angle": {
+              "op": "mul",
+              "args": [
+                {
+                  "signal": "time.seconds"
+                },
+                -0.13962634015954636
+              ]
+            }
+          }
+        ],
+        "tilt": [
+          -0.95,
+          0,
+          0.35
+        ]
+      },
+      "radius": 1.9,
+      "tube": {
+        "op": "add",
+        "args": [
+          0.008,
+          {
+            "op": "mul",
+            "args": [
+              {
+                "signal": "vocals2.level"
+              },
+              0.018
+            ]
+          }
+        ]
+      },
+      "wave": 0.05,
+      "harmonics": [
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals2.contour.b1"
+            },
+            {
+              "signal": "vocals2.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals2.contour.b2"
+            },
+            {
+              "signal": "vocals2.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals2.contour.b3"
+            },
+            {
+              "signal": "vocals2.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals2.contour.b4"
+            },
+            {
+              "signal": "vocals2.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals2.contour.b5"
+            },
+            {
+              "signal": "vocals2.level"
+            }
+          ]
+        },
+        {
+          "op": "mul",
+          "args": [
+            {
+              "signal": "vocals2.contour.b6"
+            },
+            {
+              "signal": "vocals2.level"
+            }
+          ]
+        }
+      ],
+      "phase": {
+        "op": "mul",
+        "args": [
+          {
+            "signal": "time.seconds"
+          },
+          -0.25
+        ]
+      },
+      "light": {
+        "op": "add",
+        "args": [
+          0.04,
+          {
+            "op": "mul",
+            "args": [
+              {
+                "op": "perceive",
+                "args": [
+                  {
+                    "signal": "vocals2.level"
+                  }
+                ]
+              },
+              0.2
+            ]
+          },
+          {
+            "op": "mul",
+            "args": [
+              {
+                "op": "perceive",
+                "args": [
+                  {
+                    "signal": "vocals2.envFast"
+                  }
+                ]
+              },
+              0.14
+            ]
+          }
+        ]
+      },
+      "glow": "vocal",
+      "gain": {
+        "param": "vocalGain"
+      }
+    },
+    {
+      "type": "garden",
+      "id": "mountain",
+      "part": "mountain"
+    },
+    {
+      "type": "garden",
+      "id": "ball",
+      "part": "ball"
+    },
+    {
+      "type": "garden",
+      "id": "record",
+      "part": "record"
+    },
+    {
+      "type": "garden",
+      "id": "piano",
+      "part": "piano"
+    },
+    {
+      "type": "garden",
+      "id": "saxophone",
+      "part": "saxophone"
+    },
+    {
+      "type": "garden",
+      "id": "lyrics",
+      "part": "lyrics"
+    }
+  ]
+}

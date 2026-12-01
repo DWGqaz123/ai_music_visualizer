@@ -4,21 +4,19 @@ version = "0.1.0"
 description = "Offline stem separation and feature extraction for Soundscape"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-    "demucs==4.0.1",
     "torch>=2.2",
     "torchaudio>=2.2",
     "librosa>=0.10.2",
     "numpy<2.3",
     "scipy",
     "soundfile",
-    "matplotlib",
-    "beat-this",
+    "beat-this==1.1.0",
     "soxr>=1.1.0",
     "pretty-midi>=0.2.11.post0",
 ]
 
+[dependency-groups]
+dev = ["demucs==4.0.1", "matplotlib"]
+
 [tool.uv]
 package = false
-
-[tool.uv.sources]
-beat-this = { git = "https://github.com/CPJKU/beat_this" }

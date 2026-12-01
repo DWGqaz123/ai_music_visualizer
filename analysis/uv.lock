@@ -18,7 +18,7 @@ wheels = [
 [[package]]
 name = "beat-this"
 version = "1.1.0"
-source = { git = "https://github.com/CPJKU/beat_this#b95c8ab0c58c2d9fcfd40508ae8dffbc05ac4f5c" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "einops" },
     { name = "numpy" },
@@ -26,6 +26,10 @@ dependencies = [
     { name = "soxr" },
     { name = "torch" },
     { name = "torchaudio" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d1/c4/7ce01e047c1e8d99490e95172d710e08901c24fb24e19a5dd4f885177c99/beat_this-1.1.0.tar.gz", hash = "sha256:3017c741f972972a650edcaccfe5760687fe4f5587feaa98896d90f866c2435c", size = 40635, upload-time = "2026-04-14T10:16:39.5Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/0e/e23cbbe6e3efcd54e84dec22b6d88954655036a993cc3843ab741bc24de4/beat_this-1.1.0-py3-none-any.whl", hash = "sha256:3f2b2d1e027c6dac380bf80c71555e3c28a4036a7f1af20129a945915a72a645", size = 40060, upload-time = "2026-04-14T10:16:37.955Z" },
 ]
 
 [[package]]
@@ -1312,10 +1316,8 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "beat-this" },
-    { name = "demucs" },
     { name = "librosa", version = "0.11.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "librosa", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "matplotlib" },
     { name = "numpy" },
     { name = "pretty-midi" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1326,12 +1328,16 @@ dependencies = [
     { name = "torchaudio" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "demucs" },
+    { name = "matplotlib" },
+]
+
 [package.metadata]
 requires-dist = [
-    { name = "beat-this", git = "https://github.com/CPJKU/beat_this" },
-    { name = "demucs", specifier = "==4.0.1" },
+    { name = "beat-this", specifier = "==1.1.0" },
     { name = "librosa", specifier = ">=0.10.2" },
-    { name = "matplotlib" },
     { name = "numpy", specifier = "<2.3" },
     { name = "pretty-midi", specifier = ">=0.2.11.post0" },
     { name = "scipy" },
@@ -1339,6 +1345,12 @@ requires-dist = [
     { name = "soxr", specifier = ">=1.1.0" },
     { name = "torch", specifier = ">=2.2" },
     { name = "torchaudio", specifier = ">=2.2" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "demucs", specifier = "==4.0.1" },
+    { name = "matplotlib" },
 ]
 
 [[package]]

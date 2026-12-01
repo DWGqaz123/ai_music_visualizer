@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:community": "vite build --mode community",
     "preview": "vite preview",
     "test": "vitest run"
   },
