@@ -1167,3 +1167,29 @@ offset'' = F_stem(t) − k·offset − c·offset'
 ```sh
 node --expose-gc web/test/scene-vocal.mjs web/e2e-out/scene-default web/e2e-out/scene-v0-b
 ```
+
+### 工作台的音乐连接 · 场景格式 v1 · 阶段 A（2026-12-02 学生决定范围，已实现，待学生验收）
+
+用户想在工作台里自己选：一个元素跟哪个音乐参数走、走的是亮度还是形状。做法是给每个元素一张“音乐连接”列表，每条连接 = 一个来源 → 整形 → 一个目标。任务文档：`docs/tasks/2026-12-02-workbench-connections-a.md`。
+
+**范围（学生定）：** 阶段 A 只做亮度和形状；颜色不做；频段只用贝斯现有的 24 个；花园自带部件只开放亮度；运动（阶段 B）和钢琴音符（阶段 C）以后做。“出现 / 消失”是否做成目标还没定。
+
+| 部分 | 做法 |
+| --- | --- |
+| 来源 | 响度（10 个分轨 × Fast / Slow / Level）、贝斯频段范围（取范围内最大值）、音高（人声以本曲参考音高 ±12 半音为 0–1，萨克斯 MIDI 48–84）、鼓件击打和吉他拨弦（线性起音 + 指数衰减的包络）、Beat / Bar（小数部分）、音色。需要深度分析的选项后面标 “deep analysis”，以 `SIGNALS` / `EVENTS` 的 `sources` 为准。 |
+| 整形 | Smoothing → Range（Auto 或手填，超出截断）→ Curve（亮度默认 Perceived，即亮度感知曲线；形状默认 Linear）→ Output From → To（From > To 即反向）。 |
+| 目标 | Brightness：所有元素，乘在原 `gain` 上（鼓光柱的原 gain 是 0.55）；Thickness：Harmonic ring 的 `tube`；Ripple：Harmonic ring 的 6 个 `harmonics`。每个元素每个目标最多一条。 |
+| 格式 | v1 = v0 + 每个元素可选的 `drive` 数组（最多 4 条）。加载时 `expandDrives` 把它编译成现有表达式，按原路径求值；新增的只有内部求值节点 `fract` 和事件包络 `envelope`（不允许直接写在文件里，仍是歌曲时间的纯函数，拖动结果一致）。文件里存连接而不是表达式，是为了工作台能读回来。只有用到连接时才导出为版本 1，否则保持版本 0；旧播放器读到版本 1 提示 “update the player”。 |
+| 界面 | 检查器下方的 “Music connections”：每行“来源 → 目标”，点开一行编辑，“+ Add” 先选目标再选来源。原来的 “Audio input” 下拉框并入这里：Ribbon 和 audio shape 的 `source` 是不能删的 “Built-in → Motion & glow” 行；Harmonic ring 的 `light = lightFor(信号)` 显示成一条 Brightness 连接。 |
+
+**和任务文档的一处不同（请学生确认）：** 文档写 ring 的 `light` 连接“改动后仍写回 light”。实现是：只要设置仍是 `lightFor` 能表达的（换一个 0–1 的信号来源），就写回 `light`，文件不变、仍是版本 0；一旦改了 Smoothing、Range、Curve、Output 或换成频段 / 击打 / 节拍这类来源，`light` 就变成 1，连接写进 `drive`（亮度乘在 gain 上，画面等价）。原因是 `light` 写成表达式后工作台无法可靠读回。
+
+**实现中发现：** 默认频段原先写成第 4–8 段，实际是 G#1–F#2；按文档的 E1–E2 改成第 2–7 段（41–82 Hz）。
+
+| 验收 | 结果 |
+| --- | --- |
+| 单元测试 | `web/test/drive.test.js` 53 个：8 种来源 × 3 个目标与手写公式逐值相同（1e-12）；Range、反向、截断、Smoothing、Perceived；包络的击打前为 0、起音、衰减、乱序拖动一致、静音为 0；v0 示例照样通过、v1 合法例子 4 个、非法例子 14 个；工作台每种来源 × 目标导出再读回设置不变；两个模板导出逐字节相同且为版本 0；最坏情况（24 个频段 + 平滑 + 手填范围）编译后在 64 节点 / 深度 12 内。web 共 287 个通过。 |
+| 工作台 e2e | `web/test/community.mjs` 增加一段：空白场景加 Harmonic ring，亮度接 Kick hits、厚度接 Beat、改 Output、撤销 / 重做、删除、导出（版本 1）、刷新后读回、打开预览。通过。 |
+| 网页预览 | 预览自带的 12 秒演示音频（只有贝斯、kick 和一条旋律）、它自己的即时分析，0.5–11.5 s 每 10 ms 取值：Bass · Fast → 亮度 0.53–1.48、厚度 0.0115–0.0257；Kick hits → 亮度 0.30–1.50、厚度 0.008–0.026（2.03 s 的击打在 2.06 s 到顶，2.25 s 降到一半左右）；Beat → 亮度 0.30–1.50、厚度 0.008–0.026（每拍从低走到高）。需要深度分析的来源（音高、军鼓等鼓件、吉他、音色）在预览里不动。 |
+| 桌面 | 示例 `music-connections.soundscape.json` 用 File 菜单导入，在精修歌 Stop This Flame 40–44 s 逐 50 ms 读取圆环：gain 0.30–1.37（贝斯频段）、tube 0.010–0.040（kick 击打）、harmonics 0.02–0.60（随拍反向）。 |
+| 跳转一致性 | `garden-seek` 改动前后结果一样（5 个时间点状态相同）。 |

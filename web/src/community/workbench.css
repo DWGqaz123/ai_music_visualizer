@@ -63,6 +63,20 @@
 .inspector-actions { display: flex; align-items: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
 .inspector-actions .button { min-height: 32px; padding-inline: 8px; }
 .inspector-actions .quiet { margin-top: 0; }
+.connections { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.connections-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.connections-head h4 { margin: 0; font-size: 0.86rem; white-space: nowrap; }
+.inspector .connection-add { width: auto; height: 30px; padding: 3px 6px; font-size: 0.8rem; }
+.connection-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 5px; }
+.connection { display: grid; grid-template-columns: minmax(0, 1fr) auto; border: 1px solid #34333f; border-radius: 7px; background: #1c1c24; }
+.connection.is-open { border-color: #4d5a33; }
+.connection-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 5px; min-width: 0; padding: 7px 8px; color: #e6e3f0; background: none; border: 0; text-align: left; font: inherit; font-size: 0.8rem; cursor: pointer; }
+.connection-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connection-arrow { color: var(--muted); }
+.connection-target { color: var(--accent); }
+.connection-remove { width: 30px; color: #f4a8ae; background: none; border: 0; cursor: pointer; }
+.connection-editor { grid-column: 1 / -1; padding: 0 8px 9px; }
+.connection-editor p, .connection-empty { margin: 8px 0 0; color: var(--muted); font-size: 0.8rem; }
 .studio-status { color: var(--muted); margin-top: 11px; font-size: 0.87rem; }
 @media (max-width: 960px) {
   .studio-grid { grid-template-columns: 155px minmax(0, 1fr) 176px; gap: 8px; }

@@ -1,4 +1,6 @@
-import schema from '../../../docs/scene-format/scene-v0.schema.json' with { type: 'json' };
+import schemaV0 from '../../../docs/scene-format/scene-v0.schema.json' with { type: 'json' };
+import schemaV1 from '../../../docs/scene-format/scene-v1.schema.json' with { type: 'json' };
+import { checkDrive, targetsFor } from './drive.js';
 import { argumentCount } from './evaluate.js';
 import { EVENTS, SIGNALS } from './signals.js';
 
@@ -7,13 +9,17 @@ const encoder = new TextEncoder();
 const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype']);
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const field = (path, key) => (path ? `${path}.${key}` : key);
-const elementSchemas = new Map(schema.$defs.element.anyOf.map((rule) => [rule.properties.type.const, rule]));
+// Version 0 is the original format; version 1 adds `drive` (music connections, drive.js) to every element. A file
+// is checked against the schema of its own version; any other version asks for a newer player.
+const SCHEMAS = new Map([schemaV0, schemaV1].map((schema) => [schema.properties.version.const, {
+  schema, elements: new Map(schema.$defs.element.anyOf.map((rule) => [rule.properties.type.const, rule])),
+}]));
 
 function fail(path, message) {
   throw new Error(`${path || 'scene'}: ${message}`);
 }
 
-function valueSchema(value, path) {
+function valueSchema(value, path, schema) {
   const variants = schema.$defs.value.anyOf;
   if (typeof value === 'number') return variants[0];
   if (!isObject(value)) fail(path, 'expected a number or expression');
@@ -30,7 +36,7 @@ function checkValue(value, path, context, scope, depth, inSmooth) {
   if (depth > LIMITS.valueDepth) fail(path, `value depth exceeds ${LIMITS.valueDepth}`);
   const smooth = value?.op === 'smooth';
   if (smooth && inSmooth) fail(path, 'smooth cannot be nested');
-  check(value, valueSchema(value, path), path, context, scope, depth + 1, inSmooth || smooth);
+  check(value, valueSchema(value, path, context.schema), path, context, scope, depth + 1, inSmooth || smooth);
   if (value?.param !== undefined && !context.params.has(value.param)) fail(field(path, 'param'), `unknown parameter "${value.param}"`);
   if (value?.args) {
     const count = argumentCount(value.op);
@@ -42,13 +48,14 @@ function check(value, rule, path, context, scope = null, depth = 1, inSmooth = f
   if (rule.$ref) {
     const name = rule.$ref.slice('#/$defs/'.length);
     if (name === 'value') return checkValue(value, path, context, scope, depth, inSmooth);
+    if (name === 'drive') return checkDrive(value, path, fail);
     if (name === 'element') {
       if (!isObject(value)) fail(path, 'expected an element object');
-      const type = elementSchemas.get(value.type);
+      const type = context.elements.get(value.type);
       if (!type) fail(field(path, 'type'), `unknown element "${value.type}"`);
       return check(value, type, path, context);
     }
-    check(value, schema.$defs[name], path, context, scope, depth, inSmooth);
+    check(value, context.schema.$defs[name], path, context, scope, depth, inSmooth);
     if (name === 'signal' && !SIGNALS[value]) fail(path, `unknown signal "${value}"`);
     if (name === 'events' && !EVENTS[value]) fail(path, `unknown event signal "${value}"`);
     return;
@@ -104,7 +111,8 @@ function unique(seen, value, path) {
 
 export function validateScene(scene) {
   const params = Array.isArray(scene?.params) ? scene.params : [];
-  check(scene, schema, '', { nodes: 0, params: new Set(params.map((param) => param?.id)) });
+  const version = SCHEMAS.get(scene?.version) ?? SCHEMAS.get(0);
+  check(scene, version.schema, '', { nodes: 0, params: new Set(params.map((param) => param?.id)), ...version });
   const paramIds = new Set();
   params.forEach((p, i) => {
     unique(paramIds, p.id, `params[${i}].id`);
@@ -114,6 +122,12 @@ export function validateScene(scene) {
   const parts = new Set();
   scene.elements.forEach((e, i) => {
     unique(ids, e.id, `elements[${i}].id`);
+    const targets = new Set();
+    e.drive?.forEach((d, k) => {
+      const path = `elements[${i}].drive[${k}].target`;
+      if (!targetsFor(e).includes(d.target)) fail(path, `"${d.target}" is not available on ${e.type}`);
+      unique(targets, d.target, path);
+    });
     if (e.type === 'garden') unique(parts, e.part, `elements[${i}].part`);
   });
   if (parts.has('ball') && !parts.has('mountain')) fail('elements', 'the garden ball requires a mountain');
