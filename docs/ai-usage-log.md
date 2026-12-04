@@ -983,3 +983,4 @@ reported**: the default band range it had first written was G#1–F#2, not E1–
 that broke every preview (fixed before reporting); and one place where it deviated from the task text (a ring's
 `light` row stays `light` only while `lightFor` can express it, otherwise it becomes a `drive`). Waiting for the
 student to review before stage B.
+**Student decided** (2026-12-03) to keep that behaviour for the ring's `light` row.
