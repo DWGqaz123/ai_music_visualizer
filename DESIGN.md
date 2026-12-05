@@ -1065,7 +1065,7 @@ offset'' = F_stem(t) − k·offset − c·offset'
 - **深度层的兜底：** 流水线总是先跑 detect，有鼓必跑 DrumSep、有钢琴必跑 Transkun，所以删掉了“没有 routing.json”“别的乐器代替某个角色”“任务目录缺失”“没有鼓件”“没有转谱”这几条分支；`build_config` 只按角色取自己的乐器；`instrument` 字段和分轨按钮的替身标签机制一起删掉（吉他的 “Guitar → string ring” 直接写在按钮配置里）；分段拼接缺参考轨时直接报错。
 - **只算网页用得到的特征：** 删掉了没有任何地方读的通道：三个频段电平（band_*）、频谱质心、MIDI 的 12 个音级和音符密度、鼓件电平（kick_level 等）、吉他的 flatness_db 和 timbre_centroid；STFT 只给人声和吉他算。深度层的通用配置不再给贝斯跑 pyin，也不再给贝斯、钢琴、人声、other 算 onset（网页只用鼓和吉他的）。精修歌曲已经算好的特征文件不受影响。
 - **其他死代码：** events.py 的按频段算鼓 onset（没有配置用到）；固定 dB 范围的分支（都是 auto）；配置里没人读的 `cues`、`bandEdgesHz`、每轨的 `dbRange`；SongPlayer 读旧版 WAV 导出的分支（两首精修歌曲都是压缩导出）；“app 比页面旧”的提示；流水线里“任务从没开始”的检查（2026-11-12 又加回：对唱补跑时它抓到了一个真 bug）；`silentSampler`；一个没有引用的研究脚本（docs/research/mix_overview.py）。
-- **保留（学生决定）：** 免费账号的等待重试；HANDOFF.md 和 DESIGN.md 里已被取代的设计记录。
+- **保留（学生决定）：** 免费账号的等待重试；DESIGN.md 里已被取代的设计记录。HANDOFF.md 在 2026-12-04 开源整理时删除（学生决定），可从 git 历史找回。
 - **兼容：** 旧格式的深度分析缓存（没有 routing）当作“还没分析”，重新分析即可。
 - **测试本身的清理：** 桌面单元测试和模拟 MVSEP 原来不删临时目录，累积了约 12 GB，现在跑完自动删除；阶段 1 端到端里“导入后没有光柱”的断言在即时层之后已经过时，删掉。
 
