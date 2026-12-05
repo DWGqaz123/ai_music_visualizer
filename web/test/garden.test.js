@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { EventTrack } from '../src/data/EventTrack.js';
 import { DEFAULT_PARAMS } from '../src/sim/params.js';
 import {
@@ -84,10 +84,15 @@ describe('summit ball', () => {
 
 const DEFAULT_MIN = Object.fromEntries(Object.entries(DEFAULT_PARAMS.drums).map(([p, v]) => [p, v.minStrength]));
 
+const EVENTS = new URL('../public/songs/stop-this-flame/features/events.json', import.meta.url);
+// the curated song's analysis is local only (songs/ is not in the repository): without it, these checks are skipped
+const CURATED = existsSync(EVENTS);
+
 describe('drum beams', () => {
+  if (!CURATED) return it.skip('needs the local analysis of Stop This Flame (songs/stop-this-flame)');
   const K = GARDEN.drums.kick;
   const B = GARDEN.drums.beams;
-  const events = JSON.parse(readFileSync(new URL('../public/songs/stop-this-flame/features/events.json', import.meta.url)));
+  const events = JSON.parse(readFileSync(EVENTS));
   const pieceTrack = (name) => new EventTrack(events.onsets[`drums/${name}`], { minStrength: 0.3 });
 
   it('density: a piece hit more often than its reference rate is dimmed, never brightened', () => {

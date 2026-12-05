@@ -991,3 +991,7 @@ student to review before stage B.
 task docs and course reports stay on the local machine only (untracked and ignored; earlier commits still hold
 them); HANDOFF.md is deleted; new commits use the GitHub noreply address (history unchanged); the remote branches
 `browser-backup` and `webgpu-mpm` are deleted.
+**AI (Claude Code)** then checked a fresh clone: `npm run check` failed because three web suites read the local
+curated-song analysis; they now skip with a reason when it is absent. With that, `npm run check` and the full
+end-to-end suite (140 checks) passed on the clone. AI rewrote the README for first-time visitors and reported
+9 dependency advisories in desktop/ (7 through NeteaseCloudMusicApi), not yet upgraded.

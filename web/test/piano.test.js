@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FeatureSampler } from '../src/data/FeatureSampler.js';
 import { FIFTHS, PianoTrack } from '../src/data/PianoTrack.js';
@@ -38,8 +38,13 @@ describe('PianoTrack (synthetic)', () => {
   });
 });
 
+const FEAT = new URL('../../songs/stop-this-flame/features/', import.meta.url);
+// the curated song's analysis is local only (songs/ is not in the repository): without it, these checks are skipped
+const CURATED = existsSync(new URL('piano_notes.json', FEAT));
+
 describe('piano frame inputs on real data', () => {
-  const feat = new URL('../../songs/stop-this-flame/features/', import.meta.url);
+  if (!CURATED) return it.skip('needs the local analysis of Stop This Flame (songs/stop-this-flame)');
+  const feat = FEAT;
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', feat)));
   const buf = readFileSync(new URL('features.f32', feat));
   const sampler = new FeatureSampler(manifest, new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4));

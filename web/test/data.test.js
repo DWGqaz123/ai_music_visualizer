@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BeatGrid } from '../src/data/BeatGrid.js';
 import { EventTrack, eventEnvelope } from '../src/data/EventTrack.js';
@@ -7,6 +7,8 @@ import { drumSync } from '../src/sim/frameState.js';
 import { DEFAULT_PARAMS } from '../src/sim/params.js';
 
 const FEAT = new URL('../../songs/stop-this-flame/features/', import.meta.url);
+// the curated song's analysis is local only (songs/ is not in the repository): without it, these checks are skipped
+const CURATED = existsSync(new URL('events.json', FEAT));
 
 function loadReal() {
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', FEAT)));
@@ -66,6 +68,7 @@ describe('BeatGrid', () => {
 });
 
 describe('HUD sync box (drumSync) on real Stop This Flame data', () => {
+  if (!CURATED) return it.skip('needs the local analysis of Stop This Flame (songs/stop-this-flame)');
   const { events } = loadReal();
   const drumTrack = new EventTrack(events.onsets.drums, { minStrength: DEFAULT_PARAMS.drumMinStrength });
   const sync = (t) => drumSync(t, drumTrack, DEFAULT_PARAMS);
