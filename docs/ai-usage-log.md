@@ -984,3 +984,10 @@ that broke every preview (fixed before reporting); and one place where it deviat
 `light` row stays `light` only while `lightFor` can express it, otherwise it becomes a `drive`). Waiting for the
 student to review before stage B.
 **Student decided** (2026-12-03) to keep that behaviour for the ring's `light` row.
+
+### Open-source cleanup (2026-12-04)
+
+**AI (Claude Code)** audited the public repository and listed what to add, remove or continue. **Student decided**:
+task docs and course reports stay on the local machine only (untracked and ignored; earlier commits still hold
+them); HANDOFF.md is deleted; new commits use the GitHub noreply address (history unchanged); the remote branches
+`browser-backup` and `webgpu-mpm` are deleted.

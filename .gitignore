@@ -27,3 +27,7 @@ web/e2e-out/
 # cover art (copyrighted, keep out of the public repo)
 /stop-this-flame-celeste.jpg
 *cover*.jpg
+
+# working notes kept locally (task specs, course reports)
+docs/tasks/
+docs/reports/
