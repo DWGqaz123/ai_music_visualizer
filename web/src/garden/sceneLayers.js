@@ -1,6 +1,6 @@
 import { hexToRgb } from '../colours.js';
 import { EventTrack } from '../data/EventTrack.js';
-import { bindSignals, readSignal, SIGNALS } from '../scene/signals.js';
+import { bindSignals, EVENTS, readSignal, SIGNALS } from '../scene/signals.js';
 import { AudioShape } from './AudioShape.js';
 import { Beams } from './Beams.js';
 import { VocalRing } from './GardenGPU.js';
@@ -24,8 +24,16 @@ export function createSceneLayers(definition, { heard, params, guitarRadii }) {
   let song;
   let sampler;
   let cachedOnsets;
+  const eventTracks = new Map(); // event signal -> EventTrack of this song (music connections, drive.js)
   const frame = {
     audible: heard, params,
+    eventTrack: (name) => {
+      if (!eventTracks.has(name)) {
+        const list = song?.onsets?.[EVENTS[name]?.key];
+        eventTracks.set(name, list ? new EventTrack(list) : null);
+      }
+      return eventTracks.get(name);
+    },
     beatPosition: (time) => song.beats.beatPos(time),
     barPosition: (time) => barPos(song.downbeats, time),
   };
@@ -118,6 +126,7 @@ export function createSceneLayers(definition, { heard, params, guitarRadii }) {
       }
       if (cachedOnsets !== song.onsets) {
         cachedOnsets = song.onsets;
+        eventTracks.clear();
         for (const layer of pieces.beams) layer.bind(cachedOnsets ?? {});
       }
     },

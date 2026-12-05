@@ -5,11 +5,13 @@ import { AUDIO_SHAPES } from '../scene/audioShapes.js';
 import { compileValue } from '../scene/evaluate.js';
 import { layoutLimits, setLayoutValue } from '../scene/layout.js';
 import { templateScene } from '../scene/templates.js';
+import { sceneVersion } from '../scene/drive.js';
 import { validateScene } from '../scene/validate.js';
 import { draftId, downloadScene, loadDraft, saveDraft } from './files.js';
 import { createWorkbenchCanvas } from './workbenchCanvas.js';
+import { connectionsPanel } from './workbenchConnections.js';
 import { createWorkbenchHistory } from './workbenchHistory.js';
-import { addElement, canAddElement, duplicateElement, elementPalette, gardenLabels, lightFor, MAX_LAYERS } from './workbenchPalette.js';
+import { addElement, canAddElement, duplicateElement, elementPalette, gardenLabels, MAX_LAYERS } from './workbenchPalette.js';
 
 const params = new URLSearchParams(location.search);
 const id = draftId(params.get('scene'));
@@ -25,9 +27,10 @@ const editHistory = createWorkbenchHistory(scene, selected?.id);
 let perspective = false;
 let editor3D;
 let transforming = false;
+// the open row of the music connections (the first row when a layer is selected)
+const connections = { element: null, open: null };
 
 const get = (id) => document.getElementById(id);
-const names = new Map([['bass.envFast', 'Bass'], ['vocals.envFast', 'Vocals'], ['drums.envFast', 'Drums']]);
 const list = get('layer-list');
 const canvas = get('stage');
 const space = get('stage-3d');
@@ -109,8 +112,12 @@ for (const button of toolButtons) {
 }
 get('reset-camera').addEventListener('click', () => editor3D?.reset());
 
+// version 1 only when a connection needs it, so other scenes stay readable by older players
+const versioned = () => Object.assign(scene, { version: sceneVersion(scene) });
+
 function save() {
   try {
+    versioned();
     saveDraft(id, validateScene(scene));
     status.textContent = 'Draft saved in this browser.';
   } catch {
@@ -220,23 +227,6 @@ function layoutFields(element, parent) {
   parent.append(fields, flips);
 }
 
-function inputPicker(value, update) {
-  const source = document.createElement('label');
-  source.className = 'field';
-  source.textContent = 'Audio input';
-  const picker = document.createElement('select');
-  if (!names.has(value)) picker.add(new Option('Template mapping', '', true, true));
-  for (const [key, label] of names) picker.add(new Option(label, key, false, key === value));
-  picker.addEventListener('change', () => {
-    if (!picker.value) return;
-    update(picker.value);
-    picker.querySelector('option[value=""]')?.remove();
-    commitEdit(false);
-  });
-  source.append(picker);
-  return source;
-}
-
 function setLayerProperty(element, key, value) {
   const metadata = { ...element.layer };
   if (value) metadata[key] = value;
@@ -269,17 +259,17 @@ function renderInspector() {
     updateLayerRow(list.children[scene.elements.indexOf(element)], element);
   }));
   if (element.type === 'harmonic-ring') {
-    const mapping = element.light?.args?.[1]?.args?.[0]?.signal;
     properties.append(field('Radius', 'number', element.radius, (v) => { element.radius = v; },
-      { min: 0.15, max: 3.5, step: 0.01 }),
-    inputPicker(mapping, (value) => { element.light = lightFor(value); }));
+      { min: 0.15, max: 3.5, step: 0.01 }));
   } else if (element.type === 'ribbon') {
     properties.append(field('Length', 'number', element.length, (value) => { element.length = value; }, { min: 0.8, max: 6, step: 0.01 }),
-      field('Width', 'number', element.width, (value) => { element.width = value; }, { min: 0.04, max: 0.8, step: 0.01 }),
-      inputPicker(element.source, (value) => { element.source = value; }));
-  } else if (element.type === 'audio-shape') {
-    properties.append(inputPicker(element.source, (value) => { element.source = value; }));
+      field('Width', 'number', element.width, (value) => { element.width = value; }, { min: 0.04, max: 0.8, step: 0.01 }));
   }
+  if (connections.element !== element.id) {
+    connections.element = element.id;
+    connections.open = undefined; // the first row
+  }
+  properties.append(connectionsPanel(element, connections, (record = true) => (record ? commitEdit() : renderInspector())));
   inspector.append(properties);
   const actions = document.createElement('div');
   actions.className = 'inspector-actions';
@@ -404,7 +394,7 @@ stageColor.addEventListener('change', () => {
 });
 get('export-scene').addEventListener('click', () => {
   try {
-    downloadScene(scene);
+    downloadScene(versioned());
     status.textContent = 'Scene downloaded. Import it from the File menu in Soundscape.';
   } catch (error) {
     status.textContent = error.message;

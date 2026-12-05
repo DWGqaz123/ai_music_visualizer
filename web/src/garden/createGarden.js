@@ -17,9 +17,11 @@ import { SAX } from './saxState.js';
 import { STRINGS } from './guitarState.js';
 import { gardenParams } from './params.js';
 import { perceive } from './perceive.js';
+import { expandDrives } from '../scene/drive.js';
 
 // The scene and GPU simulation are reused across songs.
-export async function createGarden(app, strings, definition, params) {
+export async function createGarden(app, strings, file, params) {
+  const definition = expandDrives(file); // music connections -> the properties they drive (scene/drive.js)
   let activeSong;
   const heard = (stem) => activeSong.player.audible(stem);
   const guitarRadii = Object.hasOwn(STRINGS.radii, strings) ? STRINGS.radii[strings] : null;

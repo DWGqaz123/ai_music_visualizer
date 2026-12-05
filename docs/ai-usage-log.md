@@ -966,3 +966,21 @@ value is the student's to decide. Tests: web 144, desktop 44.
 **Student set the scope** to add an optional Mega 53-stem model to the current app for manual testing. The preceding experiment kept the five core SW tracks and split its remainder. **AI (Codex)** integrated the v1 weights with independent installation and an off-by-default setting. The mixer shows saxophone, brass and bowed strings when they pass detection. The student will listen and decide whether to advance the feature after testing.
 
 **AI tested** installation in an isolated Electron profile and two local 24-second excerpts from the NetEase trial files. Reanalysis of Careless Whisper added the saxophone to the same player, with working solo and mute. Just the Two of Us also produced a saxophone stem. Removing the weights preserved the base local models and the analysis cache.
+
+### Workbench music connections, stage A (2026-12-02)
+
+**Student raised** that they want to choose, in the workbench, which musical parameter an element follows
+(notes, frequency, level) and whether it drives colour, motion or brightness. **AI (Claude)** described what the
+workbench could do then (three loudness inputs, on three element types), and proposed "music connections": one
+source → shaping → one target per row, stored as a `drive` list in a new scene format version and compiled at
+load into the expressions the player already evaluates, in three stages (A: brightness and shape; B: motion;
+C: piano notes). **Student decided** the scope: the recommended plan, no colour, the 24 bass bands only, built-in
+garden parts brightness only, notes in stage C. AI wrote the stage A task (docs/tasks/2026-12-02-workbench-connections-a.md).
+**AI (Claude Code)** implemented it: format v1 schema and validator, the compiler and the event envelope,
+the "Music connections" block in the inspector (replacing the "Audio input" menu), unit tests (53), an added
+workbench e2e section, and checks in the web preview and the desktop app on a curated song. **AI found and
+reported**: the default band range it had first written was G#1–F#2, not E1–E2 (fixed); a variable name clash
+that broke every preview (fixed before reporting); and one place where it deviated from the task text (a ring's
+`light` row stays `light` only while `lightFor` can express it, otherwise it becomes a `drive`). Waiting for the
+student to review before stage B.
+**Student decided** (2026-12-03) to keep that behaviour for the ring's `light` row.

@@ -40,7 +40,7 @@ describe('scene validation', () => {
   });
 
   it.each([
-    ['unsupported version', (s) => { s.version = 1; }, /version.*update/i],
+    ['unsupported version', (s) => { s.version = 2; }, /version.*update/i],
     ['wrong format', (s) => { s.format = 'another-format'; }, /format/],
     ['missing metadata', (s) => { delete s.meta; }, /meta/],
     ['long name', (s) => { s.meta.name = 'a'.repeat(81); }, /meta\.name/],

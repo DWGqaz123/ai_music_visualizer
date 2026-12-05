@@ -313,6 +313,42 @@ try {
   await expandedPreview.screenshot({ path: path.join(out, 'new-elements-preview.png') });
   await expandedPreview.close();
 
+  // music connections: a ring's brightness on the kick, its thickness on the beat (scene format v1)
+  await gallery.evaluate(() => localStorage.removeItem('soundscape-workbench:v0:new'));
+  await gallery.goto(new URL('workbench.html?scene=new', url).href);
+  await addLayer(gallery, 'Harmonic ring');
+  const rows = gallery.locator('.connection-row');
+  assert.deepEqual(await rows.allInnerTexts(), ['Bass · loudness, fast\n→\nBrightness']);
+  await gallery.getByLabel('Audio input').selectOption('events:drums.kick.onsets');
+  await gallery.getByLabel('Add connection').selectOption('thickness');
+  await gallery.getByLabel('Audio input').selectOption('phase:beat');
+  await setNumber(gallery, 'Output to', 0.05);
+  const outputTo = gallery.getByLabel('Output to', { exact: true });
+  await undo.click();
+  assert.equal(await outputTo.inputValue(), '0.026');
+  await redo.click();
+  assert.equal(await outputTo.inputValue(), '0.05');
+  assert.equal(await gallery.getByLabel('Add connection').selectOption('ripple').then(() => rows.count()), 3);
+  await gallery.getByRole('button', { name: 'Remove Ripple connection' }).click();
+  await gallery.screenshot({ path: path.join(out, 'connections-workbench.png') });
+  const connected = await download(gallery, gallery.getByRole('button', { name: 'Export scene' }));
+  assert.equal(connected.version, 1);
+  assert.equal(connected.elements[0].light, 1);
+  assert.deepEqual(connected.elements[0].drive.map((d) => [d.target, d.source, d.out]), [
+    ['brightness', { events: 'drums.kick.onsets', attack: 0.01, decay: 0.3 }, [0.15, 1.15]],
+    ['thickness', { phase: 'beat' }, [0.008, 0.05]],
+  ]);
+  await gallery.reload();
+  await rows.first().waitFor();
+  assert.deepEqual(await rows.allInnerTexts(), ['Kick hits\n→\nBrightness', 'Beat\n→\nThickness']);
+  const [connectedPreview] = await Promise.all([
+    gallery.waitForEvent('popup'),
+    gallery.getByRole('link', { name: 'Preview' }).click(),
+  ]);
+  await connectedPreview.getByRole('button', { name: 'Play demo' }).waitFor({ timeout: 60000 });
+  await connectedPreview.screenshot({ path: path.join(out, 'connections-preview.png') });
+  await connectedPreview.close();
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS community gallery, WebGPU demo, 2D and 3D workbench, edit history, layer management and export');
 } finally {

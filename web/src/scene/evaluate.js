@@ -1,5 +1,6 @@
+import { eventEnvelope } from '../data/EventTrack.js';
 import { perceive } from '../garden/perceive.js';
-import { readSignal } from './signals.js';
+import { EVENTS, readSignal } from './signals.js';
 
 const reduce = (fn) => (args) => (frame, time) => {
   let value = args[0](frame, time);
@@ -29,8 +30,31 @@ const operators = new Map([
     return start + (out1(f, t) - start) * clamp((a(f, t) - lo) / (hi - lo), 0, 1);
   }]],
   ['perceive', [1, ([a]) => (f, t) => perceive(a(f, t), f.curve)]],
+  // (drive.js only: not allowed in files)
+  ['fract', [1, unary((x) => x - Math.floor(x))]],
 ]);
 export const argumentCount = (op) => operators.get(op)?.[0];
+
+// a music connection's hits (drive.js; not allowed in files): the recent hits' min(1, strength) x a linear attack
+// and exponential decay, summed and capped at 1. A function of song time: seeking gives the same value.
+// frame.eventTrack(name): the song's EventTrack for an event signal, or null; a muted stem gives 0.
+const ENVELOPE_HITS = 16;
+function envelope({ events, attack, decay }) {
+  const stem = EVENTS[events]?.stem;
+  const reach = attack + 8 * decay; // (older hits are below e^-8)
+  return (frame, time) => {
+    const track = frame.eventTrack?.(events);
+    if (!track || (frame.onMute !== 'fade' && frame.audible?.(stem) === false)) return 0;
+    let sum = 0;
+    for (let i = track.countUpTo(time) - 1, n = 0; i >= 0 && n < ENVELOPE_HITS; i--, n++) {
+      const e = track.events[i];
+      const age = time - e.t;
+      if (age > reach) break;
+      sum += Math.min(1, e.strength) * eventEnvelope(age, attack, decay);
+    }
+    return Math.min(1, sum);
+  };
+}
 
 function compile(value) {
   if (typeof value === 'number') return () => value;
@@ -42,6 +66,7 @@ function compile(value) {
     const { param } = value;
     return (frame) => frame.params[param];
   }
+  if (value.op === 'envelope') return envelope(value);
   if (value.op === 'smooth') {
     const sample = compile(value.of);
     const step = value.seconds / 7;

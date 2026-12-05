@@ -1,0 +1,40 @@
+{
+  "format": "soundscape-scene",
+  "version": 1,
+  "meta": {
+    "name": "Music Connections",
+    "author": "Soundscape",
+    "description": "A ring whose brightness follows the low bass, whose thickness jumps on each kick and whose ripple runs with the beat, and a ribbon that brightens as the voice goes up."
+  },
+  "stage": {
+    "background": "#0d0f1c",
+    "camera": { "position": [0, 2.45, 7.1], "target": [0, 1.15, 0] }
+  },
+  "elements": [
+    {
+      "type": "harmonic-ring",
+      "id": "ring",
+      "color": "#b6a4ff",
+      "radius": 1.5,
+      "tube": 0.02,
+      "light": 1,
+      "transform": { "position": [0, 1.15, 0] },
+      "drive": [
+        { "target": "brightness", "source": { "bands": [2, 7] }, "smooth": 0.1, "range": "auto", "curve": "perceived", "out": [0.3, 1.5] },
+        { "target": "thickness", "source": { "events": "drums.kick.onsets", "attack": 0.01, "decay": 0.25 }, "smooth": 0, "range": "auto", "curve": "linear", "out": [0.01, 0.04] },
+        { "target": "ripple", "source": { "phase": "beat" }, "smooth": 0, "range": "auto", "curve": "linear", "out": [0.6, 0] }
+      ]
+    },
+    {
+      "type": "ribbon",
+      "id": "ribbon",
+      "source": "vocals.envFast",
+      "color": "#9fe7d0",
+      "length": 3.6,
+      "width": 0.36,
+      "drive": [
+        { "target": "brightness", "source": { "signal": "vocals.pitch" }, "smooth": 0.3, "range": "auto", "curve": "linear", "out": [0.4, 1.4] }
+      ]
+    }
+  ]
+}
